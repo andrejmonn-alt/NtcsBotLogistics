@@ -1,0 +1,201 @@
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using Barotrauma;
+using Barotrauma.Items.Components;
+using NtcsLogistics.Core;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// Bot job: carry the ingredients of one recipe into a fabricator, start it, wait, and put the product into a medicine cabinet,
+/// repeated for every run. Only items of the crew's own stock (<see cref="Census"/>) are used.
+/// Low priority: anything urgent (patients, fire, danger) takes over and the job resumes or is dropped by the game.
+/// </summary>
+internal sealed class FabricateObjective : AIObjective
+{
+    /// <summary>Below NTCS treatment and the game's own work; above idling.</summary>
+    internal const float JobPriority = 15;
+
+    private static readonly MethodInfo? StartFabricating =
+        typeof(Fabricator).GetMethod("StartFabricating", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? AmountRemaining =
+        typeof(Fabricator).GetField("amountRemaining", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private enum Phase { Load, Start, Wait, Unload }
+
+    public override Identifier Identifier { get; set; } = "ntcs logistics fabricate".ToIdentifier();
+    protected override bool RequireOneHandAvailable => true;
+
+    internal CraftJob Job { get; }
+    internal string? LastProblem { get; private set; }
+
+    private readonly Fabricator fabricator;
+    private readonly FabricationRecipe gameRecipe;
+    private readonly Action<string> report;
+    private Phase phase = Phase.Load;
+    private int runsDone;
+    private float waited;
+    private AIObjectiveMoveItem? moveObjective;
+    private AIObjectiveGoTo? gotoObjective;
+
+    internal FabricateObjective(Character character, AIObjectiveManager manager, CraftJob job, Fabricator fabricator,
+        FabricationRecipe gameRecipe, Action<string> report)
+        : base(character, manager, priorityModifier: 1)
+    {
+        Job = job;
+        this.fabricator = fabricator;
+        this.gameRecipe = gameRecipe;
+        this.report = report;
+    }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : JobPriority;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState()
+    {
+        if (fabricator.Item.Removed || fabricator.Item.IgnoreByAI(character)) Fail("фабрикатор недоступен");
+        return !Abandon && IsCompleted;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        switch (phase)
+        {
+            case Phase.Load: Load(); break;
+            case Phase.Start: Start(); break;
+            case Phase.Wait: Wait(deltaTime); break;
+            case Phase.Unload: Unload(); break;
+        }
+    }
+
+    /// <summary>Brings one missing ingredient unit per call; moves on when the input holds everything one run needs.</summary>
+    private void Load()
+    {
+        foreach (var ingredient in Job.Recipe.Ingredients)
+        {
+            var inside = fabricator.InputContainer.Inventory.AllItems.Count(i => Matches(i, ingredient));
+            if (inside >= ingredient.Amount) continue;
+
+            var unit = Census.FindOwnUnits(ingredient.Options, character)
+                .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, character.WorldPosition))
+                .FirstOrDefault();
+            if (unit is null)
+            {
+                Fail($"не хватает: {Census.DisplayName(ingredient.ItemId)}");
+                return;
+            }
+
+            TryAddSubObjective(ref moveObjective,
+                constructor: () => new AIObjectiveMoveItem(character, unit, objectiveManager,
+                    sourceContainer: unit.Container?.GetComponent<ItemContainer>(), targetContainer: fabricator.InputContainer)
+                {
+                    Equip = true,
+                },
+                onCompleted: () => RemoveSubObjective(ref moveObjective),
+                onAbandon: () => Fail($"не смог донести: {Census.DisplayName(ingredient.ItemId)}"));
+            return;
+        }
+        phase = Phase.Start;
+    }
+
+    private void Start()
+    {
+        if (!character.CanInteractWith(fabricator.Item))
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(fabricator.Item, character, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => Fail("не могу подойти к фабрикатору"));
+            return;
+        }
+        if (fabricator.IsActive) return; // someone else's batch is running: wait for it
+        if (!fabricator.HasPower)
+        {
+            Fail("у фабрикатора нет питания");
+            return;
+        }
+        if (StartFabricating is null || AmountRemaining is null)
+        {
+            Fail("эта версия игры не даёт запустить фабрикатор из мода");
+            return;
+        }
+
+        fabricator.AmountToFabricate = 1;
+        AmountRemaining.SetValue(fabricator, 1);
+        StartFabricating.Invoke(fabricator, [gameRecipe, character, true]);
+        if (!fabricator.IsActive)
+        {
+            Fail("фабрикатор не запустился (нет места на выходе?)");
+            return;
+        }
+        if (runsDone == 0)
+            character.Speak($"Делаю: {Census.DisplayName(Job.Recipe.OutputId)} ×{Job.Produced}", identifier: "ntcslogistics.craft".ToIdentifier(), minDurationBetweenSimilar: 30);
+        waited = 0;
+        phase = Phase.Wait;
+    }
+
+    private void Wait(float deltaTime)
+    {
+        waited += deltaTime;
+        if (fabricator.IsActive)
+        {
+            // Generous: the skill can slow fabrication down a lot. A stuck machine (power cut) ends the job.
+            if (waited > Job.Recipe.Seconds * 10 + 60) Fail("крафт завис (питание?)");
+            return;
+        }
+        phase = Phase.Unload;
+    }
+
+    /// <summary>Moves the products one by one into the nearest medicine cabinet with room; without one they stay in the output.</summary>
+    private void Unload()
+    {
+        var product = fabricator.OutputContainer.Inventory.AllItems
+            .FirstOrDefault(i => i.Prefab.Identifier.Value.Equals(Job.Recipe.OutputId, StringComparison.OrdinalIgnoreCase));
+        var cabinet = product is null ? null : Census.FindCabinet(product, character);
+        if (product is not null && cabinet is not null)
+        {
+            TryAddSubObjective(ref moveObjective,
+                constructor: () => new AIObjectiveMoveItem(character, product, objectiveManager,
+                    sourceContainer: fabricator.OutputContainer, targetContainer: cabinet) { Equip = true },
+                onCompleted: () => RemoveSubObjective(ref moveObjective),
+                onAbandon: () => Fail("не смог отнести в медшкаф"));
+            return;
+        }
+
+        runsDone++;
+        if (runsDone < Job.Runs)
+        {
+            phase = Phase.Load;
+            return;
+        }
+        report($"{character.Name}: готово — {Census.DisplayName(Job.Recipe.OutputId)} ×{Job.Produced}");
+        IsCompleted = true;
+    }
+
+    private static bool Matches(Item item, Ingredient ingredient) =>
+        ingredient.Options.Any(o => item.Prefab.Identifier.Value.Equals(o, StringComparison.OrdinalIgnoreCase));
+
+    private void Fail(string why)
+    {
+        if (Abandon) return;
+        LastProblem = why;
+        report($"{character.Name}: бросил крафт {Census.DisplayName(Job.Recipe.OutputId)} — {why}");
+        Abandon = true;
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        moveObjective = null;
+        gotoObjective = null;
+    }
+}

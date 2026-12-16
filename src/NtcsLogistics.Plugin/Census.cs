@@ -46,6 +46,27 @@ internal static class Census
             .ToList();
     }
 
+    /// <summary>Units of any of <paramref name="itemIds"/> that belong to the crew's stock (same rules as the count).</summary>
+    internal static IEnumerable<Item> FindOwnUnits(IEnumerable<string> itemIds, Character character)
+    {
+        if (Submarine.MainSub is not { } sub) return [];
+        var ids = new HashSet<string>(itemIds, StringComparer.OrdinalIgnoreCase);
+        return Item.ItemList.Where(i => ids.Contains(i.Prefab.Identifier.Value) && IsOwnStock(i, sub) && !i.IgnoreByAI(character)).ToList();
+    }
+
+    /// <summary>The nearest medicine cabinet on the crew's own subs that has room for <paramref name="product"/>, or null.</summary>
+    internal static ItemContainer? FindCabinet(Item product, Character character)
+    {
+        if (Submarine.MainSub is not { } sub) return null;
+        return Item.ItemList
+            .Where(i => i.Prefab.Identifier.Value is "medcabinet" && i.Submarine is { Info.IsPlayer: true } where && sub.IsConnectedTo(where)
+                && i.HasAccess(character))
+            .Select(i => i.GetComponent<ItemContainer>())
+            .Where(c => c is not null && c.Inventory.CanBePut(product))
+            .OrderBy(c => Microsoft.Xna.Framework.Vector2.DistanceSquared(c!.Item.WorldPosition, character.WorldPosition))
+            .FirstOrDefault();
+    }
+
     private static bool IsOwnStock(Item item, Submarine sub) => SkipReason(item, sub) is null;
 
     /// <summary>Why the item is not part of the crew's stock, or null when it is.</summary>

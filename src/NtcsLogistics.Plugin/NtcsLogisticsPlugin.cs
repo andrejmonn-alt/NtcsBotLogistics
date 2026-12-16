@@ -7,9 +7,8 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// Plugin entry point, created by the game's plugin loader.
-/// Stage 3: at round start, and on <c>ntcslog stock</c>, counts the medical stock on the crew's submarine, prints it against the norms
-/// and, for each shortage, a plan built from the game's real recipes (what to make where, from what, and what has to be bought).
-/// The bot does nothing yet.
+/// Counts the medical stock on the crew's submarine against the norms and plans the top-up from the game's real recipes and deconstruct
+/// outputs (round start, <c>ntcslog stock</c>). Where the bots' AI runs, an idle medic bot is sent to fabricate what it can (<see cref="Logistics"/>).
 /// </summary>
 public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 {
@@ -26,13 +25,15 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     private IDebugConsole? console;
     private ISimpleHookService? hooks;
     private PluginRoundStartedDelegate? onRoundStarted;
+    private PluginOnPostUpdateDelegate? onPostUpdate;
+    private Logistics? logistics;
 
     public void Init()
     {
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock: запасы и план пополнения; ntcslog where <предмет>: где лежит и что считается",
+            console.RegisterCommand(CommandName, "ntcslog stock | where <предмет> | craft | auto on/off | stop — логистика бота-медика",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -41,6 +42,10 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             hooks = PluginServiceProvider.GetService<ISimpleHookService>();
             onRoundStarted = _ => Safe("round", PrintStock);
             hooks.RegisterHook(onRoundStarted);
+
+            var loop = logistics = new Logistics(Print);
+            onPostUpdate = dt => Safe("update", () => loop.Update(dt));
+            hooks.RegisterHook(onPostUpdate);
 
             Print($"v{Version} ({Side}) loaded", Color.LightGreen);
         }
@@ -58,9 +63,13 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Safe("unload", () =>
         {
             if (onRoundStarted is not null) hooks?.DeregisterHook(onRoundStarted);
+            if (onPostUpdate is not null) hooks?.DeregisterHook(onPostUpdate);
+            logistics?.StopAll();
             console?.DeregisterCommand(CommandName);
         });
         onRoundStarted = null;
+        onPostUpdate = null;
+        logistics = null;
         hooks = null;
         console = null;
     }
@@ -72,8 +81,22 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             PrintStock();
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
+        else if (verb is "craft" or "auto" or "stop" && !Logistics.RunsAi)
+            Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
+        else if (verb == "craft" && logistics is not null)
+        {
+            var (assigned, message) = logistics.Tick();
+            Print(message, assigned ? Color.LightGreen : Color.Orange);
+        }
+        else if (verb == "auto" && logistics is not null && args.Length > 1)
+        {
+            logistics.Enabled = args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+            Print(logistics.Enabled ? "авто-крафт включён" : "авто-крафт выключен", null);
+        }
+        else if (verb == "stop" && logistics is not null)
+            Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("использование: ntcslog stock | ntcslog where <предмет> (id или название, напр. antidama1 или Морфин)", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>
