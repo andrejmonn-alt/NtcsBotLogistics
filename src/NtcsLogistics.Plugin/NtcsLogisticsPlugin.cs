@@ -91,12 +91,13 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
         if (shortCount == 0) return;
 
-        // Recipes are read each time: cheap enough for a command and a round start, and always matches the loaded mods.
-        var planner = new Planner(GameRecipes.Load());
+        // Recipes and deconstruct outputs are read each time: cheap enough for a command and a round start, and always match the loaded mods.
+        // All shortages are planned against one shared stock, worst first, so two plans never count the same raw material.
+        var planner = new Planner(GameRecipes.Load(), salvage: GameSalvage.Load());
+        var shortages = lines.Where(l => l.Missing > 0).Select(l => (ItemId: l.ItemId, Wanted: l.Missing)).ToList();
         Print("план пополнения:", Color.LightBlue);
-        foreach (var line in lines.Where(l => l.Missing > 0))
+        foreach (var plan in planner.PlanAll(shortages, stock))
         {
-            var plan = planner.Plan(line.ItemId, line.Missing, stock);
             Print("  " + PlanText.Header(plan, Census.DisplayName), plan.Complete ? Color.LightGreen : Color.Orange);
             foreach (var step in PlanText.Steps(plan, Census.DisplayName))
                 Print("    " + step, null);

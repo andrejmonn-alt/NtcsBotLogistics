@@ -24,6 +24,9 @@ public static class PlanText
                     var inputs = string.Join(", ", craft.Recipe.Ingredients.Select(i => $"{name(i.ItemId)} ×{i.Amount * craft.Runs}"));
                     yield return $"сделать в {StationName(craft.Recipe.Station)}: {name(craft.Recipe.OutputId)} ×{craft.Produced} ({craft.Runs} раз) из: {inputs}";
                     break;
+                case SalvageStep salvage:
+                    yield return $"разобрать в деконструкторе: {name(salvage.Source.InputId)} ×{salvage.Count} → {name(salvage.ForItemId)} ≈{salvage.Expected}";
+                    break;
                 case MissingStep missing:
                     yield return $"нет и не из чего сделать: {name(missing.ItemId)} ×{missing.Amount} — купить или найти";
                     break;
