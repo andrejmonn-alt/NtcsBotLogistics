@@ -83,9 +83,9 @@ internal sealed class Logistics
                     notes.Add("нечего начать: минимумы не из чего добрать, излишков нет (или нет свободного фабрикатора с питанием / деконструктора)");
                     return (false, string.Join("; ", notes));
 
-                case SalvageJob salvage:
-                    manager.AddObjective(new SalvageObjective(medic, manager, salvage, m => print(m, Color.LightBlue)));
-                    return (true, $"{medic.Name}: иду разбирать {Census.DisplayName(salvage.Source.InputId)} ×{salvage.Count} (нужно: {Census.DisplayName(salvage.ForItemId)})");
+                case SalvageJob salvageJob:
+                    manager.AddObjective(new SalvageObjective(medic, manager, salvageJob, m => print(m, Color.LightBlue)));
+                    return (true, $"{medic.Name}: иду разбирать {Census.DisplayName(salvageJob.Source.InputId)} ×{salvageJob.Count} (нужно: {Census.DisplayName(salvageJob.ForItemId)})");
 
                 case CraftJob craft:
                     var fabricator = FindFabricator(craft.Recipe, medic)!;
