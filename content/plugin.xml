@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Server-only in multiplayer, like NTCS Bot AI Support: clients do not need the mod. -->
+<PluginInfos notSyncedInMultiplayer="true">
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Client/NtcsLogistics.dll" Targets="Client" />
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Server/NtcsLogistics.dll" Targets="Server" />
+</PluginInfos>

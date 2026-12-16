@@ -6,3 +6,5 @@ obj/
 *.user
 *.suo
 TestResults/
+build/
+src/GameDir.props

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<contentpackage name="NTCS Bot Logistics" modversion="0.1.0" corepackage="false" gameversion="1.15.38.1">
+  <!-- Reads Neurotrauma CS recipes, so it sits above it in the mod list. -->
+  <Dependency identifier="ntcs" names="Neurotrauma CS" ids="3744761298" order="Above" />
+  <PluginInfo file="%ModDir%/plugin.xml" />
+</contentpackage>

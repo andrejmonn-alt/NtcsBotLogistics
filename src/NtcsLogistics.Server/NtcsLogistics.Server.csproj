@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Multiplayer build: dedicated server and a host started from the menu. -->
+  <PropertyGroup>
+    <GameAssembly>DedicatedServer.dll</GameAssembly>
+    <DefineConstants>$(DefineConstants);SERVER</DefineConstants>
+    <OutputPath>../../build/Server/</OutputPath>
+  </PropertyGroup>
+  <Import Project="../NtcsLogistics.Plugin.props" />
+</Project>

@@ -1,0 +1,36 @@
+<Project>
+  <!-- Shared by the Client and Server builds: the same code, compiled against each game side's DLL.
+       Needs the game's DLLs, so it builds only on a computer with Barotrauma installed (not on GitHub). -->
+
+  <!-- Path to the Barotrauma folder. Set it once in src/GameDir.props (not committed), e.g.:
+       <Project><PropertyGroup><GameDir>D:\SteamLibrary\steamapps\common\Barotrauma</GameDir></PropertyGroup></Project> -->
+  <Import Project="$(MSBuildThisFileDirectory)GameDir.props" Condition="Exists('$(MSBuildThisFileDirectory)GameDir.props')" />
+
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Barotrauma</GameDir>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NtcsLogistics</AssemblyName>
+    <RootNamespace>NtcsLogistics</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- The game's plugin loader rejects an assembly without a non-empty Company and without GameVersion. -->
+    <Company>NTCS Bot Logistics</Company>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="GameVersion" Value="1.15.38.1" />
+    <!-- One DLL per side: the pure Core is compiled in together with the game adapter. -->
+    <Compile Include="$(MSBuildThisFileDirectory)NtcsLogistics.Core/**/*.cs;$(MSBuildThisFileDirectory)NtcsLogistics.Plugin/**/*.cs"
+             Exclude="$(MSBuildThisFileDirectory)**/obj/**;$(MSBuildThisFileDirectory)**/bin/**" />
+    <!-- Private=false: use the DLLs the game already loads, never copy them into the mod. -->
+    <Reference Include="$(GameDir)/$(GameAssembly)" Private="false" />
+    <Reference Include="$(GameDir)/BarotraumaCore.dll" Private="false" />
+    <Reference Include="$(GameDir)/XNATypes.dll" Private="false" />
+    <Reference Include="$(GameDir)/System.Collections.Immutable.dll" Private="false" />
+  </ItemGroup>
+</Project>

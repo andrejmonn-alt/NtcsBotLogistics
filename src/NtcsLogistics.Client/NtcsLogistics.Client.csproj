@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Singleplayer build. -->
+  <PropertyGroup>
+    <GameAssembly>Barotrauma.dll</GameAssembly>
+    <DefineConstants>$(DefineConstants);CLIENT</DefineConstants>
+    <OutputPath>../../build/Client/</OutputPath>
+  </PropertyGroup>
+  <Import Project="../NtcsLogistics.Plugin.props" />
+  <ItemGroup>
+    <!-- Barotrauma.dll uses version 9.0 of this DLL (shipped with the game); without it, touching a game ImmutableArray gives CS1705. -->
+    <Reference Include="$(GameDir)/System.Reflection.Metadata.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -10,8 +10,21 @@
 |---|---|
 | `src/NtcsLogistics.Core` | Чистая логика без игры: запасы, нормы, планировщик рецептов |
 | `tests/NtcsLogistics.Tests` | Тесты логики (xUnit), запускаются без Barotrauma |
+| `src/NtcsLogistics.Plugin` | Игровая часть: плагин через официальный загрузчик игры (без LuaCs) |
+| `src/NtcsLogistics.Client`, `.Server` | Сборка плагина для одиночной игры и для сервера |
+| `content/` | `filelist.xml` и `plugin.xml` мода |
 
-Часть, которая работает внутри игры (плагин), появится позже и будет собираться на компьютере с игрой.
+## Сборка мода (на компьютере с игрой)
+
+1. Если игра стоит не в `C:\Program Files (x86)\Steam\steamapps\common\Barotrauma`, создай файл `src/GameDir.props`:
+   ```xml
+   <Project><PropertyGroup><GameDir>D:\SteamLibrary\steamapps\common\Barotrauma</GameDir></PropertyGroup></Project>
+   ```
+2. Собери и установи мод в `LocalMods`:
+   ```
+   powershell -ExecutionPolicy Bypass -File tools\deploy.ps1
+   ```
+3. В игре включи **NTCS Bot Logistics** в списке модов (выше Neurotrauma CS). В консоли (F3) должна появиться зелёная строка `[NtcsLogistics] v0.1.0 (Client) loaded`.
 
 ## Проверка
 
