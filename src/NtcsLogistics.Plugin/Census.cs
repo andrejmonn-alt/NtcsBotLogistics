@@ -98,12 +98,6 @@ internal static class Census
         return $"{container} ({item.Submarine?.Info?.Name ?? "вне подлодки"})";
     }
 
-    /// <summary>The medical norms, without items this game does not have (vanilla without Neurotrauma has no tourniquets or sutures).</summary>
-    internal static StockNorms AvailableNorms() => new(
-        MedicalNorms.Default.Targets
-            .Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _))
-            .ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase));
-
     /// <summary>True while any deconstructor on the crew's own subs is working.</summary>
     internal static bool DeconstructorBusy()
     {

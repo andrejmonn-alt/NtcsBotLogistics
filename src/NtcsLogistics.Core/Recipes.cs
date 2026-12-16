@@ -47,6 +47,9 @@ public sealed class RecipeBook
         }
     }
 
+    /// <summary>Every recipe, grouped by product.</summary>
+    public IEnumerable<Recipe> All => byOutput.Values.SelectMany(l => l);
+
     /// <summary>Recipes that produce <paramref name="itemId"/>, in the order they were added (first = preferred).</summary>
     public IReadOnlyList<Recipe> For(string itemId) =>
         byOutput.TryGetValue(itemId, out var list) ? list : Array.Empty<Recipe>();

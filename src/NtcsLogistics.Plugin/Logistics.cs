@@ -46,10 +46,12 @@ internal sealed class Logistics
 
         var stock = Census.CountOwnSub();
         if (stock is null) return (false, "нет подлодки");
-        var lines = StockReport.Build(Census.AvailableNorms(), stock);
-        if (lines.All(l => l.Missing == 0)) return (false, "запасы в норме, крафтить нечего");
-
-        var plans = new Planner(GameRecipes.Load(), salvage: GameSalvage.Load()).PlanShortages(lines, stock);
+        var recipes = GameRecipes.Load();
+        var salvage = GameSalvage.Load();
+        var policy = GamePolicy.Load(recipes, salvage);
+        var spare = policy.Spare(stock);
+        var lines = StockReport.Build(policy.Norms, stock);
+        var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, spare);
         var busyOutputs = medics.SelectMany(Jobs).Select(j => j.ForItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var notes = new List<string>();
@@ -69,14 +71,16 @@ internal sealed class Logistics
             }
 
             // While a deconstructor works its products are not out yet: planning more salvage now would take apart too much.
-            var job = BotJobs.FirstReady(
-                plans.Where(p => !busyOutputs.Contains(p.ItemId)), stock,
-                recipe => FindFabricator(recipe, medic) is not null,
-                canSalvage: !Census.DeconstructorBusy() && Census.HasDeconstructor(medic));
+            var canSalvage = !Census.DeconstructorBusy() && Census.HasDeconstructor(medic);
+            bool StationFree(Recipe recipe) => FindFabricator(recipe, medic) is not null;
+
+            // First the minimums; when none can be reached now, use up loot and semi-finished goods.
+            var job = BotJobs.FirstReady(plans.Where(p => !busyOutputs.Contains(p.ItemId)), spare, StationFree, canSalvage)
+                ?? SurplusJobs.Next(policy, recipes, salvage, stock, r => !busyOutputs.Contains(r.OutputId) && StationFree(r), canSalvage);
             switch (job)
             {
                 case null:
-                    notes.Add("нечего начать: нет сырья на борту, свободного фабрикатора с питанием или деконструктора");
+                    notes.Add("нечего начать: минимумы не из чего добрать, излишков нет (или нет свободного фабрикатора с питанием / деконструктора)");
                     return (false, string.Join("; ", notes));
 
                 case SalvageJob salvage:

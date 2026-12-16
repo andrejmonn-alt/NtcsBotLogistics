@@ -20,10 +20,13 @@ public sealed class SalvageBook
 
     private readonly Dictionary<string, List<SalvageSource>> byOutput = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string, SalvageSource> byInput = new(StringComparer.OrdinalIgnoreCase);
+
     public SalvageBook(IEnumerable<SalvageSource> sources)
     {
         foreach (var source in sources)
         {
+            byInput[source.InputId] = source;
             foreach (var output in source.Outputs.Select(o => o.ItemId).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!byOutput.TryGetValue(output, out var list)) byOutput[output] = list = new List<SalvageSource>();
@@ -31,6 +34,12 @@ public sealed class SalvageBook
             }
         }
     }
+
+    /// <summary>All sources.</summary>
+    public IEnumerable<SalvageSource> Sources => byInput.Values;
+
+    /// <summary>The source for taking <paramref name="inputId"/> apart, or null.</summary>
+    public SalvageSource? ByInput(string inputId) => byInput.TryGetValue(inputId, out var s) ? s : null;
 
     /// <summary>Sources that give <paramref name="itemId"/>, the richest first.</summary>
     public IEnumerable<SalvageSource> For(string itemId) =>
@@ -58,8 +67,25 @@ public static class SalvageRules
         "cassiterite", "cryolite", "aragonite", "chrysoprase",
         // medical plants
         "fiberplant", "elastinplant", "aquaticpoppy", "yeastshroom", "slimebacteria",
+        // medical creature loot
+        "swimbladder", "adrenalinegland",
         // scrap
         "scrap",
+    };
+
+    /// <summary>Sources whose products are medical (plants, creature loot): their outputs count as semi-finished goods to use up.</summary>
+    public static readonly IReadOnlySet<string> MedicalInputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "fiberplant", "elastinplant", "aquaticpoppy", "yeastshroom", "slimebacteria", "swimbladder", "adrenalinegland",
+    };
+
+    /// <summary>
+    /// Loot that is only good for taking apart: the bot deconstructs it whenever it lies on board
+    /// (a swim bladder gives stabilozine and saline, a gland adrenaline). Plants are kept until something needs them.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AlwaysInputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "swimbladder", "adrenalinegland",
     };
 
     /// <summary>

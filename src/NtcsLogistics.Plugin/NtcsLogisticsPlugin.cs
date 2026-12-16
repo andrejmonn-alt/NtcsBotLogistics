@@ -116,9 +116,11 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print("  " + place, place.Contains(" — не считаю") ? Color.Gray : null);
     }
 
+    /// <summary>Plans shown in full; the rest of the shortages are only counted, to keep the console readable.</summary>
+    private const int PlansShown = 6;
+
     private void PrintStock()
     {
-        var norms = Census.AvailableNorms();
         var stock = Census.CountOwnSub();
         if (stock is null)
         {
@@ -126,24 +128,32 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             return;
         }
 
-        var lines = StockReport.Build(norms, stock);
-        var shortCount = lines.Count(l => l.Missing > 0);
-        Print(shortCount == 0 ? "запасы: всё в норме" : $"запасы: ниже нормы {shortCount} поз.", shortCount == 0 ? Color.LightGreen : Color.Orange);
-        foreach (var line in lines)
-            Print("  " + StockReport.Format(line, Census.DisplayName(line.ItemId)), line.Missing > 0 ? Color.Orange : null);
-
-        if (shortCount == 0) return;
-
         // Recipes and deconstruct outputs are read each time: cheap enough for a command and a round start, and always match the loaded mods.
-        // All shortages are planned against one shared stock, worst first, so two plans never count the same raw material.
-        var planner = new Planner(GameRecipes.Load(), salvage: GameSalvage.Load());
+        var recipes = GameRecipes.Load();
+        var salvage = GameSalvage.Load();
+        var policy = GamePolicy.Load(recipes, salvage);
+
+        var lines = StockReport.Build(policy.Norms, stock);
+        var shortLines = lines.Where(l => l.Missing > 0).ToList();
+        Print($"лекарств в учёте: {lines.Count}, в норме: {lines.Count - shortLines.Count}, ниже нормы: {shortLines.Count}",
+            shortLines.Count == 0 ? Color.LightGreen : Color.Orange);
+        foreach (var line in shortLines)
+            Print("  " + StockReport.Format(line, Census.DisplayName(line.ItemId)), Color.Orange);
+
+        if (shortLines.Count == 0) return;
+
+        // All shortages are planned against one shared spare stock, worst first: two plans never count the same raw material,
+        // and no medicine is used below its own minimum.
+        var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, policy.Spare(stock));
         Print("план пополнения:", Color.LightBlue);
-        foreach (var plan in planner.PlanShortages(lines, stock))
+        foreach (var plan in plans.Take(PlansShown))
         {
             Print("  " + PlanText.Header(plan, Census.DisplayName), plan.Complete ? Color.LightGreen : Color.Orange);
             foreach (var step in PlanText.Steps(plan, Census.DisplayName))
                 Print("    " + step, null);
         }
+        if (plans.Count > PlansShown)
+            Print($"  …ещё {plans.Count - PlansShown} поз. (можно сделать сейчас: {plans.Skip(PlansShown).Count(p => p.Complete)})", null);
     }
 
     /// <summary>The game already prefixes the package name, so messages carry no tag of their own.</summary>

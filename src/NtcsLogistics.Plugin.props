@@ -19,7 +19,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <!-- The game's plugin loader rejects an assembly without a non-empty Company and without GameVersion. -->
     <Company>NTCS Bot Logistics</Company>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
