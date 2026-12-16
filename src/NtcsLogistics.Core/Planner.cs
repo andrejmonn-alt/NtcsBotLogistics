@@ -72,6 +72,19 @@ public sealed class Planner
     }
 
     /// <summary>
+    /// Plans the top-up of every short line of a stock report (worst first, as the report is sorted), against one shared stock.
+    /// The units already there are counted in <see cref="StockLine.Have"/>, so they are set aside first: the plan makes the missing
+    /// units on top of them instead of counting them again (4/10 morphine → make 6, not 2).
+    /// </summary>
+    public IReadOnlyList<SupplyPlan> PlanShortages(IEnumerable<StockLine> lines, Stock stock)
+    {
+        var shortages = lines.Where(l => l.Missing > 0).ToList();
+        var working = stock.Clone();
+        foreach (var line in shortages) working.Take(line.ItemId, working.Count(line.ItemId));
+        return PlanAll(shortages.Select(l => (l.ItemId, l.Missing)), working);
+    }
+
+    /// <summary>
     /// Which of the ingredient's options to use: the first with enough stock, else the one with the most stock,
     /// else the main item (the one a recipe chain is followed for).
     /// </summary>

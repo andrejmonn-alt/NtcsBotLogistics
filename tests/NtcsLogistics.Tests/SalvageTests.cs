@@ -121,3 +121,20 @@ public class SalvageRulesTests
         Assert.DoesNotContain("steel", SalvageRules.DefaultInputs);
     }
 }
+
+public class ShortageTests
+{
+    [Fact]
+    public void Units_already_there_are_not_counted_twice()
+    {
+        // In game: morphine 4/10, opium 4 → the plan must make 6 morphine (12 opium), not 2 from the 4 already counted.
+        var stock = Nt.StockOf(("antidama1", 4), ("opium", 4));
+        var lines = StockReport.Build(new StockNorms(new Dictionary<string, int> { ["antidama1"] = 10 }), stock);
+
+        var plan = Assert.Single(new Planner(Nt.Book()).PlanShortages(lines, stock));
+
+        Assert.Equal(6, plan.Wanted);
+        Assert.Equal(6, plan.Steps.OfType<CraftStep>().Single().Produced);
+        Assert.Equal(8, plan.Steps.OfType<MissingStep>().Single().Amount); // 12 opium needed, 4 on board
+    }
+}
