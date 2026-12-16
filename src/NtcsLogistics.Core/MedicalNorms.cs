@@ -3,16 +3,17 @@ namespace NtcsLogistics.Core;
 /// <summary>Default target stock of the medical bay, in Neurotrauma CS item identifiers. Will become configurable later.</summary>
 public static class MedicalNorms
 {
+    /// <summary>Sized for a crew of 5 with one medic in Neurotrauma: about two of each life-saving item per person.</summary>
     public static readonly StockNorms Default = new(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["tourniquet"] = 6,
-        ["antibleeding1"] = 10,   // bandage
-        ["suture"] = 16,
-        ["gypsum"] = 4,
-        ["antidama1"] = 4,        // morphine
-        ["antibloodloss2"] = 4,   // blood pack O−
-        ["ringerssolution"] = 4,
-        ["antibiotics"] = 2,
+        ["tourniquet"] = 10,
+        ["antibleeding1"] = 20,   // bandage
+        ["suture"] = 32,          // two medfab runs of 16
+        ["gypsum"] = 8,
+        ["antidama1"] = 10,       // morphine
+        ["antibloodloss2"] = 8,   // blood pack O−
+        ["ringerssolution"] = 8,
+        ["antibiotics"] = 5,
     });
 }
 
