@@ -32,7 +32,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock: запасы медицины на подлодке, нормы и план пополнения",
+            console.RegisterCommand(CommandName, "ntcslog stock: запасы и план пополнения; ntcslog where <предмет>: где лежит и что считается",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -67,10 +67,30 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
     private void RunCommand(string[] args)
     {
-        if (args.Length > 0 && args[0].Equals("stock", StringComparison.OrdinalIgnoreCase))
+        var verb = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+        if (verb == "stock")
             PrintStock();
+        else if (verb == "where" && args.Length > 1)
+            PrintWhere(string.Join(" ", args.Skip(1)));
         else
-            Print("использование: ntcslog stock", null);
+            Print("использование: ntcslog stock | ntcslog where <предмет> (id или название, напр. antidama1 или Морфин)", null);
+    }
+
+    /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>
+    private void PrintWhere(string query)
+    {
+        var prefab = ItemPrefab.Prefabs.FirstOrDefault(p => p.Identifier.Value.Equals(query, StringComparison.OrdinalIgnoreCase))
+            ?? ItemPrefab.Prefabs.FirstOrDefault(p => p.Name.Value.Equals(query, StringComparison.OrdinalIgnoreCase));
+        if (prefab is null)
+        {
+            Print($"не знаю предмет «{query}»", Color.Orange);
+            return;
+        }
+
+        var places = Census.Locate(prefab.Identifier.Value);
+        Print($"{prefab.Name.Value} ({prefab.Identifier.Value}): " + (places.Count == 0 ? "нигде нет" : "где лежит"), Color.LightBlue);
+        foreach (var place in places)
+            Print("  " + place, place.Contains(" — не считаю") ? Color.Gray : null);
     }
 
     private void PrintStock()

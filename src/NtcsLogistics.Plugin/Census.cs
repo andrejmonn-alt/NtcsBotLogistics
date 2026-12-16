@@ -1,18 +1,20 @@
 using Barotrauma;
+using Barotrauma.Items.Components;
 using NtcsLogistics.Core;
 
 namespace NtcsLogistics;
 
 /// <summary>
-/// Counts medical supplies on the crew's own submarine (and subs docked to it).
-/// Counts what lies in cabinets, crates and on the floor; what a living character carries is theirs and is not counted.
-/// Empty items (condition 0) are not counted.
+/// Counts supplies on the crew's own submarine and the crew's subs docked to it (shuttles, drones).
+/// Counts what lies in cabinets, crates and on the floor. Not counted: anything a character carries (alive or dead),
+/// anything on an outpost, wreck or other foreign sub (even when docked), what sits inside a fabricator or deconstructor,
+/// and empty items (condition 0).
 /// </summary>
 internal static class Census
 {
     /// <summary>
-    /// Stock on the main submarine of team 1 (the players' crew): of the given items, or of every item when <paramref name="itemIds"/> is null
-    /// (the planner needs raw materials too). Null when there is no submarine (menus).
+    /// Stock of the given items, or of every item when <paramref name="itemIds"/> is null (the planner needs raw materials too).
+    /// Null when there is no submarine (menus).
     /// </summary>
     internal static Stock? CountOwnSub(IReadOnlyCollection<string>? itemIds = null)
     {
@@ -22,19 +24,51 @@ internal static class Census
         var stock = new Stock();
         foreach (var item in Item.ItemList)
         {
-            if (item.Removed || item.Condition <= 0) continue;
-            var id = item.Prefab.Identifier.Value;
-            if (wanted is not null && !wanted.Contains(id)) continue;
-
-            var holder = item.GetRootInventoryOwner() as Character;
-            if (holder is { IsDead: false }) continue;
-
-            var where = holder?.Submarine ?? item.Submarine;
-            if (where is null || where != sub && !sub.IsConnectedTo(where)) continue;
-
-            stock.Add(id, 1);
+            if (wanted is not null && !wanted.Contains(item.Prefab.Identifier.Value)) continue;
+            if (IsOwnStock(item, sub)) stock.Add(item.Prefab.Identifier.Value, 1);
         }
         return stock;
+    }
+
+    /// <summary>
+    /// Where the counted units of <paramref name="itemId"/> are, e.g. "Медшкаф (Humpback) ×3". Every unit of that item in the world is
+    /// listed; the ones the census skips are marked with the reason. For checking the census in game.
+    /// </summary>
+    internal static IReadOnlyList<string> Locate(string itemId)
+    {
+        if (Submarine.MainSub is not { } sub) return [];
+        return Item.ItemList
+            .Where(i => !i.Removed && i.Prefab.Identifier.Value.Equals(itemId, StringComparison.OrdinalIgnoreCase))
+            .Select(i => $"{Place(i)}{(SkipReason(i, sub) is { } why ? $" — не считаю: {why}" : "")}")
+            .GroupBy(s => s)
+            .OrderBy(g => g.Key.Contains(" — не считаю") ? 1 : 0).ThenBy(g => g.Key)
+            .Select(g => $"{g.Key} ×{g.Count()}")
+            .ToList();
+    }
+
+    private static bool IsOwnStock(Item item, Submarine sub) => SkipReason(item, sub) is null;
+
+    /// <summary>Why the item is not part of the crew's stock, or null when it is.</summary>
+    private static string? SkipReason(Item item, Submarine sub)
+    {
+        if (item.Removed) return "удалён";
+        if (item.Condition <= 0) return "пустой";
+        if (item.GetRootInventoryOwner() is Character holder) return holder.IsDead ? $"на теле {holder.Name}" : $"у {holder.Name}";
+        if (item.Container is { } box && (box.GetComponent<Fabricator>() is not null || box.GetComponent<Deconstructor>() is not null))
+            return "в машине";
+
+        var where = item.Submarine;
+        if (where is null) return "вне подлодки";
+        if (where.Info is not { IsPlayer: true }) return "чужая станция/аванпост";
+        if (where != sub && !sub.IsConnectedTo(where)) return "другая подлодка";
+        return null;
+    }
+
+    /// <summary>"Медшкаф (Humpback)", or "на полу (Humpback)".</summary>
+    private static string Place(Item item)
+    {
+        var container = item.RootContainer?.Name ?? (item.GetRootInventoryOwner() is Character c ? c.Name : "на полу");
+        return $"{container} ({item.Submarine?.Info?.Name ?? "вне подлодки"})";
     }
 
     /// <summary>The item's in-game name in the player's language, or its identifier if the item is unknown.</summary>
