@@ -7,8 +7,9 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// Plugin entry point, created by the game's plugin loader.
-/// Stage 2: at round start, and on the console command <c>ntcslog stock</c>, counts the medical stock on the crew's submarine
-/// and prints what is missing against the norms. The bot does nothing yet.
+/// Stage 3: at round start, and on <c>ntcslog stock</c>, counts the medical stock on the crew's submarine, prints it against the norms
+/// and, for each shortage, a plan built from the game's real recipes (what to make where, from what, and what has to be bought).
+/// The bot does nothing yet.
 /// </summary>
 public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 {
@@ -31,7 +32,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock: medical stock on the submarine against the norms", CommandFlags.None,
+            console.RegisterCommand(CommandName, "ntcslog stock: запасы медицины на подлодке, нормы и план пополнения", CommandFlags.None,
                 args => Safe("command", () => RunCommand(args)));
 
             hooks = PluginServiceProvider.GetService<ISimpleHookService>();
@@ -66,24 +67,37 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         if (args.Length > 0 && args[0].Equals("stock", StringComparison.OrdinalIgnoreCase))
             PrintStock();
         else
-            Print("usage: ntcslog stock", null);
+            Print("использование: ntcslog stock", null);
     }
 
     private void PrintStock()
     {
         var norms = MedicalNorms.Default;
-        var stock = Census.CountOwnSub(norms.Targets.Keys.ToList());
+        var stock = Census.CountOwnSub();
         if (stock is null)
         {
-            Print("no submarine: start a round first", null);
+            Print("нет подлодки: сначала начни раунд", null);
             return;
         }
 
         var lines = StockReport.Build(norms, stock);
-        var short_ = lines.Count(l => l.Missing > 0);
-        Print(short_ == 0 ? "stock: everything at norm" : $"stock: {short_} item(s) below norm", short_ == 0 ? Color.LightGreen : Color.Orange);
+        var shortCount = lines.Count(l => l.Missing > 0);
+        Print(shortCount == 0 ? "запасы: всё в норме" : $"запасы: ниже нормы {shortCount} поз.", shortCount == 0 ? Color.LightGreen : Color.Orange);
         foreach (var line in lines)
             Print("  " + StockReport.Format(line, Census.DisplayName(line.ItemId)), line.Missing > 0 ? Color.Orange : null);
+
+        if (shortCount == 0) return;
+
+        // Recipes are read each time: cheap enough for a command and a round start, and always matches the loaded mods.
+        var planner = new Planner(GameRecipes.Load());
+        Print("план пополнения:", Color.LightBlue);
+        foreach (var line in lines.Where(l => l.Missing > 0))
+        {
+            var plan = planner.Plan(line.ItemId, line.Missing, stock);
+            Print("  " + PlanText.Header(plan, Census.DisplayName), plan.Complete ? Color.LightGreen : Color.Orange);
+            foreach (var step in PlanText.Steps(plan, Census.DisplayName))
+                Print("    " + step, null);
+        }
     }
 
     /// <summary>The game already prefixes the package name, so messages carry no tag of their own.</summary>

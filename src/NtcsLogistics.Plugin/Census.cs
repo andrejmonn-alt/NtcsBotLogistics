@@ -10,18 +10,21 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class Census
 {
-    /// <summary>Stock of the given items on the main submarine of team 1 (the players' crew). Null when there is no submarine (menus, editor).</summary>
-    internal static Stock? CountOwnSub(IReadOnlyCollection<string> itemIds)
+    /// <summary>
+    /// Stock on the main submarine of team 1 (the players' crew): of the given items, or of every item when <paramref name="itemIds"/> is null
+    /// (the planner needs raw materials too). Null when there is no submarine (menus).
+    /// </summary>
+    internal static Stock? CountOwnSub(IReadOnlyCollection<string>? itemIds = null)
     {
         if (Submarine.MainSub is not { } sub) return null;
 
-        var wanted = new HashSet<string>(itemIds, StringComparer.OrdinalIgnoreCase);
+        var wanted = itemIds is null ? null : new HashSet<string>(itemIds, StringComparer.OrdinalIgnoreCase);
         var stock = new Stock();
         foreach (var item in Item.ItemList)
         {
             if (item.Removed || item.Condition <= 0) continue;
             var id = item.Prefab.Identifier.Value;
-            if (!wanted.Contains(id)) continue;
+            if (wanted is not null && !wanted.Contains(id)) continue;
 
             var holder = item.GetRootInventoryOwner() as Character;
             if (holder is { IsDead: false }) continue;

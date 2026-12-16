@@ -49,6 +49,18 @@ public sealed class Planner
         return new SupplyPlan(itemId, wanted, steps);
     }
 
+    /// <summary>
+    /// Which of the ingredient's options to use: the first with enough stock, else the one with the most stock,
+    /// else the main item (the one a recipe chain is followed for).
+    /// </summary>
+    private static string Choose(Ingredient ingredient, int amount, Stock stock)
+    {
+        var options = ingredient.Options.ToList();
+        return options.FirstOrDefault(o => stock.Count(o) >= amount)
+            ?? options.Where(o => stock.Count(o) > 0).OrderByDescending(stock.Count).FirstOrDefault()
+            ?? ingredient.ItemId;
+    }
+
     /// <summary>Makes sure <paramref name="amount"/> units of <paramref name="itemId"/> are available in <paramref name="stock"/>, then takes them.</summary>
     private void Need(string itemId, int amount, Stock stock, List<PlanStep> steps, HashSet<string> path, int depth)
     {
@@ -70,7 +82,7 @@ public sealed class Planner
         var runs = (missing + recipe.OutputAmount - 1) / recipe.OutputAmount;
         path.Add(itemId);
         foreach (var ingredient in recipe.Ingredients)
-            Need(ingredient.ItemId, ingredient.Amount * runs, stock, steps, path, depth + 1);
+            Need(Choose(ingredient, ingredient.Amount * runs, stock), ingredient.Amount * runs, stock, steps, path, depth + 1);
         path.Remove(itemId);
 
         steps.Add(new CraftStep(recipe, runs));

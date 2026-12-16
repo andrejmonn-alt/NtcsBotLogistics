@@ -7,8 +7,18 @@ public enum Station
     MedicalFabricator,
 }
 
-/// <summary>One ingredient of a recipe: an item identifier and how many units it takes.</summary>
-public sealed record Ingredient(string ItemId, int Amount);
+/// <summary>
+/// One ingredient of a recipe: an item identifier and how many units it takes.
+/// Some game recipes accept any of several items (any item with a tag): those go in <see cref="Alternatives"/>.
+/// </summary>
+public sealed record Ingredient(string ItemId, int Amount)
+{
+    /// <summary>Other items that can be used instead of <see cref="ItemId"/>.</summary>
+    public IReadOnlyList<string> Alternatives { get; init; } = Array.Empty<string>();
+
+    /// <summary><see cref="ItemId"/> followed by the alternatives.</summary>
+    public IEnumerable<string> Options => Alternatives.Prepend(ItemId);
+}
 
 /// <summary>
 /// One fabrication recipe, as the game's XML describes it: one run consumes the ingredients and gives
