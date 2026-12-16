@@ -23,7 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AssemblyMetadata Include="GameVersion" Value="1.15.38.1" />
+    <AssemblyMetadata Include="GameVersion" Value="1.15.40.0" />
     <!-- One DLL per side: the pure Core is compiled in together with the game adapter. -->
     <Compile Include="$(MSBuildThisFileDirectory)NtcsLogistics.Core/**/*.cs;$(MSBuildThisFileDirectory)NtcsLogistics.Plugin/**/*.cs"
              Exclude="$(MSBuildThisFileDirectory)**/obj/**;$(MSBuildThisFileDirectory)**/bin/**" />
