@@ -46,11 +46,11 @@ internal sealed class Logistics
 
         var stock = Census.CountOwnSub();
         if (stock is null) return (false, "нет подлодки");
-        var lines = StockReport.Build(MedicalNorms.Default, stock);
+        var lines = StockReport.Build(Census.AvailableNorms(), stock);
         if (lines.All(l => l.Missing == 0)) return (false, "запасы в норме, крафтить нечего");
 
         var plans = new Planner(GameRecipes.Load(), salvage: GameSalvage.Load()).PlanShortages(lines, stock);
-        var busyOutputs = medics.SelectMany(Jobs).Select(j => j.Job.Recipe.OutputId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var busyOutputs = medics.SelectMany(Jobs).Select(j => j.ForItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var notes = new List<string>();
         foreach (var medic in medics)
@@ -59,7 +59,7 @@ internal sealed class Logistics
             var manager = ai.ObjectiveManager;
             if (Jobs(medic).FirstOrDefault() is { } running)
             {
-                notes.Add($"{medic.Name} уже делает {Census.DisplayName(running.Job.Recipe.OutputId)}");
+                notes.Add($"{medic.Name} уже занят логистикой: {Census.DisplayName(running.ForItemId)}");
                 continue;
             }
             if (manager.CurrentObjective is not (null or AIObjectiveIdle))
@@ -68,24 +68,31 @@ internal sealed class Logistics
                 continue;
             }
 
-            var job = CraftJobs.FirstReady(
+            // While a deconstructor works its products are not out yet: planning more salvage now would take apart too much.
+            var job = BotJobs.FirstReady(
                 plans.Where(p => !busyOutputs.Contains(p.ItemId)), stock,
-                recipe => FindFabricator(recipe, medic) is not null);
-            if (job is null)
+                recipe => FindFabricator(recipe, medic) is not null,
+                canSalvage: !Census.DeconstructorBusy() && Census.HasDeconstructor(medic));
+            switch (job)
             {
-                notes.Add("нечего начать: нет сырья на борту или свободного фабрикатора с питанием");
-                break;
-            }
+                case null:
+                    notes.Add("нечего начать: нет сырья на борту, свободного фабрикатора с питанием или деконструктора");
+                    return (false, string.Join("; ", notes));
 
-            var fabricator = FindFabricator(job.Recipe, medic)!;
-            if (FindGameRecipe(job.Recipe, fabricator) is not { } gameRecipe)
-            {
-                notes.Add($"не нашёл рецепт {Census.DisplayName(job.Recipe.OutputId)} в игре");
-                continue;
-            }
+                case SalvageJob salvage:
+                    manager.AddObjective(new SalvageObjective(medic, manager, salvage, m => print(m, Color.LightBlue)));
+                    return (true, $"{medic.Name}: иду разбирать {Census.DisplayName(salvage.Source.InputId)} ×{salvage.Count} (нужно: {Census.DisplayName(salvage.ForItemId)})");
 
-            manager.AddObjective(new FabricateObjective(medic, manager, job, fabricator, gameRecipe, m => print(m, Color.LightBlue)));
-            return (true, $"{medic.Name}: иду делать {Census.DisplayName(job.Recipe.OutputId)} ×{job.Produced} в {fabricator.Item.Name}");
+                case CraftJob craft:
+                    var fabricator = FindFabricator(craft.Recipe, medic)!;
+                    if (FindGameRecipe(craft.Recipe, fabricator) is not { } gameRecipe)
+                    {
+                        notes.Add($"не нашёл рецепт {Census.DisplayName(craft.Recipe.OutputId)} в игре");
+                        continue;
+                    }
+                    manager.AddObjective(new FabricateObjective(medic, manager, craft, fabricator, gameRecipe, m => print(m, Color.LightBlue)));
+                    return (true, $"{medic.Name}: иду делать {Census.DisplayName(craft.Recipe.OutputId)} ×{craft.Produced} в {fabricator.Item.Name}");
+            }
         }
         return (false, string.Join("; ", notes));
     }
@@ -97,15 +104,24 @@ internal sealed class Logistics
         foreach (var character in Character.CharacterList)
         {
             if (character.AIController is HumanAIController ai)
-                stopped += ai.ObjectiveManager.Objectives.RemoveAll(o => o is FabricateObjective);
+                stopped += ai.ObjectiveManager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective);
         }
         return stopped;
     }
 
-    private static IEnumerable<FabricateObjective> Jobs(Character character) =>
-        character.AIController is HumanAIController ai
-            ? ai.ObjectiveManager.Objectives.OfType<FabricateObjective>().Where(o => !o.Abandon && !o.IsCompleted)
-            : Enumerable.Empty<FabricateObjective>();
+    /// <summary>A running logistics job of a character, with the item it is for.</summary>
+    private sealed record Running(string ForItemId);
+
+    private static IEnumerable<Running> Jobs(Character character)
+    {
+        if (character.AIController is not HumanAIController ai) yield break;
+        foreach (var objective in ai.ObjectiveManager.Objectives)
+        {
+            if (objective.Abandon || objective.IsCompleted) continue;
+            if (objective is FabricateObjective fabricate) yield return new Running(fabricate.Job.Recipe.OutputId);
+            else if (objective is SalvageObjective salvage) yield return new Running(salvage.Job.ForItemId);
+        }
+    }
 
     /// <summary>The nearest free, powered fabricator of the recipe's kind on the crew's own subs.</summary>
     private static Fabricator? FindFabricator(Recipe recipe, Character character)

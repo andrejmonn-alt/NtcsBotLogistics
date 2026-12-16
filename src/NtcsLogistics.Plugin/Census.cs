@@ -7,7 +7,7 @@ namespace NtcsLogistics;
 /// <summary>
 /// Counts supplies on the crew's own submarine and the crew's subs docked to it (shuttles, drones).
 /// Counts what lies in cabinets, crates and on the floor. Not counted: anything a character carries (alive or dead),
-/// anything on an outpost, wreck or other foreign sub (even when docked), what sits inside a fabricator or deconstructor,
+/// anything on an outpost, wreck or other foreign sub (even when docked), what waits in a fabricator's or deconstructor's input,
 /// and empty items (condition 0).
 /// </summary>
 internal static class Census
@@ -75,8 +75,14 @@ internal static class Census
         if (item.Removed) return "удалён";
         if (item.Condition <= 0) return "пустой";
         if (item.GetRootInventoryOwner() is Character holder) return holder.IsDead ? $"на теле {holder.Name}" : $"у {holder.Name}";
-        if (item.Container is { } box && (box.GetComponent<Fabricator>() is not null || box.GetComponent<Deconstructor>() is not null))
-            return "в машине";
+        // What waits in a machine's input is being processed; finished products in its output are stock.
+        if (item.Container is { } box)
+        {
+            if (box.GetComponent<Fabricator>() is { } fabricator && item.ParentInventory == fabricator.InputContainer?.Inventory)
+                return "в фабрикаторе на входе";
+            if (box.GetComponent<Deconstructor>() is { } deconstructor && item.ParentInventory == deconstructor.InputContainer?.Inventory)
+                return "в деконструкторе на входе";
+        }
 
         var where = item.Submarine;
         if (where is null) return "вне подлодки";
@@ -90,6 +96,28 @@ internal static class Census
     {
         var container = item.RootContainer?.Name ?? (item.GetRootInventoryOwner() is Character c ? c.Name : "на полу");
         return $"{container} ({item.Submarine?.Info?.Name ?? "вне подлодки"})";
+    }
+
+    /// <summary>The medical norms, without items this game does not have (vanilla without Neurotrauma has no tourniquets or sutures).</summary>
+    internal static StockNorms AvailableNorms() => new(
+        MedicalNorms.Default.Targets
+            .Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _))
+            .ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>True while any deconstructor on the crew's own subs is working.</summary>
+    internal static bool DeconstructorBusy()
+    {
+        if (Submarine.MainSub is not { } sub) return false;
+        return Item.ItemList.Any(i => i.Submarine is { Info.IsPlayer: true } where && sub.IsConnectedTo(where)
+            && i.GetComponent<Deconstructor>() is { IsActive: true });
+    }
+
+    /// <summary>Is there a deconstructor on the crew's own subs the bot may use?</summary>
+    internal static bool HasDeconstructor(Character character)
+    {
+        if (Submarine.MainSub is not { } sub) return false;
+        return Item.ItemList.Any(i => i.Submarine is { Info.IsPlayer: true } where && sub.IsConnectedTo(where)
+            && i.GetComponent<Deconstructor>() is not null && i.HasAccess(character) && !i.IgnoreByAI(character));
     }
 
     /// <summary>The item's in-game name in the player's language, or its identifier if the item is unknown.</summary>

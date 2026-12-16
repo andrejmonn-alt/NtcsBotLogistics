@@ -118,7 +118,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
     private void PrintStock()
     {
-        var norms = MedicalNorms.Default;
+        var norms = Census.AvailableNorms();
         var stock = Census.CountOwnSub();
         if (stock is null)
         {
