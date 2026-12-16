@@ -1,6 +1,6 @@
 # NTCS Bot Logistics
 
-Аддон к [NTCS Bot AI Support](https://github.com/dahaka637/NTCS-Bot-AI-Support) для Barotrauma с Neurotrauma CS.
+Аддон к [NTCS Bot AI Support](https://github.com/dahaka637/NTCS-Bot-AI-Support) для Barotrauma. Работает и в ванили, и с Neurotrauma CS: рецепты и предметы читаются из загруженных модов, нормы без несуществующих предметов отбрасываются.
 Бот-медик сам следит за запасами медицины, ищет сырьё на своей подлодке и аванпосте, крафтит недостающее
 в фабрикаторе, медфабрикаторе и деконструкторе, а при стыковке заказывает остальное.
 
@@ -24,7 +24,7 @@
    ```
    powershell -ExecutionPolicy Bypass -File tools\deploy.ps1
    ```
-3. В игре включи **NTCS Bot Logistics** в списке модов (выше Neurotrauma CS). В консоли (F3) должна появиться зелёная строка `[NtcsLogistics] v0.1.0 (Client) loaded`.
+3. В игре включи **NTCS Bot Logistics** в списке модов (место в списке не важно). В консоли (F3) должна появиться зелёная строка `[NtcsLogistics] v0.4.0 (Client) loaded`.
 
 ## Проверка
 
