@@ -50,8 +50,13 @@ internal sealed class SalvageObjective : AIObjective
         // The unit we put in is still being taken apart: wait, so the next one does not pile up (or time out on a dead machine).
         if (current is { Removed: false })
         {
+            if (current.Container?.GetComponent<Deconstructor>() is { HasPower: false })
+            {
+                Fail("у деконструктора нет питания");
+                return;
+            }
             waited += deltaTime;
-            if (waited > 120) Fail("деконструктор не разбирает (питание?)");
+            if (waited > 120) Fail("деконструктор не разбирает уже 2 минуты");
             return;
         }
 

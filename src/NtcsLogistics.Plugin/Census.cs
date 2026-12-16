@@ -98,20 +98,20 @@ internal static class Census
         return $"{container} ({item.Submarine?.Info?.Name ?? "вне подлодки"})";
     }
 
-    /// <summary>True while any deconstructor on the crew's own subs is working.</summary>
+    /// <summary>True while any powered deconstructor on the crew's own subs is working (an unpowered one never finishes).</summary>
     internal static bool DeconstructorBusy()
     {
         if (Submarine.MainSub is not { } sub) return false;
         return Item.ItemList.Any(i => i.Submarine is { Info.IsPlayer: true } where && sub.IsConnectedTo(where)
-            && i.GetComponent<Deconstructor>() is { IsActive: true });
+            && i.GetComponent<Deconstructor>() is { IsActive: true, HasPower: true });
     }
 
-    /// <summary>Is there a deconstructor on the crew's own subs the bot may use?</summary>
+    /// <summary>Is there a powered deconstructor on the crew's own subs the bot may use?</summary>
     internal static bool HasDeconstructor(Character character)
     {
         if (Submarine.MainSub is not { } sub) return false;
         return Item.ItemList.Any(i => i.Submarine is { Info.IsPlayer: true } where && sub.IsConnectedTo(where)
-            && i.GetComponent<Deconstructor>() is not null && i.HasAccess(character) && !i.IgnoreByAI(character));
+            && i.GetComponent<Deconstructor>() is { HasPower: true } && i.HasAccess(character) && !i.IgnoreByAI(character));
     }
 
     /// <summary>The item's in-game name in the player's language, or its identifier if the item is unknown.</summary>
