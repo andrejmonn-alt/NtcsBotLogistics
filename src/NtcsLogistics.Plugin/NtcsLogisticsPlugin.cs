@@ -32,7 +32,10 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock: запасы медицины на подлодке, нормы и план пополнения", CommandFlags.None,
+            console.RegisterCommand(CommandName, "ntcslog stock: запасы медицины на подлодке, нормы и план пополнения",
+                // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
+                // which a host playing from the menu never sees.
+                CommandFlags.DoNotRelayToServer,
                 args => Safe("command", () => RunCommand(args)));
 
             hooks = PluginServiceProvider.GetService<ISimpleHookService>();
