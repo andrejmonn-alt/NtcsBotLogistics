@@ -128,6 +128,11 @@ internal sealed class OutpostVisit
                 print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — личного счёта нет (одиночная игра или бот), не списано", Color.Orange);
                 continue;
             }
+            if (taken.Value == 0)
+            {
+                print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — на личном счёте пусто, взять нечего", Color.Orange);
+                continue;
+            }
             Ledger.Fund += taken.Value;
             print($"стоянка, штраф {fine.Payer}: {taken} из {fine.Amount} мк за {why} → медфонд ({Ledger.Fund} мк)", Color.Orange);
             medic.Speak($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);

@@ -1,4 +1,5 @@
 using Barotrauma;
+using Microsoft.Xna.Framework;
 using Barotrauma.Items.Components;
 using NtcsLogistics.Core;
 
@@ -96,11 +97,18 @@ internal static class Outpost
         return (bought, fromFund, fromBank);
     }
 
-    /// <summary>Spawns one unit in the nearest medicine cabinet with room, or next to the medic.</summary>
+    /// <summary>
+    /// Spawns one unit in a medicine cabinet with room on the crew's own sub (not the respawn shuttle, not the outpost), the one
+    /// nearest to the medic first; without room anywhere, next to the medic.
+    /// </summary>
     internal static void Deliver(ItemPrefab prefab, Character medic)
     {
+        var sub = Submarine.MainSub;
         var cabinet = Item.ItemList
-            .Where(i => i.Prefab.Identifier.Value is "medcabinet" && i.Submarine is { Info.IsPlayer: true })
+            .Where(i => i.Prefab.Identifier.Value is "medcabinet" && i.Submarine is { } where
+                && (where == sub || (where.Info is { IsPlayer: true } && sub is not null && sub.DockedTo.Contains(where) && where.Info.Type != SubmarineType.Outpost)))
+            .OrderBy(i => i.Submarine == sub ? 0 : 1)
+            .ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, medic.WorldPosition))
             .Select(i => i.GetComponent<ItemContainer>())
             .FirstOrDefault(c => c is not null && c.Inventory.HowManyCanBePut(prefab) > 0);
         if (cabinet is not null)

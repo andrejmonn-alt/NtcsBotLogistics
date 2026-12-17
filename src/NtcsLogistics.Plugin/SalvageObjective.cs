@@ -77,6 +77,13 @@ internal sealed class SalvageObjective : AIObjective
             return;
         }
 
+        // The game's deconstruct behaviour gives up silently when no deconstructor takes the item: say why first.
+        if (DeconstructorProblem(unit) is { } problem)
+        {
+            Fail(problem);
+            return;
+        }
+
         if (started == 0)
             character.Speak($"Разбираю: {Census.DisplayName(Job.Source.InputId)} ×{Job.Count}", identifier: "ntcslogistics.salvage".ToIdentifier(), minDurationBetweenSimilar: 30);
 
@@ -92,11 +99,41 @@ internal sealed class SalvageObjective : AIObjective
             onAbandon: () => Fail("не смог отнести в деконструктор"));
     }
 
+    /// <summary>Inputs whose deconstruction failed this round: not tried again until the next round, so it does not repeat every 15 s.</summary>
+    internal static readonly HashSet<string> FailedInputs = new(StringComparer.OrdinalIgnoreCase);
+
     private void Fail(string why)
     {
         if (Abandon) return;
         report($"{character.Name}: бросил разбор {Census.DisplayName(Job.Source.InputId)} — {why}");
+        FailedInputs.Add(Job.Source.InputId);
         Abandon = true;
+    }
+
+    /// <summary>
+    /// The same checks the game makes when it looks for a deconstructor (friendly sub, room in the input, access), with the reason
+    /// when none passes. Null when one can take the item.
+    /// </summary>
+    private string? DeconstructorProblem(Item unit)
+    {
+        var reasons = new List<string>();
+        foreach (var item in Item.ItemList)
+        {
+            if (item.GetComponent<Deconstructor>() is not { } deconstructor || item.Submarine is null) continue;
+            if (!character.IsOnFriendlyTeam(item.Submarine.TeamID)) continue;
+            if (item.IgnoreByAI(character)) { reasons.Add("деконструктор помечен «игнорировать»"); continue; }
+            if (!deconstructor.HasPower) { reasons.Add("у деконструктора нет питания"); continue; }
+            if (!item.HasAccess(character)) { reasons.Add("нет доступа к деконструктору (ID-карта)"); continue; }
+            if (deconstructor.InputContainer is not { } input) continue;
+            if (!input.Inventory.CanBePut(unit))
+            {
+                var inside = input.Inventory.AllItems.Select(i => i.Name).Distinct().Take(3).ToList();
+                reasons.Add(inside.Count > 0 ? $"вход деконструктора занят: {string.Join(", ", inside)}" : "в деконструктор не кладётся");
+                continue;
+            }
+            return null;
+        }
+        return reasons.Count > 0 ? string.Join("; ", reasons.Distinct()) : "деконструктора нет";
     }
 
     public override void Reset()

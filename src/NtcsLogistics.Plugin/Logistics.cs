@@ -38,6 +38,8 @@ internal sealed class Logistics
     {
         donatedThisRound = false;
         MedicChore.GivenUp.Clear();
+        SalvageObjective.FailedInputs.Clear();
+        FabricateObjective.FailedOutputs.Clear();
         MedicChore.Bagged.RemoveWhere(c => c.Removed);
         timer = Interval;
         Visit.OnRoundStarted();
@@ -72,12 +74,15 @@ internal sealed class Logistics
         var stock = Census.CountOwnSub();
         if (stock is null) return (false, "нет подлодки");
         var recipes = GameRecipes.Load();
-        var salvage = GameSalvage.Load();
-        var policy = GamePolicy.Load(recipes, salvage);
+        var allSalvage = GameSalvage.Load();
+        var policy = GamePolicy.Load(recipes, allSalvage);
+        // What failed this round is left alone until the next one.
+        var salvage = new SalvageBook(allSalvage.Sources.Where(src => !SalvageObjective.FailedInputs.Contains(src.InputId)));
         var spare = policy.Spare(stock);
         var lines = StockReport.Build(policy.Norms, stock);
         var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, spare);
         var busyOutputs = medics.SelectMany(Jobs).Select(j => j.ForItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        busyOutputs.UnionWith(FabricateObjective.FailedOutputs);
 
         var notes = new List<string>();
         foreach (var medic in medics)

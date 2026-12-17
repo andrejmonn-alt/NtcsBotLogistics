@@ -184,9 +184,13 @@ internal sealed class FabricateObjective : AIObjective
     private static bool Matches(Item item, Ingredient ingredient) =>
         ingredient.Options.Any(o => item.Prefab.Identifier.Value.Equals(o, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Products whose fabrication failed this round: not tried again until the next round.</summary>
+    internal static readonly HashSet<string> FailedOutputs = new(StringComparer.OrdinalIgnoreCase);
+
     private void Fail(string why)
     {
         if (Abandon) return;
+        FailedOutputs.Add(Job.Recipe.OutputId);
         LastProblem = why;
         report($"{character.Name}: бросил крафт {Census.DisplayName(Job.Recipe.OutputId)} — {why}");
         Abandon = true;
