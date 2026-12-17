@@ -254,6 +254,36 @@ internal sealed class Logistics
         if (price > 0) Ledger.DonorsToPay.Add((donor, price));
     }
 
+    /// <summary>For <c>ntcslog bodies</c>: every dead human, and why the medic does or does not carry them.</summary>
+    internal IEnumerable<string> DescribeBodies()
+    {
+        var sub = Submarine.MainSub;
+        if (sub is null) { yield return "нет подлодки"; yield break; }
+        var medic = Medics().FirstOrDefault();
+        var medbay = medic is null ? null : FindMedbay(medic);
+        var bags = Census.CountOwnSub(["bodybag"])?.Count("bodybag") ?? 0;
+        yield return $"медик: {medic?.Name ?? "нет"}; медотсек: {(medbay is null ? "не найден" : $"{medbay.DisplayName.Value} (ID {medbay.ID})")}; мешков на борту: {bags}";
+
+        var taken = Character.CharacterList.SelectMany(TakenTargets).ToHashSet();
+        var any = false;
+        foreach (var c in Character.CharacterList.Where(c => c.IsDead && !c.Removed))
+        {
+            any = true;
+            string why;
+            if (!c.IsHuman) why = "не человек";
+            else if (c.Submarine is not { Info.IsPlayer: true } where || !(where == sub || sub.IsConnectedTo(where))) why = $"не на нашей подлодке ({c.Submarine?.Info?.Name ?? "снаружи"})";
+            else if (MedicChore.GivenUp.Contains(c)) why = "медик уже не смог в этом раунде (см. «бросил…»)";
+            else if (taken.Contains(c)) why = "медик как раз этим занят";
+            else if (c.SelectedBy is { } by) why = $"его держит {by.Name}";
+            else if (medbay is null) why = "медотсек не найден";
+            else if (c.CurrentHull == medbay && CorpseObjective.HasBag(c)) why = "в медотсеке, в мешке — всё сделано";
+            else if (c.CurrentHull == medbay) why = bags > 0 ? "в медотсеке, мешок будет надет" : "в медотсеке, мешков нет";
+            else why = "ждёт: медик понесёт, когда освободится";
+            yield return $"  {c.Name} ({c.CurrentHull?.DisplayName.Value ?? "вне отсека"}): {why}";
+        }
+        if (!any) yield return "  тел нет";
+    }
+
     private static List<Character> Medics() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(MedicJob))
         .ToList();
