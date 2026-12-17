@@ -8,20 +8,23 @@ internal static class GamePolicy
 {
     /// <summary>
     /// Medicines: products of the medical fabricator that are medical consumables (category Medical, stackable), which leaves out
-    /// tools, implants and poisons. Important ones keep the higher minimums of <see cref="MedicalNorms.Default"/>, when the game has them.
+    /// tools and implants; poisons get a minimum of 1. Important ones keep the higher minimums of <see cref="MedicalNorms.Default"/>, when the game has them.
     /// </summary>
     internal static StockPolicy Load(RecipeBook recipes, SalvageBook salvage)
     {
-        var medicines = recipes.All
+        var products = recipes.All
             .Where(r => r.Station == Station.MedicalFabricator)
             .Select(r => r.OutputId)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(IsMedicine)
+            .Where(IsMedicalConsumable)
             .ToList();
+        var medicines = products.Where(id => !IsPoison(id)).ToList();
 
         var explicitMinimums = MedicalNorms.Default.Targets
             .Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _))
             .ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        // Poisons (cyanide, chloral hydrate, deliriumine…): one of each is kept, for the odd use.
+        foreach (var poison in products.Where(IsPoison)) explicitMinimums.TryAdd(poison, PoisonMinimum);
 
         var semiFinished = salvage.Sources
             .Where(s => SalvageRules.MedicalInputs.Contains(s.InputId))
@@ -30,11 +33,14 @@ internal static class GamePolicy
         return StockPolicy.Build(medicines, explicitMinimums, semiFinished, SalvageRules.AlwaysInputs);
     }
 
-    private static bool IsMedicine(string itemId) =>
+    private const int PoisonMinimum = 1;
+
+    private static bool IsMedicalConsumable(string itemId) =>
         ItemPrefab.Prefabs.TryGet(itemId.ToIdentifier(), out var prefab)
         && prefab.Category.HasFlag(MapEntityCategory.Medical)
         && !prefab.Category.HasFlag(MapEntityCategory.Equipment)
-        && prefab.MaxStackSize > 1
-        // Poisons (cyanide, chloral hydrate, deliriumine…) are medfab products too, but the medic does not stock them.
-        && !prefab.Tags.Contains("poison".ToIdentifier());
+        && prefab.MaxStackSize > 1;
+
+    private static bool IsPoison(string itemId) =>
+        ItemPrefab.Prefabs.TryGet(itemId.ToIdentifier(), out var prefab) && prefab.Tags.Contains("poison".ToIdentifier());
 }
