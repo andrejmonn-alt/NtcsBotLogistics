@@ -81,9 +81,11 @@ internal static class Census
         var now = Environment.TickCount64;
         if (now - missionItemsReadAt < 1000) return missionItemIds;
         missionItemsReadAt = now;
+        // MineralMission is internal to the game, so its SpawnedResources is read by reflection.
         missionItemIds = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
-            .OfType<MineralMission>()
-            .SelectMany(m => m.SpawnedResources.SelectMany(list => list))
+            .Where(m => m.GetType().Name == "MineralMission")
+            .SelectMany(m => m.GetType().GetProperty("SpawnedResources")?.GetValue(m) as IEnumerable<List<Item>> ?? Enumerable.Empty<List<Item>>())
+            .SelectMany(list => list)
             .Select(i => i.Prefab.Identifier.Value)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return missionItemIds;
