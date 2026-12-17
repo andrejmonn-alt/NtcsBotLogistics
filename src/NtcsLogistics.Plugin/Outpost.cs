@@ -1,0 +1,103 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+using NtcsLogistics.Core;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// Trading "by phone" while docked at an outpost in the campaign: surplus medicines are sold to the outpost's stores, money goes to the
+/// crew's bank; what cannot be made is bought within <see cref="Trade.DefaultBudget"/> and appears in a medicine cabinet.
+/// </summary>
+internal static class Outpost
+{
+    /// <summary>The campaign, when docked at an outpost in it; null otherwise.</summary>
+    internal static CampaignMode? DockedCampaign()
+    {
+        if (GameMain.GameSession?.Campaign is not { } campaign) return null;
+        if (Submarine.MainSub is not { } sub || !sub.DockedTo.Any(s => s.Info is { IsOutpost: true })) return null;
+        return campaign.Map?.CurrentLocation?.Stores is { Count: > 0 } ? campaign : null;
+    }
+
+    /// <summary>True while docked at any outpost (campaign or not).</summary>
+    internal static bool Docked() => Submarine.MainSub is { } sub && sub.DockedTo.Any(s => s.Info is { IsOutpost: true });
+
+    /// <summary>Sells everything above its cap. Returns the lines sold.</summary>
+    internal static IReadOnlyList<TradeLine> SellExcess(CampaignMode campaign, StockPolicy policy, Stock stock, Character medic)
+    {
+        var stores = campaign.Map.CurrentLocation.Stores.Values.ToList();
+        var sold = new List<TradeLine>();
+        foreach (var (itemId, amount) in Trade.Excess(policy, stock))
+        {
+            if (!ItemPrefab.Prefabs.TryGet(itemId.ToIdentifier(), out var prefab)) continue;
+            // The store that pays the most for it and still has money.
+            var best = stores
+                .Select(s => (Store: s, Price: s.GetAdjustedItemSellPrice(prefab)))
+                .Where(x => x.Price > 0)
+                .OrderByDescending(x => x.Price)
+                .FirstOrDefault();
+            if (best.Store is null) continue;
+
+            var count = Math.Min(amount, best.Store.Balance / best.Price);
+            var units = Census.FindOwnUnits([itemId], medic).Take(count).ToList();
+            if (units.Count == 0) continue;
+
+            foreach (var unit in units) Entity.Spawner?.AddItemToRemoveQueue(unit);
+            var total = units.Count * best.Price;
+            best.Store.Balance -= total;
+            campaign.Bank.Give(total);
+            sold.Add(new TradeLine(itemId, units.Count, best.Price));
+        }
+        return sold;
+    }
+
+    /// <summary>Buys what the plans cannot make, within the budget. Bought items are put into a medicine cabinet (or at the medic's feet).</summary>
+    internal static IReadOnlyList<TradeLine> BuyMissing(CampaignMode campaign, IEnumerable<SupplyPlan> plans, Character medic, int budget)
+    {
+        var stores = campaign.Map.CurrentLocation.Stores.Values.ToList();
+        var storeOf = new Dictionary<string, Location.StoreInfo>(StringComparer.OrdinalIgnoreCase);
+
+        Offer? OfferFor(string itemId)
+        {
+            if (!ItemPrefab.Prefabs.TryGet(itemId.ToIdentifier(), out var prefab)) return null;
+            var best = stores
+                .Select(s => (Store: s, Stock: s.Stock.FirstOrDefault(p => p.ItemPrefab == prefab)))
+                .Where(x => x.Stock is { Quantity: > 0 })
+                .Select(x => (x.Store, x.Stock, Price: x.Store.GetAdjustedItemBuyPrice(prefab)))
+                .Where(x => x.Price > 0)
+                .OrderBy(x => x.Price)
+                .FirstOrDefault();
+            if (best.Store is null) return null;
+            storeOf[itemId] = best.Store;
+            return new Offer(best.Price, best.Stock.Quantity);
+        }
+
+        var lines = Trade.Buy(Trade.Wanted(plans), OfferFor, Math.Min(budget, campaign.Bank.Balance));
+        var bought = new List<TradeLine>();
+        foreach (var line in lines)
+        {
+            if (!ItemPrefab.Prefabs.TryGet(line.ItemId.ToIdentifier(), out var prefab) || !campaign.Bank.TryDeduct(line.Total)) continue;
+            var store = storeOf[line.ItemId];
+            store.Balance += line.Total;
+            store.RemoveStock([new PurchasedItem(prefab, line.Amount, 0)]);
+            for (var i = 0; i < line.Amount; i++) Deliver(prefab, medic);
+            bought.Add(line);
+        }
+        return bought;
+    }
+
+    /// <summary>Spawns one unit in the nearest medicine cabinet with room, or next to the medic.</summary>
+    internal static void Deliver(ItemPrefab prefab, Character medic)
+    {
+        var cabinet = Item.ItemList
+            .Where(i => i.Prefab.Identifier.Value is "medcabinet" && i.Submarine is { Info.IsPlayer: true })
+            .Select(i => i.GetComponent<ItemContainer>())
+            .FirstOrDefault(c => c is not null && c.Inventory.HowManyCanBePut(prefab) > 0);
+        if (cabinet is not null)
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, cabinet.Inventory);
+        else
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, medic.WorldPosition);
+    }
+
+    internal static string Format(IEnumerable<TradeLine> lines) =>
+        string.Join(", ", lines.Select(l => $"{Census.DisplayName(l.ItemId)} ×{l.Amount} ({l.Total} мк)"));
+}

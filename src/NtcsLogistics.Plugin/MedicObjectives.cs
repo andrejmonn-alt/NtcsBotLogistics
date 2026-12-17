@@ -1,0 +1,227 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>Shared plumbing of the medic's chores: low priority, a report line on failure.</summary>
+internal abstract class MedicChore : AIObjective
+{
+    protected readonly Action<string> report;
+    protected AIObjectiveGoTo? gotoObjective;
+
+    protected MedicChore(Character character, AIObjectiveManager manager, Action<string> report)
+        : base(character, manager, priorityModifier: 1) => this.report = report;
+
+    /// <summary>What the chore is about, for "занят: …".</summary>
+    internal abstract string About { get; }
+
+    /// <summary>The person the chore is about (a body, a patient, a donor).</summary>
+    internal abstract Character Target { get; }
+
+    /// <summary>People a chore failed for this round: not tried again until the next round, so a stuck case does not repeat every 15 s.</summary>
+    internal static readonly HashSet<Character> GivenUp = new();
+
+    /// <summary>Bodies that got a bag from the medic: never bagged twice, even if the bag ended up elsewhere.</summary>
+    internal static readonly HashSet<Character> Bagged = new();
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.JobPriority;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+
+    /// <summary>Walks to <paramref name="target"/>; true once it can be reached with the hands.</summary>
+    protected bool Reach(ISpatialEntity target, Func<bool> inReach, string cannot)
+    {
+        if (inReach()) return true;
+        TryAddSubObjective(ref gotoObjective,
+            constructor: () => new AIObjectiveGoTo(target, character, objectiveManager) { CloseEnough = 100 },
+            onCompleted: () => RemoveSubObjective(ref gotoObjective),
+            onAbandon: () => Fail(cannot));
+        return false;
+    }
+
+    protected void Fail(string why)
+    {
+        if (Abandon) return;
+        report($"{character.Name}: бросил «{About}» — {why}");
+        GivenUp.Add(Target);
+        Abandon = true;
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        gotoObjective = null;
+    }
+}
+
+/// <summary>
+/// Carries a dead crewmate to the medical bay and puts a body bag on them (taken from the crew's stock).
+/// Without a body bag the body is still carried; the bag is added later when one is made.
+/// </summary>
+internal sealed class CorpseObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics corpse".ToIdentifier();
+    internal override string About => $"тело {Corpse.Name}";
+    internal override Character Target => Corpse;
+    internal Character Corpse { get; }
+
+    private readonly Hull medbay;
+
+    internal CorpseObjective(Character character, AIObjectiveManager manager, Character corpse, Hull medbay, Action<string> report)
+        : base(character, manager, report)
+    {
+        Corpse = corpse;
+        this.medbay = medbay;
+    }
+
+    /// <summary>Is this body still work for the medic: not in the medical bay yet, or without a bag while a bag is on board?</summary>
+    internal static bool NeedsCare(Character corpse, Hull medbay, bool bagAvailable) =>
+        corpse.CurrentHull != medbay || (bagAvailable && !HasBag(corpse) && !Bagged.Contains(corpse));
+
+    internal static bool HasBag(Character corpse) =>
+        corpse.Inventory?.GetItemInLimbSlot(InvSlotType.OuterClothes)?.Prefab.Identifier.Value == "bodybag";
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (Corpse.Removed || !Corpse.IsDead)
+        {
+            IsCompleted = true;
+            return;
+        }
+
+        if (Corpse.CurrentHull != medbay)
+        {
+            if (character.SelectedCharacter != Corpse)
+            {
+                if (Reach(Corpse, () => character.CanInteractWith(Corpse), "не могу подойти к телу"))
+                    character.SelectCharacter(Corpse);
+                return;
+            }
+            // Dragging: walk to the medical bay with the body selected.
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => Fail("не могу донести до медотсека"));
+            return;
+        }
+
+        if (character.SelectedCharacter == Corpse) character.DeselectCharacter();
+
+        var bagged = false;
+        if (!HasBag(Corpse) && !Bagged.Contains(Corpse) && Census.FindOwnUnits(["bodybag"], character).FirstOrDefault() is { } bag
+            && ItemPrefab.Prefabs.TryGet("bodybag".ToIdentifier(), out var bagPrefab))
+        {
+            if (!Reach(Corpse, () => character.CanInteractWith(Corpse), "не могу подойти к телу")) return;
+            // Whatever the body wears on top (a diving suit) goes to the floor; the bag from the stock goes on.
+            Corpse.Inventory.GetItemInLimbSlot(InvSlotType.OuterClothes)?.Drop(character);
+            Entity.Spawner?.AddItemToRemoveQueue(bag);
+            Entity.Spawner?.AddItemToSpawnQueue(bagPrefab, Corpse.Inventory, slot: InvSlotType.OuterClothes);
+            bagged = true;
+            Bagged.Add(Corpse);
+            character.Speak($"{Corpse.Name}… покойся с миром.", identifier: "ntcslogistics.bodybag".ToIdentifier(), minDurationBetweenSimilar: 10);
+        }
+        report($"{character.Name}: тело {Corpse.Name} в медотсеке{(bagged ? ", мешок надет" : HasBag(Corpse) ? "" : ", мешка нет")}");
+        IsCompleted = true;
+    }
+}
+
+/// <summary>Goes to every crewmate whose blood type is unknown and finds it out with the blood analyzer (Neurotrauma).</summary>
+internal sealed class BloodTestObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics blood test".ToIdentifier();
+    internal override string About => $"анализ крови: {Patient.Name}";
+    internal override Character Target => Patient;
+    internal Character Patient { get; }
+
+    internal BloodTestObjective(Character character, AIObjectiveManager manager, Character patient, Action<string> report)
+        : base(character, manager, report) => Patient = patient;
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (Patient.Removed || Patient.IsDead)
+        {
+            IsCompleted = true;
+            return;
+        }
+        if (!Reach(Patient, () => character.CanInteractWith(Patient), $"не могу подойти к {Patient.Name}")) return;
+
+        var type = Blood.TypeOf(Patient);
+        if (type is null)
+        {
+            Fail("группа крови не определяется");
+            return;
+        }
+        Blood.Known[Patient.Name] = type;
+        Blood.AddAffliction(Patient, "bloodloss", 1, character); // a drop of blood, as the analyzer takes
+        character.Speak($"{Patient.Name}: группа крови {Blood.Label(type)}", identifier: $"ntcslogistics.bloodtype.{Patient.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        report($"{character.Name}: {Patient.Name} — группа крови {Blood.Label(type)}");
+        IsCompleted = true;
+    }
+}
+
+/// <summary>
+/// At an outpost: takes one blood pack (O−) from a universal donor for the blood bank, the way Neurotrauma's empty blood pack does
+/// (bloodloss 30). In multiplayer the donor is paid the blood's price from the crew's bank.
+/// </summary>
+internal sealed class BloodDonationObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics blood donation".ToIdentifier();
+    internal override string About => $"сдача крови: {Donor.Name}";
+    internal override Character Target => Donor;
+    internal Character Donor { get; }
+
+    private readonly Action<Character, int> pay;
+
+    internal BloodDonationObjective(Character character, AIObjectiveManager manager, Character donor, Action<Character, int> pay, Action<string> report)
+        : base(character, manager, report)
+    {
+        Donor = donor;
+        this.pay = pay;
+    }
+
+    /// <summary>Neurotrauma refuses to draw blood at bloodloss 31 and above; the medic waits for a donor in good shape.</summary>
+    internal static bool CanDonate(Character donor) => !donor.IsDead && !donor.IsIncapacitated && Blood.Strength(donor, "bloodloss") < 1;
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (!CanDonate(Donor))
+        {
+            Fail($"{Donor.Name} сейчас не может сдать кровь");
+            return;
+        }
+        if (Census.FindOwnUnits(["emptybloodpack"], character).FirstOrDefault() is not { } emptyPack)
+        {
+            Fail("нет пустого пакета для крови");
+            return;
+        }
+        if (!ItemPrefab.Prefabs.TryGet("antibloodloss2".ToIdentifier(), out var bloodPack))
+        {
+            Fail("в игре нет пакета крови O−");
+            return;
+        }
+        if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
+
+        Blood.AddAffliction(Donor, "bloodloss", 30, character);
+        Entity.Spawner?.AddItemToRemoveQueue(emptyPack);
+        Outpost.Deliver(bloodPack, character);
+
+        var price = bloodPack.DefaultPrice?.Price ?? 0;
+        pay(Donor, price);
+        character.Speak($"Спасибо, {Donor.Name}! Пакет O− — в банк крови.", identifier: "ntcslogistics.donation".ToIdentifier(), minDurationBetweenSimilar: 60);
+        report($"{character.Name}: {Donor.Name} сдал(а) 1 пакет крови O−, цена {price} мк");
+        IsCompleted = true;
+    }
+}

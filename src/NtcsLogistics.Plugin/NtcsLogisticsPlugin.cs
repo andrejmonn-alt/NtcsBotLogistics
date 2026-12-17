@@ -33,17 +33,21 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where <предмет> | craft | auto on/off | stop — логистика бота-медика",
+            console.RegisterCommand(CommandName, "ntcslog stock | where <предмет> | craft | blood | auto on/off | stop — логистика бота-медика",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
                 args => Safe("command", () => RunCommand(args)));
 
             hooks = PluginServiceProvider.GetService<ISimpleHookService>();
-            onRoundStarted = _ => Safe("round", PrintStock);
+            var loop = logistics = new Logistics(Print);
+            onRoundStarted = _ => Safe("round", () =>
+            {
+                loop.OnRoundStarted();
+                PrintStock();
+            });
             hooks.RegisterHook(onRoundStarted);
 
-            var loop = logistics = new Logistics(Print);
             onPostUpdate = dt => Safe("update", () => loop.Update(dt));
             hooks.RegisterHook(onPostUpdate);
 
@@ -93,10 +97,17 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             logistics.Enabled = args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
             Print(logistics.Enabled ? "авто-крафт включён" : "авто-крафт выключен", null);
         }
+        else if (verb == "blood")
+        {
+            if (Blood.Known.Count == 0)
+                Print("группы крови ещё не известны: нужен гематологический анализатор на борту и время у медика", null);
+            foreach (var (name, type) in Blood.Known.OrderBy(k => k.Key))
+                Print($"  {name}: {Blood.Label(type)}", type == "o_negative" ? Color.LightGreen : null);
+        }
         else if (verb == "stop" && logistics is not null)
             Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | auto on/off | stop", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>
