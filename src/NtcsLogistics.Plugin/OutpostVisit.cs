@@ -98,6 +98,8 @@ internal sealed class OutpostVisit
                     ? $"стоянка, покупка: {Outpost.Format(bought)} — из медфонда {fromFund} мк, из общего банка {fromBank} мк"
                     : "стоянка, покупка: нечего или не на что", bought.Count > 0 ? Color.LightGreen : null);
                 if (bought.Count > 0) medic.Speak("Заказал по телефону, всё в медшкафу.", identifier: "ntcslogistics.buy".ToIdentifier(), minDurationBetweenSimilar: 30);
+                // The last word of the stop: the fund, in chat, so every player sees it (the console command works only on the host).
+                medic.Speak($"Медфонд: {Ledger.Fund} мк.", delay: 3, identifier: "ntcslogistics.fund".ToIdentifier(), minDurationBetweenSimilar: 30);
                 break;
         }
     }
