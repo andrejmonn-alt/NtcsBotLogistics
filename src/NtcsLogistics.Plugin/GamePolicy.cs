@@ -8,7 +8,7 @@ internal static class GamePolicy
 {
     /// <summary>
     /// Medicines: products of the medical fabricator that are medical consumables (category Medical, stackable), which leaves out
-    /// tools and implants. Important ones keep the higher minimums of <see cref="MedicalNorms.Default"/>, when the game has them.
+    /// tools, implants and poisons. Important ones keep the higher minimums of <see cref="MedicalNorms.Default"/>, when the game has them.
     /// </summary>
     internal static StockPolicy Load(RecipeBook recipes, SalvageBook salvage)
     {
@@ -34,5 +34,7 @@ internal static class GamePolicy
         ItemPrefab.Prefabs.TryGet(itemId.ToIdentifier(), out var prefab)
         && prefab.Category.HasFlag(MapEntityCategory.Medical)
         && !prefab.Category.HasFlag(MapEntityCategory.Equipment)
-        && prefab.MaxStackSize > 1;
+        && prefab.MaxStackSize > 1
+        // Poisons (cyanide, chloral hydrate, deliriumine…) are medfab products too, but the medic does not stock them.
+        && !prefab.Tags.Contains("poison".ToIdentifier());
 }
