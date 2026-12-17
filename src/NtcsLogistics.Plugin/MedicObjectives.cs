@@ -225,3 +225,62 @@ internal sealed class BloodDonationObjective : MedicChore
         IsCompleted = true;
     }
 }
+
+/// <summary>
+/// Nothing to do: the medic goes to the medical bay and stays there, examining whoever comes in (<see cref="Diagnosis"/>).
+/// Never completes by itself; the logistics loop removes it when there is work.
+/// </summary>
+internal sealed class StayInMedbayObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics stay in medbay".ToIdentifier();
+    internal override string About => "дежурство в медотсеке";
+    internal override Character Target => character;
+    internal Hull Medbay { get; }
+
+    internal StayInMedbayObjective(Character character, AIObjectiveManager manager, Hull medbay, Action<string> report)
+        : base(character, manager, report) => Medbay = medbay;
+
+    /// <summary>Just above idling (wandering), below every real job.</summary>
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon ? 0 : 5;
+        return Priority;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any() || character.CurrentHull == Medbay) return;
+        TryAddSubObjective(ref gotoObjective,
+            constructor: () => new AIObjectiveGoTo(Medbay, character, objectiveManager),
+            onCompleted: () => RemoveSubObjective(ref gotoObjective),
+            onAbandon: () => Fail("не могу дойти до медотсека"));
+    }
+}
+
+/// <summary>What the medic on duty says to someone who comes into the medical bay.</summary>
+internal static class Diagnosis
+{
+    private static readonly HashSet<string> Hidden = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "o_negative", "o_positive", "a_negative", "a_positive", "b_negative", "b_positive", "ab_negative", "ab_positive",
+    };
+
+    internal static string Of(Character patient)
+    {
+        var found = patient.CharacterHealth.GetAllAfflictions()
+            .Where(a => !a.Prefab.IsBuff && !Hidden.Contains(a.Prefab.Identifier.Value)
+                && a.Strength >= Math.Max(5f, a.Prefab.ShowInHealthScannerThreshold) && a.ShouldShowIcon(patient))
+            .GroupBy(a => a.Prefab.Identifier)
+            .Select(g => g.OrderByDescending(a => a.Strength).First())
+            .OrderByDescending(a => a.Strength)
+            .Take(4)
+            .Select(a => $"{a.Prefab.Name.Value} ({(int)a.Strength})")
+            .ToList();
+        return found.Count == 0 ? $"{patient.Name}, вы здоровы." : $"{patient.Name}, у вас: {string.Join(", ", found)}.";
+    }
+}

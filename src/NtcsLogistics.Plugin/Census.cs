@@ -69,11 +69,32 @@ internal static class Census
 
     private static bool IsOwnStock(Item item, Submarine sub) => SkipReason(item, sub) is null;
 
+    private static HashSet<string> missionItemIds = new(StringComparer.OrdinalIgnoreCase);
+    private static long missionItemsReadAt;
+
+    /// <summary>
+    /// Minerals an active mining mission asks for (all units of those kinds, so the extra ones the crew collects stay too):
+    /// the medic never counts, uses or takes them apart. Read at most once a second.
+    /// </summary>
+    internal static IReadOnlySet<string> MissionItemIds()
+    {
+        var now = Environment.TickCount64;
+        if (now - missionItemsReadAt < 1000) return missionItemIds;
+        missionItemsReadAt = now;
+        missionItemIds = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
+            .OfType<MineralMission>()
+            .SelectMany(m => m.SpawnedResources.SelectMany(list => list))
+            .Select(i => i.Prefab.Identifier.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return missionItemIds;
+    }
+
     /// <summary>Why the item is not part of the crew's stock, or null when it is.</summary>
     private static string? SkipReason(Item item, Submarine sub)
     {
         if (item.Removed) return "удалён";
         if (item.Condition <= 0) return "пустой";
+        if (MissionItemIds().Contains(item.Prefab.Identifier.Value)) return "нужно для задания";
         if (item.GetRootInventoryOwner() is Character holder) return holder.IsDead ? $"на теле {holder.Name}" : $"у {holder.Name}";
         // What waits in a machine's input is being processed; finished products in its output are stock.
         if (item.Container is { } box)

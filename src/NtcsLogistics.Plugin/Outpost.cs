@@ -50,8 +50,11 @@ internal static class Outpost
         return sold;
     }
 
-    /// <summary>Buys what the plans cannot make, within the budget. Bought items are put into a medicine cabinet (or at the medic's feet).</summary>
-    internal static IReadOnlyList<TradeLine> BuyMissing(CampaignMode campaign, IEnumerable<SupplyPlan> plans, Character medic, int budget)
+    /// <summary>
+    /// Buys what the plans cannot make, within the budget: paid from the medical fund first, the rest from the crew's bank.
+    /// Bought items are put into a medicine cabinet (or at the medic's feet).
+    /// </summary>
+    internal static (IReadOnlyList<TradeLine> Bought, int FromFund, int FromBank) BuyMissing(CampaignMode campaign, IEnumerable<SupplyPlan> plans, Character medic, int budget)
     {
         var stores = campaign.Map.CurrentLocation.Stores.Values.ToList();
         var storeOf = new Dictionary<string, Location.StoreInfo>(StringComparer.OrdinalIgnoreCase);
@@ -71,18 +74,26 @@ internal static class Outpost
             return new Offer(best.Price, best.Quantity);
         }
 
-        var lines = Trade.Buy(Trade.Wanted(plans), OfferFor, Math.Min(budget, campaign.Bank.Balance));
+        var lines = Trade.Buy(Trade.Wanted(plans), OfferFor, Math.Min(budget, Ledger.Fund + campaign.Bank.Balance));
         var bought = new List<TradeLine>();
+        int fromFund = 0, fromBank = 0;
         foreach (var line in lines)
         {
-            if (!ItemPrefab.Prefabs.TryGet(line.ItemId.ToIdentifier(), out var prefab) || !campaign.Bank.TryDeduct(line.Total)) continue;
+            if (!ItemPrefab.Prefabs.TryGet(line.ItemId.ToIdentifier(), out var prefab)) continue;
+            var fund = Math.Min(Ledger.Fund, line.Total);
+            var bank = line.Total - fund;
+            if (bank > 0 && !campaign.Bank.TryDeduct(bank)) continue;
+            Ledger.Fund -= fund;
+            fromFund += fund;
+            fromBank += bank;
+
             var store = storeOf[line.ItemId];
             store.Balance += line.Total;
             store.RemoveStock([new PurchasedItem(prefab, line.Amount, 0)]);
             for (var i = 0; i < line.Amount; i++) Deliver(prefab, medic);
             bought.Add(line);
         }
-        return bought;
+        return (bought, fromFund, fromBank);
     }
 
     /// <summary>Spawns one unit in the nearest medicine cabinet with room, or next to the medic.</summary>

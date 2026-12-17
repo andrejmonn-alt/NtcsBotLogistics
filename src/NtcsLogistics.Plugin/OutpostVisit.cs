@@ -1,0 +1,180 @@
+using Barotrauma;
+using Microsoft.Xna.Framework;
+using NtcsLogistics.Core;
+#if SERVER
+using Barotrauma.Networking;
+#endif
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The medic's business at an outpost, once per stop, on a schedule after docking (<see cref="OutpostSchedule"/>):
+/// 15 s fines, 45 s sell the surplus, 75 s pay blood donors, 105 s buy what cannot be made.
+/// <c>ntcslog outpost</c> runs it at once, 5× faster, for testing.
+/// </summary>
+internal sealed class OutpostVisit
+{
+    private const float TestSpeed = 5;
+
+    private readonly Action<string, Color?> print;
+    private float elapsed = -1;     // seconds since docking; -1 = not started this stop
+    private float speed = 1;
+    private bool doneThisRound;
+
+    internal OutpostVisit(Action<string, Color?> print) => this.print = print;
+
+    internal void OnRoundStarted()
+    {
+        elapsed = -1;
+        doneThisRound = false;
+    }
+
+    /// <summary>Starts the visit now, 5× faster (testing). Works only in a campaign.</summary>
+    internal string StartTest()
+    {
+        if (GameMain.GameSession?.Campaign is null) return "это работает только в кампании";
+        elapsed = 0;
+        speed = TestSpeed;
+        return "проверка стоянки: штрафы через 3 с, продажа через 9 с, выплаты донорам через 15 с, покупка через 21 с";
+    }
+
+    internal void Update(float deltaTime, Func<(Character Medic, StockPolicy Policy, Stock Stock, IReadOnlyList<SupplyPlan> Plans)?> context)
+    {
+        if (elapsed < 0)
+        {
+            if (doneThisRound || !Outpost.Docked() || GameMain.GameSession?.Campaign is null) return;
+            elapsed = 0;
+            speed = 1;
+        }
+
+        var before = elapsed;
+        elapsed += deltaTime;
+        foreach (var step in OutpostSchedule.Due(before, elapsed, speed))
+        {
+            if (context() is not { } c)
+            {
+                print("стоянка: нет бота-медика, дела у аванпоста пропущены", Color.Orange);
+                Finish();
+                return;
+            }
+            Run(step, c.Medic, c.Policy, c.Stock, c.Plans);
+            if (step == OutpostSchedule.Step.Buy) Finish();
+        }
+    }
+
+    private void Finish()
+    {
+        elapsed = -1;
+        doneThisRound = true;
+    }
+
+    private void Run(OutpostSchedule.Step step, Character medic, StockPolicy policy, Stock stock, IReadOnlyList<SupplyPlan> plans)
+    {
+        var campaign = GameMain.GameSession?.Campaign;
+        if (campaign is null) return;
+        switch (step)
+        {
+            case OutpostSchedule.Step.Fines:
+                CollectFines(campaign, medic);
+                break;
+
+            case OutpostSchedule.Step.Sell:
+                if (!HasStores(campaign)) break;
+                var sold = Outpost.SellExcess(campaign, policy, stock, medic);
+                print(sold.Count > 0
+                    ? $"стоянка, продажа: {Outpost.Format(sold)} — в общий банк +{sold.Sum(l => l.Total)} мк"
+                    : "стоянка, продажа: излишков нет", sold.Count > 0 ? Color.LightGreen : null);
+                if (sold.Count > 0) medic.Speak("Продал излишки медикаментов, деньги в общем банке.", identifier: "ntcslogistics.sell".ToIdentifier(), minDurationBetweenSimilar: 30);
+                break;
+
+            case OutpostSchedule.Step.PayDonors:
+                PayDonors(campaign);
+                break;
+
+            case OutpostSchedule.Step.Buy:
+                if (!HasStores(campaign)) break;
+                var (bought, fromFund, fromBank) = Outpost.BuyMissing(campaign, plans, medic, Trade.DefaultBudget);
+                print(bought.Count > 0
+                    ? $"стоянка, покупка: {Outpost.Format(bought)} — из медфонда {fromFund} мк, из общего банка {fromBank} мк"
+                    : "стоянка, покупка: нечего или не на что", bought.Count > 0 ? Color.LightGreen : null);
+                if (bought.Count > 0) medic.Speak("Заказал по телефону, всё в медшкафу.", identifier: "ntcslogistics.buy".ToIdentifier(), minDurationBetweenSimilar: 30);
+                break;
+        }
+    }
+
+    private bool HasStores(CampaignMode campaign)
+    {
+        if (campaign.Map?.CurrentLocation?.Stores is { Count: > 0 }) return true;
+        print("стоянка: у этой станции нет магазинов", Color.Orange);
+        return false;
+    }
+
+    /// <summary>Drunk patients pay half of their treatment, attackers all of their victim's; into the medical fund.</summary>
+    private void CollectFines(CampaignMode campaign, Character medic)
+    {
+        var fines = Fines.Compute(Ledger.TreatmentCost, Ledger.Drunk, Ledger.AttackerOf);
+        if (fines.Count == 0)
+        {
+            print("стоянка, штрафы: никто не провинился", null);
+        }
+        foreach (var fine in fines)
+        {
+            var why = fine.Reason == FineReason.Drunk ? $"лечение в пьяном виде (50%)" : $"лечение {fine.Patient}, которого ранил";
+            var taken = TakeFromWallet(campaign, fine.Payer, fine.Amount);
+            if (taken is null)
+            {
+                print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — личного счёта нет (одиночная игра или бот), не списано", Color.Orange);
+                continue;
+            }
+            Ledger.Fund += taken.Value;
+            print($"стоянка, штраф {fine.Payer}: {taken} из {fine.Amount} мк за {why} → медфонд ({Ledger.Fund} мк)", Color.Orange);
+            medic.Speak($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        }
+        Ledger.NewTrip();
+    }
+
+    /// <summary>O− donors get the blood's price from the crew's bank.</summary>
+    private void PayDonors(CampaignMode campaign)
+    {
+        if (Ledger.DonorsToPay.Count == 0)
+        {
+            print("стоянка, донорам: выплат нет", null);
+            return;
+        }
+        foreach (var (donor, amount) in Ledger.DonorsToPay.ToList())
+        {
+            if (!GiveToWallet(campaign, donor, amount))
+            {
+                print($"стоянка, донору {donor.Name}: {amount} мк — личного счёта нет или в банке не хватает, не выплачено", Color.Orange);
+                continue;
+            }
+            print($"стоянка, донору {donor.Name}: {amount} мк из общего банка за пакет крови O−", Color.LightGreen);
+        }
+        Ledger.DonorsToPay.Clear();
+    }
+
+    /// <summary>Takes up to <paramref name="amount"/> from a player's own wallet. Null when the payer has none (single player, bots).</summary>
+    private static int? TakeFromWallet(CampaignMode campaign, string payerName, int amount)
+    {
+#if SERVER
+        if (GameMain.Server?.ConnectedClients.FirstOrDefault(c => c.Character?.Name == payerName || c.Name == payerName) is not { } client) return null;
+        var wallet = campaign.GetWallet(client);
+        var taken = Fines.Collectable(amount, wallet.Balance);
+        return taken > 0 && wallet.TryDeduct(taken) ? taken : 0;
+#else
+        return null;
+#endif
+    }
+
+    private static bool GiveToWallet(CampaignMode campaign, Character donor, int amount)
+    {
+#if SERVER
+        if (GameMain.Server?.ConnectedClients.FirstOrDefault(c => c.Character == donor) is not { } client) return false;
+        if (!campaign.Bank.TryDeduct(amount)) return false;
+        campaign.GetWallet(client).Give(amount);
+        return true;
+#else
+        return false;
+#endif
+    }
+}

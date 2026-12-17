@@ -26,6 +26,9 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     private ISimpleHookService? hooks;
     private PluginRoundStartedDelegate? onRoundStarted;
     private PluginOnPostUpdateDelegate? onPostUpdate;
+    private PluginRoundEndedDelegate? onRoundEnded;
+    private PluginCampaignSaveDelegate? onCampaignSave;
+    private PluginCampaignLoadDelegate? onCampaignLoad;
     private Logistics? logistics;
 
     public void Init()
@@ -33,7 +36,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where <предмет> | craft | blood | auto on/off | stop — логистика бота-медика",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | outpost | auto on/off | stop — логистика бота-медика",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -50,6 +53,17 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
             onPostUpdate = dt => Safe("update", () => loop.Update(dt));
             hooks.RegisterHook(onPostUpdate);
+
+            // The medical fund: 5% of mission rewards at the end of a round; kept in the campaign save.
+            onRoundEnded = _ => Safe("round end", () =>
+            {
+                if (Logistics.RunsAi && Ledger.OnRoundEnded() is { } line) Print(line, Color.LightGreen);
+            });
+            hooks.RegisterHook(onRoundEnded);
+            onCampaignSave = (_, save) => Safe("save", () => Ledger.Save(save));
+            hooks.RegisterHook(onCampaignSave);
+            onCampaignLoad = (_, loaded, _) => Safe("load", () => Ledger.Load(loaded.TryUnwrap(out var element) ? element : null));
+            hooks.RegisterHook(onCampaignLoad);
 
             Print($"v{Version} ({Side}) loaded", Color.LightGreen);
         }
@@ -68,11 +82,17 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         {
             if (onRoundStarted is not null) hooks?.DeregisterHook(onRoundStarted);
             if (onPostUpdate is not null) hooks?.DeregisterHook(onPostUpdate);
+            if (onRoundEnded is not null) hooks?.DeregisterHook(onRoundEnded);
+            if (onCampaignSave is not null) hooks?.DeregisterHook(onCampaignSave);
+            if (onCampaignLoad is not null) hooks?.DeregisterHook(onCampaignLoad);
             logistics?.StopAll();
             console?.DeregisterCommand(CommandName);
         });
         onRoundStarted = null;
         onPostUpdate = null;
+        onRoundEnded = null;
+        onCampaignSave = null;
+        onCampaignLoad = null;
         logistics = null;
         hooks = null;
         console = null;
@@ -85,7 +105,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             PrintStock();
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -104,10 +124,18 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             foreach (var (name, type) in Blood.Known.OrderBy(k => k.Key))
                 Print($"  {name}: {Blood.Label(type)}", type == "o_negative" ? Color.LightGreen : null);
         }
+        else if (verb == "outpost" && logistics is not null)
+            Print(logistics.Visit.StartTest(), Color.LightBlue);
+        else if (verb == "fund")
+        {
+            if (args.Length > 2 && args[1] == "add" && int.TryParse(args[2], out var add))
+                Ledger.Fund += add;
+            foreach (var line in Ledger.Describe()) Print(line, null);
+        }
         else if (verb == "stop" && logistics is not null)
             Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | auto on/off | stop", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>

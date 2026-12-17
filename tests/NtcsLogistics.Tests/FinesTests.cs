@@ -1,0 +1,46 @@
+using NtcsLogistics.Core;
+using Xunit;
+
+namespace NtcsLogistics.Tests;
+
+public class FinesTests
+{
+    [Fact]
+    public void Drunk_patient_pays_half_rounded_up()
+    {
+        var fines = Fines.Compute(new Dictionary<string, int> { ["Ivan"] = 101 }, new HashSet<string> { "Ivan" }, new Dictionary<string, string>());
+
+        Assert.Equal(new Fine("Ivan", "Ivan", 51, FineReason.Drunk), Assert.Single(fines));
+    }
+
+    [Fact]
+    public void Attacker_pays_everything_even_for_a_drunk_victim()
+    {
+        var fines = Fines.Compute(new Dictionary<string, int> { ["Ivan"] = 80 }, new HashSet<string> { "Ivan" },
+            new Dictionary<string, string> { ["Ivan"] = "Petr" });
+
+        Assert.Equal(new Fine("Petr", "Ivan", 80, FineReason.Assault), Assert.Single(fines));
+    }
+
+    [Fact]
+    public void Sober_and_unharmed_pay_nothing()
+    {
+        Assert.Empty(Fines.Compute(new Dictionary<string, int> { ["Ivan"] = 300 }, new HashSet<string>(), new Dictionary<string, string>()));
+    }
+
+    [Fact]
+    public void Takes_everything_when_the_wallet_is_short()
+    {
+        Assert.Equal(30, Fines.Collectable(51, 30));
+        Assert.Equal(51, Fines.Collectable(51, 500));
+    }
+
+    [Fact]
+    public void Outpost_steps_come_in_order()
+    {
+        Assert.Equal(new[] { OutpostSchedule.Step.Fines }, OutpostSchedule.Due(0, 20));
+        Assert.Equal(new[] { OutpostSchedule.Step.Sell, OutpostSchedule.Step.PayDonors }, OutpostSchedule.Due(20, 80));
+        Assert.Equal(new[] { OutpostSchedule.Step.Buy }, OutpostSchedule.Due(80, 200));
+        Assert.Equal(4, OutpostSchedule.Due(0, 30, speed: 5).Count()); // test mode: 5× faster
+    }
+}

@@ -2,9 +2,6 @@ using Barotrauma;
 using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
 using NtcsLogistics.Core;
-#if SERVER
-using Barotrauma.Networking;
-#endif
 
 namespace NtcsLogistics;
 
@@ -20,21 +17,30 @@ internal sealed class Logistics
 
     private readonly Action<string, Color?> print;
     private float timer = Interval;
+    private float dutyTimer;
+    private double clock;
+    private readonly Dictionary<string, double> examinedAt = new();
 
-    internal Logistics(Action<string, Color?> print) => this.print = print;
+    internal Logistics(Action<string, Color?> print)
+    {
+        this.print = print;
+        Visit = new OutpostVisit(print);
+    }
+
+    internal OutpostVisit Visit { get; }
 
     internal bool Enabled { get; set; } = true;
 
     /// <summary>Trading and blood donation happen once per stop at an outpost (= once per round).</summary>
-    private bool tradedThisRound, donatedThisRound;
+    private bool donatedThisRound;
 
     internal void OnRoundStarted()
     {
-        tradedThisRound = false;
         donatedThisRound = false;
         MedicChore.GivenUp.Clear();
         MedicChore.Bagged.RemoveWhere(c => c.Removed);
         timer = Interval;
+        Visit.OnRoundStarted();
     }
 
     /// <summary>False on a multiplayer client: there the server moves the bots.</summary>
@@ -42,7 +48,13 @@ internal sealed class Logistics
 
     internal void Update(float deltaTime)
     {
-        if (!Enabled || !RunsAi) return;
+        if (!RunsAi) return;
+        clock += deltaTime;
+        Ledger.Update(deltaTime);
+        if (!Enabled) return;
+        Visit.Update(deltaTime, VisitContext);
+        Duty(deltaTime);
+
         timer -= deltaTime;
         if (timer > 0) return;
         timer = Interval;
@@ -54,9 +66,7 @@ internal sealed class Logistics
     {
         if (Submarine.MainSub is null) return (false, "нет подлодки: сначала начни раунд");
 
-        var medics = Character.CharacterList
-            .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(MedicJob))
-            .ToList();
+        var medics = Medics();
         if (medics.Count == 0) return (false, "в экипаже нет бота-медика");
 
         var stock = Census.CountOwnSub();
@@ -74,18 +84,26 @@ internal sealed class Logistics
         {
             if (medic.AIController is not HumanAIController ai) continue;
             var manager = ai.ObjectiveManager;
-            if (Jobs(medic).FirstOrDefault() is { } running)
+            // On duty in the medical bay counts as free: the duty is dropped when a job turns up.
+            var onDuty = manager.Objectives.OfType<StayInMedbayObjective>().ToList();
+            if (Jobs(medic).FirstOrDefault(j => j.ForItemId != "дежурство в медотсеке") is { } running)
             {
                 notes.Add($"{medic.Name} уже занят: {Census.DisplayName(running.ForItemId)}");
                 continue;
             }
-            if (manager.CurrentObjective is not (null or AIObjectiveIdle))
+            if (manager.CurrentObjective is not (null or AIObjectiveIdle or StayInMedbayObjective))
             {
                 notes.Add($"{medic.Name} занят ({manager.CurrentObjective.DebugTag})");
                 continue;
             }
 
-            if (Chore(medic, manager, stock, policy, plans) is { } chore) return (true, chore);
+            void EndDuty() { foreach (var duty in onDuty) manager.Objectives.Remove(duty); }
+
+            if (Chore(medic, manager, stock, policy, plans) is { } chore)
+            {
+                EndDuty();
+                return (true, chore);
+            }
 
             // While a deconstructor works its products are not out yet: planning more salvage now would take apart too much.
             var canSalvage = !Census.DeconstructorBusy() && Census.HasDeconstructor(medic);
@@ -98,9 +116,15 @@ internal sealed class Logistics
             {
                 case null:
                     notes.Add("нечего начать: минимумы не из чего добрать, излишков нет (или нет свободного фабрикатора с питанием / деконструктора)");
+                    if (onDuty.Count == 0 && FindMedbay(medic) is { } medbay)
+                    {
+                        manager.AddObjective(new StayInMedbayObjective(medic, manager, medbay, m => print(m, Color.LightBlue)));
+                        notes.Add($"{medic.Name} идёт дежурить в медотсек");
+                    }
                     return (false, string.Join("; ", notes));
 
                 case SalvageJob salvageJob:
+                    EndDuty();
                     manager.AddObjective(new SalvageObjective(medic, manager, salvageJob, m => print(m, Color.LightBlue)));
                     return (true, $"{medic.Name}: иду разбирать {Census.DisplayName(salvageJob.Source.InputId)} ×{salvageJob.Count} (нужно: {Census.DisplayName(salvageJob.ForItemId)})");
 
@@ -111,6 +135,7 @@ internal sealed class Logistics
                         notes.Add($"не нашёл рецепт {Census.DisplayName(craft.Recipe.OutputId)} в игре");
                         continue;
                     }
+                    EndDuty();
                     manager.AddObjective(new FabricateObjective(medic, manager, craft, fabricator, gameRecipe, m => print(m, Color.LightBlue)));
                     return (true, $"{medic.Name}: иду делать {Census.DisplayName(craft.Recipe.OutputId)} ×{craft.Produced} в {fabricator.Item.Name}");
             }
@@ -119,8 +144,8 @@ internal sealed class Logistics
     }
 
     /// <summary>
-    /// The medic's other chores, before crafting: bodies to the medical bay, trading and blood donation at an outpost,
-    /// blood tests of the crew. Returns the console line when a chore was given, else null.
+    /// The medic's other chores, before crafting: bodies to the medical bay, blood donation at an outpost,
+    /// blood tests of the crew. (Trading is the outpost visit's business: <see cref="OutpostVisit"/>.) Returns the console line when a chore was given, else null.
     /// </summary>
     private string? Chore(Character medic, AIObjectiveManager manager, Stock stock, StockPolicy policy, IReadOnlyList<SupplyPlan> plans)
     {
@@ -146,19 +171,7 @@ internal sealed class Logistics
             }
         }
 
-        // 2. At an outpost: sell the surplus, buy what cannot be made (by phone), once per stop.
-        if (!tradedThisRound && Outpost.DockedCampaign() is { } campaign)
-        {
-            tradedThisRound = true;
-            var sold = Outpost.SellExcess(campaign, policy, stock, medic);
-            var bought = Outpost.BuyMissing(campaign, plans, medic, Trade.DefaultBudget);
-            if (sold.Count > 0) print($"продано излишков: {Outpost.Format(sold)} — в банк +{sold.Sum(l => l.Total)} мк", Color.LightGreen);
-            if (bought.Count > 0) print($"куплено по телефону: {Outpost.Format(bought)} — из банка −{bought.Sum(l => l.Total)} мк", Color.LightGreen);
-            if (sold.Count + bought.Count > 0)
-                medic.Speak("Заказ по телефону оформлен.", identifier: "ntcslogistics.trade".ToIdentifier(), minDurationBetweenSimilar: 60);
-        }
-
-        // 3. At an outpost: one blood pack from a universal donor (O−) for the blood bank, once per stop.
+        // 2. At an outpost: one blood pack from a universal donor (O−) for the blood bank, once per stop.
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.Removed).ToList();
         if (!donatedThisRound && Outpost.Docked() && Blood.GameHasBloodTypes)
         {
@@ -171,7 +184,7 @@ internal sealed class Logistics
             }
         }
 
-        // 4. Blood types of the crew, once the analyzer is on board.
+        // 3. Blood types of the crew, once the analyzer is on board.
         if (Blood.GameHasBloodTypes && stock.Count("bloodanalyzer") > 0)
         {
             var patient = crew
@@ -206,7 +219,7 @@ internal sealed class Logistics
         {
             switch (objective)
             {
-                case MedicChore { Abandon: false } chore: yield return chore.Target; break;
+                case MedicChore { Abandon: false } chore when chore is not StayInMedbayObjective: yield return chore.Target; break;
             }
         }
     }
@@ -230,16 +243,47 @@ internal sealed class Logistics
             .FirstOrDefault();
     }
 
-    /// <summary>Pays a donor the blood's price from the crew's bank. Only multiplayer players have wallets of their own.</summary>
-    private void Pay(Character donor, int price)
+    /// <summary>The donor is paid the blood's price from the crew's bank at the outpost visit's payout step.</summary>
+    private static void Pay(Character donor, int price)
     {
-#if SERVER
-        if (price <= 0 || GameMain.GameSession?.Campaign is not { } campaign) return;
-        if (GameMain.Server?.ConnectedClients.FirstOrDefault(c => c.Character == donor) is not { } client) return;
-        if (!campaign.Bank.TryDeduct(price)) return;
-        campaign.GetWallet(client).Give(price);
-        print($"{donor.Name} получил(а) за кровь {price} мк из общего банка", Color.LightGreen);
-#endif
+        if (price > 0) Ledger.DonorsToPay.Add((donor, price));
+    }
+
+    private static List<Character> Medics() => Character.CharacterList
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(MedicJob))
+        .ToList();
+
+    /// <summary>What the outpost visit needs: a medic and a fresh view of the stock.</summary>
+    private (Character Medic, StockPolicy Policy, Stock Stock, IReadOnlyList<SupplyPlan> Plans)? VisitContext()
+    {
+        if (Medics().FirstOrDefault() is not { } medic || Census.CountOwnSub() is not { } stock) return null;
+        var recipes = GameRecipes.Load();
+        var salvage = GameSalvage.Load();
+        var policy = GamePolicy.Load(recipes, salvage);
+        var plans = new Planner(recipes, salvage: salvage).PlanShortages(StockReport.Build(policy.Norms, stock), policy.Spare(stock));
+        return (medic, policy, stock, plans);
+    }
+
+    /// <summary>A medic on duty in the medical bay tells whoever comes in what is wrong with them (once every 2 minutes per person).</summary>
+    private void Duty(float deltaTime)
+    {
+        dutyTimer -= deltaTime;
+        if (dutyTimer > 0) return;
+        dutyTimer = 2;
+        var now = clock;
+        foreach (var medic in Medics())
+        {
+            if (medic.AIController is not HumanAIController { ObjectiveManager.CurrentObjective: StayInMedbayObjective duty }) continue;
+            if (medic.CurrentHull != duty.Medbay) continue;
+            var visitor = Character.CharacterList.FirstOrDefault(c => c != medic && c.IsHuman && !c.IsDead && c.IsOnPlayerTeam
+                && c.CurrentHull == duty.Medbay && Vector2.Distance(c.WorldPosition, medic.WorldPosition) < 250
+                && (!examinedAt.TryGetValue(c.Name, out var at) || now - at > 120));
+            if (visitor is null) continue;
+            examinedAt[visitor.Name] = now;
+            var text = Diagnosis.Of(visitor);
+            medic.Speak(text, identifier: $"ntcslogistics.diagnosis.{visitor.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            print($"{medic.Name}: {text}", Color.LightBlue);
+        }
     }
 
     /// <summary>Removes our jobs from every medic. Returns how many were stopped.</summary>
