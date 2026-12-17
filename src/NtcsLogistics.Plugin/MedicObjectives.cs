@@ -296,3 +296,54 @@ internal static class Diagnosis
         return found.Count == 0 ? $"{patient.Name}, вы здоровы." : $"{patient.Name}, у вас: {string.Join(", ", found)}.";
     }
 }
+
+/// <summary>Puts what the medic bought from crewmates into medicine cabinets, one item at a time.</summary>
+internal sealed class StashObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics stash".ToIdentifier();
+    internal override string About => "разложить скупленное по медшкафам";
+    internal override Character Target => character;
+
+    private AIObjectiveMoveItem? moveObjective;
+
+    internal StashObjective(Character character, AIObjectiveManager manager, Action<string> report)
+        : base(character, manager, report) { }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        Ledger.ToStash.RemoveWhere(i => i.Removed || i.GetRootInventoryOwner() != character);
+        var item = Ledger.ToStash.FirstOrDefault();
+        if (item is null)
+        {
+            IsCompleted = true;
+            return;
+        }
+        if (Census.FindCabinet(item, character) is not { } cabinet)
+        {
+            // No room anywhere: it goes on the floor of the medical bay, where the census counts it.
+            item.Drop(character);
+            Ledger.ToStash.Remove(item);
+            return;
+        }
+        TryAddSubObjective(ref moveObjective,
+            constructor: () => new AIObjectiveMoveItem(character, item, objectiveManager, sourceContainer: null, targetContainer: cabinet) { Equip = false },
+            onCompleted: () =>
+            {
+                Ledger.ToStash.Remove(item);
+                RemoveSubObjective(ref moveObjective);
+            },
+            onAbandon: () =>
+            {
+                item.Drop(character);
+                Ledger.ToStash.Remove(item);
+                RemoveSubObjective(ref moveObjective);
+            });
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        moveObjective = null;
+    }
+}

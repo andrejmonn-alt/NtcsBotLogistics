@@ -1,6 +1,9 @@
 using System.Xml.Linq;
 using Barotrauma;
 using NtcsLogistics.Core;
+#if SERVER
+using Barotrauma.Networking;
+#endif
 
 namespace NtcsLogistics;
 
@@ -39,6 +42,12 @@ internal static class Ledger
         typeof(Character).GetField("prevAiChatMessages", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
     private const string NeedPrefix = "ntcsbotai.need.";
 
+    /// <summary>Raised when a player puts an item into a medic bot's inventory: (giver, medic, item).</summary>
+    internal static Action<Character, Character, Item>? Handover;
+
+    /// <summary>Items bought from crewmates, waiting to be put into a medicine cabinet by the medic.</summary>
+    internal static readonly HashSet<Item> ToStash = new();
+
     /// <summary>Raised once per item the NTCS medic asked for (for a console line).</summary>
     internal static Action<string>? RequestHeard;
 
@@ -64,7 +73,7 @@ internal static class Ledger
         // Medicines used up: in someone's inventory a moment ago, removed now.
         foreach (var (item, holder) in held)
         {
-            if (!item.Removed) continue;
+            if (!item.Removed || !item.Prefab.Category.HasFlag(MapEntityCategory.Medical)) continue;
             var patient = holder.SelectedCharacter is { IsHuman: true } selected ? selected : holder;
             var price = item.Prefab.DefaultPrice?.Price ?? 0;
             if (price > 0) TreatmentCost[patient.Name] = TreatmentCost.GetValueOrDefault(patient.Name) + price;
@@ -96,7 +105,11 @@ internal static class Ledger
             if (character.Inventory is null) continue;
             foreach (var item in character.Inventory.AllItems)
             {
-                if (item.Prefab.Category.HasFlag(MapEntityCategory.Medical)) now[item] = character;
+                now[item] = character;
+                // In a player's hands a moment ago, in a medic bot's inventory now: handed over.
+                if (character.IsBot && held.TryGetValue(item, out var before) && before != character && !before.IsBot && !before.IsDead
+                    && character.HasJob("medicaldoctor"))
+                    Handover?.Invoke(before, character, item);
             }
         }
         held = now;
@@ -121,6 +134,24 @@ internal static class Ledger
         if (taken <= 0 || !campaign.Bank.TryDeduct(taken)) return null;
         Fund += taken;
         return $"медфонд: +{taken} мк (5% от награды за задания {reward} мк), всего {Fund} мк";
+    }
+
+    /// <summary>
+    /// Pays a crewmate from the medical fund into their own wallet. Null when they have no wallet (single player, bots);
+    /// false when the fund is short.
+    /// </summary>
+    internal static bool? PayFromFund(Character to, int amount)
+    {
+#if SERVER
+        if (GameMain.GameSession?.Campaign is not { } campaign) return null;
+        if (GameMain.Server?.ConnectedClients.FirstOrDefault(c => c.Character == to) is not { } client) return null;
+        if (amount > Fund) return false;
+        Fund -= amount;
+        campaign.GetWallet(client).Give(amount);
+        return true;
+#else
+        return null;
+#endif
     }
 
     internal static void Save(XElement save) => save.Add(new XElement(SaveElement, new XAttribute("fund", Fund)));

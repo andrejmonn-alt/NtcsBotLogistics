@@ -19,12 +19,19 @@ internal sealed class Logistics
     private float timer = Interval;
     private float dutyTimer;
     private double clock;
+
+    /// <summary>What the medic buys from crewmates now: medicines below their cap and what the plans miss. Refreshed every check.</summary>
+    private HashSet<string> wantedFromCrew = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Share of the item's price the medic pays a crewmate for it, from the medical fund.</summary>
+    internal const double CrewSaleShare = 0.25;
     private readonly Dictionary<string, double> examinedAt = new();
 
     internal Logistics(Action<string, Color?> print)
     {
         this.print = print;
         Visit = new OutpostVisit(print, DrawBlood);
+        Ledger.Handover = OnHandover;
         Ledger.RequestHeard = id => print($"медик просит: {Census.DisplayName(id)} — куплю первым на ближайшей стоянке", Color.LightBlue);
     }
 
@@ -79,6 +86,9 @@ internal sealed class Logistics
         var spare = policy.Spare(stock);
         var lines = StockReport.Build(policy.Norms, stock);
         var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, spare);
+        wantedFromCrew = policy.Caps.Where(c => stock.Count(c.Key) < c.Value).Select(c => c.Key)
+            .Concat(Trade.Wanted(plans).Select(w => w.ItemId))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var busyOutputs = medics.SelectMany(Jobs).Select(j => j.ForItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         busyOutputs.UnionWith(FabricateObjective.FailedOutputs);
 
@@ -167,6 +177,13 @@ internal sealed class Logistics
         var sub = Submarine.MainSub!;
 
         if (CorpseJob(medic, manager, stock) is { } corpseLine) return corpseLine;
+
+        // Bought from crewmates: into the cabinets.
+        if (Ledger.ToStash.Any(i => !i.Removed && i.GetRootInventoryOwner() == medic))
+        {
+            manager.AddObjective(new StashObjective(medic, manager, Report));
+            return $"{medic.Name}: раскладываю скупленное по медшкафам";
+        }
 
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.Removed).ToList();
         // 2. Blood types of the crew, once the analyzer is on board.
@@ -312,6 +329,45 @@ internal sealed class Logistics
             yield return $"  {c.Name} ({c.CurrentHull?.DisplayName.Value ?? "вне отсека"}): {why}";
         }
         if (!any) yield return "  тел нет";
+    }
+
+    /// <summary>
+    /// A player put an item into the medic's inventory: the medic buys what he needs (and any blood pack, which he resells) for
+    /// 25% of its price, from the medical fund, quietly; anything else goes back on the floor.
+    /// </summary>
+    private void OnHandover(Character giver, Character medic, Item item)
+    {
+        var id = item.Prefab.Identifier.Value;
+        var isBlood = id.StartsWith("bloodpack", StringComparison.OrdinalIgnoreCase) || id.Equals("antibloodloss2", StringComparison.OrdinalIgnoreCase);
+        if (!isBlood && !wantedFromCrew.Contains(id))
+        {
+            item.Drop(medic);
+            medic.Speak("Мне это не нужно.", identifier: $"ntcslogistics.refuse.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            return;
+        }
+
+        // The price at the outpost's cheapest store when docked, else the item's standard price.
+        var stores = GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Stores?.Values;
+        var storePrice = stores is null ? 0 : stores.Select(st => st.GetAdjustedItemBuyPrice(item.Prefab)).Where(p => p > 0).DefaultIfEmpty(0).Min();
+        int basePrice = storePrice > 0 ? storePrice : item.Prefab.DefaultPrice?.Price ?? 0;
+        var price = (int)Math.Round(basePrice * CrewSaleShare);
+
+        switch (price > 0 ? Ledger.PayFromFund(giver, price) : true)
+        {
+            case false:
+                item.Drop(medic);
+                medic.Speak("Сейчас не на что купить.", identifier: $"ntcslogistics.broke.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                print($"{medic.Name}: не купил у {giver.Name} {item.Name} за {price} мк — в медфонде {Ledger.Fund} мк", Color.Orange);
+                return;
+            case null:
+                print($"{medic.Name}: взял у {giver.Name} {item.Name} без оплаты (личного счёта нет — одиночная игра)", Color.LightBlue);
+                break;
+            default:
+                print($"{medic.Name}: тихо купил у {giver.Name} {item.Name} за {price} мк из медфонда (осталось {Ledger.Fund} мк)", Color.LightBlue);
+                break;
+        }
+        Ledger.ToStash.Add(item);
+        medic.Speak("Принял.", identifier: $"ntcslogistics.accept.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
     }
 
     private static List<Character> Medics() => Character.CharacterList
