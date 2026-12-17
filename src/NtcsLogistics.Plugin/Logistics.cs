@@ -211,7 +211,10 @@ internal sealed class Logistics
         }
     }
 
-    /// <summary>The medical bay: a room named so, else the room of a medicine cabinet or a medical fabricator.</summary>
+    /// <summary>
+    /// The medical bay: a room whose name has "med" in it; else the room with the medical fabricator and the most medicine cabinets
+    /// (the same room every time, wherever the medic stands). Custom subs often leave rooms unnamed.
+    /// </summary>
     private static Hull? FindMedbay(Character medic)
     {
         var sub = Submarine.MainSub;
@@ -221,8 +224,9 @@ internal sealed class Logistics
         if (named is not null) return named;
         return Item.ItemList
             .Where(i => i.Submarine == sub && i.CurrentHull is not null && i.Prefab.Identifier.Value is "medcabinet" or "medicalfabricator")
-            .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, medic.WorldPosition))
-            .Select(i => i.CurrentHull)
+            .GroupBy(i => i.CurrentHull!)
+            .OrderByDescending(g => g.Sum(i => i.Prefab.Identifier.Value == "medicalfabricator" ? 2 : 1))
+            .Select(g => g.Key)
             .FirstOrDefault();
     }
 
