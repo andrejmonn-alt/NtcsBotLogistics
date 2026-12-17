@@ -21,7 +21,9 @@ internal sealed class SalvageObjective : AIObjective
     private int started;
     private Item? current;
     private float waited;
-    private AIObjectiveDeconstructItem? deconstructObjective;
+    private AIObjectiveMoveItem? moveObjective;
+    private AIObjectiveGoTo? gotoObjective;
+    private Deconstructor? loaded;   // the deconstructor our unit was just put into, waiting for the button
 
     internal SalvageObjective(Character character, AIObjectiveManager manager, SalvageJob job, Action<string> report)
         : base(character, manager, priorityModifier: 1)
@@ -46,6 +48,12 @@ internal sealed class SalvageObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         if (subObjectives.Any()) return;
+
+        if (loaded is not null)
+        {
+            PressButton(loaded);
+            return;
+        }
 
         // The unit we put in is still being taken apart: wait, so the next one does not pile up (or time out on a dead machine).
         if (current is { Removed: false })
@@ -77,8 +85,9 @@ internal sealed class SalvageObjective : AIObjective
             return;
         }
 
-        // The game's deconstruct behaviour gives up silently when no deconstructor takes the item: say why first.
-        if (DeconstructorProblem(unit) is { } problem)
+        // Our own steps instead of the game's "deconstruct item" behaviour, which gives up silently:
+        // carry the unit into a deconstructor that takes it, walk up to it, press the button.
+        if (FindDeconstructor(unit, out var problem) is not { } deconstructor)
         {
             Fail(problem);
             return;
@@ -87,36 +96,44 @@ internal sealed class SalvageObjective : AIObjective
         if (started == 0)
             character.Speak($"Разбираю: {Census.DisplayName(Job.Source.InputId)} ×{Job.Count}", identifier: "ntcslogistics.salvage".ToIdentifier(), minDurationBetweenSimilar: 30);
 
-        TryAddSubObjective(ref deconstructObjective,
-            constructor: () => new AIObjectiveDeconstructItem(unit, character, objectiveManager),
+        TryAddSubObjective(ref moveObjective,
+            constructor: () => new AIObjectiveMoveItem(character, unit, objectiveManager,
+                sourceContainer: unit.Container?.GetComponent<ItemContainer>(), targetContainer: deconstructor.InputContainer) { Equip = true },
             onCompleted: () =>
             {
-                started++;
+                RemoveSubObjective(ref moveObjective);
+                loaded = deconstructor;
                 current = unit;
-                waited = 0;
-                RemoveSubObjective(ref deconstructObjective);
             },
-            onAbandon: () => Fail("не смог отнести в деконструктор"));
+            onAbandon: () => Fail("не смог донести до деконструктора"));
     }
 
-    /// <summary>Inputs whose deconstruction failed this round: not tried again until the next round, so it does not repeat every 15 s.</summary>
-    internal static readonly HashSet<string> FailedInputs = new(StringComparer.OrdinalIgnoreCase);
-
-    private void Fail(string why)
+    /// <summary>The unit is in the deconstructor: go up to it and press the button.</summary>
+    private void PressButton(Deconstructor deconstructor)
     {
-        if (Abandon) return;
-        report($"{character.Name}: бросил разбор {Census.DisplayName(Job.Source.InputId)} — {why}");
-        FailedInputs.Add(Job.Source.InputId);
-        Abandon = true;
+        if (!character.CanInteractWith(deconstructor.Item))
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(deconstructor.Item, character, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => Fail("не могу подойти к деконструктору"));
+            return;
+        }
+        if (!deconstructor.IsActive) deconstructor.SetActive(active: true, user: character, createNetworkEvent: true);
+        loaded = null;
+        started++;
+        waited = 0;
     }
 
     /// <summary>
-    /// The same checks the game makes when it looks for a deconstructor (friendly sub, room in the input, access), with the reason
-    /// when none passes. Null when one can take the item.
+    /// A deconstructor on a friendly sub that is powered, accessible, not ignored and has room for the unit; the nearest one.
+    /// When none passes, <paramref name="problem"/> says why.
     /// </summary>
-    private string? DeconstructorProblem(Item unit)
+    private Deconstructor? FindDeconstructor(Item unit, out string problem)
     {
         var reasons = new List<string>();
+        Deconstructor? best = null;
+        var bestDistance = float.MaxValue;
         foreach (var item in Item.ItemList)
         {
             if (item.GetComponent<Deconstructor>() is not { } deconstructor || item.Submarine is null) continue;
@@ -131,14 +148,29 @@ internal sealed class SalvageObjective : AIObjective
                 reasons.Add(inside.Count > 0 ? $"вход деконструктора занят: {string.Join(", ", inside)}" : "в деконструктор не кладётся");
                 continue;
             }
-            return null;
+            var distance = Vector2.DistanceSquared(item.WorldPosition, character.WorldPosition);
+            if (distance < bestDistance) { best = deconstructor; bestDistance = distance; }
         }
-        return reasons.Count > 0 ? string.Join("; ", reasons.Distinct()) : "деконструктора нет";
+        problem = reasons.Count > 0 ? string.Join("; ", reasons.Distinct()) : "деконструктора нет";
+        return best;
     }
+
+    /// <summary>Inputs whose deconstruction failed this round: not tried again until the next round, so it does not repeat every 15 s.</summary>
+    internal static readonly HashSet<string> FailedInputs = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Fail(string why)
+    {
+        if (Abandon) return;
+        report($"{character.Name}: бросил разбор {Census.DisplayName(Job.Source.InputId)} — {why}");
+        FailedInputs.Add(Job.Source.InputId);
+        Abandon = true;
+    }
+
 
     public override void Reset()
     {
         base.Reset();
-        deconstructObjective = null;
+        moveObjective = null;
+        gotoObjective = null;
     }
 }

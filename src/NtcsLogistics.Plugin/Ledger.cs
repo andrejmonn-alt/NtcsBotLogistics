@@ -17,9 +17,12 @@ namespace NtcsLogistics;
 internal static class Ledger
 {
     internal const double MissionShare = 0.05;
+
+    /// <summary>A new campaign (or one saved before this mod) starts the fund with this much.</summary>
+    internal const int StartingFund = 300;
     private const string SaveElement = "NtcsLogistics";
 
-    internal static int Fund { get; set; }
+    internal static int Fund { get; set; } = StartingFund;
 
     internal static readonly Dictionary<string, int> TreatmentCost = new();
     internal static readonly HashSet<string> Drunk = new();
@@ -95,7 +98,7 @@ internal static class Ledger
 
     internal static void Load(XElement? loaded)
     {
-        Fund = 0;
+        Fund = StartingFund;
         NewTrip();
         DonorsToPay.Clear();
         var element = loaded?.DescendantsAndSelf(SaveElement).FirstOrDefault();
