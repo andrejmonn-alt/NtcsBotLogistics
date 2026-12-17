@@ -9,23 +9,36 @@ public sealed record TradeLine(string ItemId, int Amount, int PricePerUnit)
     public int Total => Amount * PricePerUnit;
 }
 
-/// <summary>What the medic buys and sells when docked: buys what cannot be made, within a budget; sells what is above the cap.</summary>
+/// <summary>
+/// What the medic buys and sells when docked: buys what cannot be made, within a budget; sells what is above the cap,
+/// half of the money to the crew's bank, half to the medical fund.
+/// </summary>
 public static class Trade
 {
     /// <summary>Default spending cap per stop at an outpost.</summary>
     public const int DefaultBudget = 100;
 
-    /// <summary>Items nobody on board can make, in plan order (worst shortage first), summed per item.</summary>
-    public static IReadOnlyList<(string ItemId, int Amount)> Wanted(IEnumerable<SupplyPlan> plans)
+    /// <summary>
+    /// Items nobody on board can make, in plan order (worst shortage first), summed per item. Items the medic asked for while treating
+    /// come first: what the plans miss of them, or at least one.
+    /// </summary>
+    public static IReadOnlyList<(string ItemId, int Amount)> Wanted(IEnumerable<SupplyPlan> plans, IEnumerable<string>? requested = null)
     {
         var order = new List<string>();
         var amounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in requested ?? [])
+        {
+            if (amounts.ContainsKey(id)) continue;
+            order.Add(id);
+            amounts[id] = 0;
+        }
         foreach (var missing in plans.SelectMany(p => p.Steps).OfType<MissingStep>())
         {
             if (!amounts.ContainsKey(missing.ItemId)) order.Add(missing.ItemId);
             amounts[missing.ItemId] = amounts.GetValueOrDefault(missing.ItemId) + missing.Amount;
         }
-        return order.Select(id => (id, amounts[id])).ToList();
+        var asked = new HashSet<string>(requested ?? [], StringComparer.OrdinalIgnoreCase);
+        return order.Select(id => (id, asked.Contains(id) ? Math.Max(1, amounts[id]) : amounts[id])).ToList();
     }
 
     /// <summary>
@@ -45,6 +58,16 @@ public static class Trade
             left -= count * o.Price;
         }
         return lines;
+    }
+
+    /// <summary>Share of a sale that goes to the medical fund; the rest goes to the crew's bank.</summary>
+    public const double FundShareOfSales = 0.5;
+
+    /// <summary>Splits a sale: (to the fund, to the bank). An odd mark goes to the bank.</summary>
+    public static (int Fund, int Bank) SplitSale(int total)
+    {
+        var fund = (int)Math.Floor(total * FundShareOfSales);
+        return (fund, total - fund);
     }
 
     /// <summary>Everything above its cap (policy items only).</summary>

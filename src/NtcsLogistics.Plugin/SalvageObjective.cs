@@ -39,7 +39,7 @@ internal sealed class SalvageObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.JobPriority;
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, FabricateObjective.JobPriority);
         return Priority;
     }
 

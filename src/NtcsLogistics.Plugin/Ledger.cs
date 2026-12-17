@@ -29,7 +29,21 @@ internal static class Ledger
     internal static readonly Dictionary<string, string> AttackerOf = new();
     internal static readonly List<(Character Donor, int Amount)> DonorsToPay = new();
 
+    /// <summary>
+    /// Items the NTCS medic asked for while treating ("We need …!"), bought first at the next stop. Read from the game's record of what
+    /// each bot said recently (identifier "ntcsbotai.need.&lt;item&gt;"), since NTCS has no interface of its own.
+    /// </summary>
+    internal static readonly HashSet<string> Requested = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly System.Reflection.FieldInfo? RecentLines =
+        typeof(Character).GetField("prevAiChatMessages", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+    private const string NeedPrefix = "ntcsbotai.need.";
+
+    /// <summary>Raised once per item the NTCS medic asked for (for a console line).</summary>
+    internal static Action<string>? RequestHeard;
+
     private static Dictionary<Item, Character> held = new();
+    private static readonly Dictionary<string, float> heardAt = new();
     private static readonly HashSet<Character> watched = new();
     private static float timer;
 
@@ -63,6 +77,21 @@ internal static class Ledger
 
             if (watched.Add(character)) character.OnAttacked += (attacker, result) => OnAttacked(character, attacker, result);
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
+
+            if (character.IsBot && RecentLines?.GetValue(character) is Dictionary<Identifier, float> said)
+            {
+                // The game keeps each line with the time it was said: a request counts once per time it is said.
+                foreach (var (line, at) in said)
+                {
+                    var key = line.Value;
+                    if (!key.StartsWith(NeedPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    var seenKey = $"{character.ID}:{key}";
+                    if (heardAt.TryGetValue(seenKey, out var seen) && seen == at) continue;
+                    heardAt[seenKey] = at;
+                    var itemId = key[NeedPrefix.Length..];
+                    if (Requested.Add(itemId)) RequestHeard?.Invoke(itemId);
+                }
+            }
 
             if (character.Inventory is null) continue;
             foreach (var item in character.Inventory.AllItems)
@@ -117,5 +146,6 @@ internal static class Ledger
         }
         foreach (var drunk in Drunk.Where(d => !TreatmentCost.ContainsKey(d))) yield return $"  {drunk}: был пьян (лечения не было)";
         foreach (var (donor, amount) in DonorsToPay) yield return $"  к выплате донору {donor.Name}: {amount} мк";
+        if (Requested.Count > 0) yield return $"  медик просил (купить первым): {string.Join(", ", Requested.Select(Census.DisplayName))}";
     }
 }

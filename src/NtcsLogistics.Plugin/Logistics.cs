@@ -12,7 +12,7 @@ namespace NtcsLogistics;
 /// </summary>
 internal sealed class Logistics
 {
-    private const float Interval = 15;
+    private const float Interval = 5;
     private const string MedicJob = "medicaldoctor";
 
     private readonly Action<string, Color?> print;
@@ -25,6 +25,7 @@ internal sealed class Logistics
     {
         this.print = print;
         Visit = new OutpostVisit(print, DrawBlood);
+        Ledger.RequestHeard = id => print($"медик просит: {Census.DisplayName(id)} — куплю первым на ближайшей стоянке", Color.LightBlue);
     }
 
     internal OutpostVisit Visit { get; }
@@ -88,6 +89,15 @@ internal sealed class Logistics
             var manager = ai.ObjectiveManager;
             // On duty in the medical bay counts as free: the duty is dropped when a job turns up.
             var onDuty = manager.Objectives.OfType<StayInMedbayObjective>().ToList();
+
+            // A body comes before crafting and salvage: those are dropped for it (they are picked up again afterwards).
+            if (!manager.Objectives.Any(o => o is MedicChore and not StayInMedbayObjective)
+                && manager.CurrentObjective is null or AIObjectiveIdle or StayInMedbayObjective or FabricateObjective or SalvageObjective
+                && CorpseJob(medic, manager, stock) is { } corpseLine)
+            {
+                manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
+                return (true, corpseLine);
+            }
             if (Jobs(medic).FirstOrDefault(j => j.ForItemId != "дежурство в медотсеке") is { } running)
             {
                 notes.Add($"{medic.Name} уже занят: {Census.DisplayName(running.ForItemId)}");
@@ -156,22 +166,7 @@ internal sealed class Logistics
         taken.UnionWith(MedicChore.GivenUp);
         var sub = Submarine.MainSub!;
 
-        // 1. The dead, to the medical bay, in a body bag.
-        if (FindMedbay(medic) is { } medbay)
-        {
-            var bagAvailable = stock.Count("bodybag") > 0;
-            var corpse = Character.CharacterList
-                .Where(c => c.IsDead && c.IsHuman && !c.Removed && !taken.Contains(c) && c.SelectedBy is null
-                    && c.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where))
-                    && CorpseObjective.NeedsCare(c, medbay, bagAvailable))
-                .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, medic.WorldPosition))
-                .FirstOrDefault();
-            if (corpse is not null)
-            {
-                manager.AddObjective(new CorpseObjective(medic, manager, corpse, medbay, Report));
-                return $"{medic.Name}: несу тело {corpse.Name} в медотсек";
-            }
-        }
+        if (CorpseJob(medic, manager, stock) is { } corpseLine) return corpseLine;
 
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.Removed).ToList();
         // 2. Blood types of the crew, once the analyzer is on board.
@@ -198,6 +193,32 @@ internal sealed class Logistics
                 return $"{medic.Name}: иду определить группу крови у {patient.Name}";
             }
         }
+        return null;
+    }
+
+    /// <summary>The nearest body on the crew's subs that still needs the medic: carried to the medical bay, put in a bag.</summary>
+    private string? CorpseJob(Character medic, AIObjectiveManager manager, Stock stock)
+    {
+        void Report(string m) => print(m, Color.LightBlue);
+        var taken = Character.CharacterList.SelectMany(TakenTargets).ToHashSet();
+        taken.UnionWith(MedicChore.GivenUp);
+        var sub = Submarine.MainSub!;
+        if (FindMedbay(medic) is { } medbay)
+        {
+            var bagAvailable = stock.Count("bodybag") > 0;
+            var corpse = Character.CharacterList
+                .Where(c => c.IsDead && c.IsHuman && !c.Removed && !taken.Contains(c) && c.SelectedBy is null
+                    && c.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where))
+                    && CorpseObjective.NeedsCare(c, medbay, bagAvailable))
+                .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, medic.WorldPosition))
+                .FirstOrDefault();
+            if (corpse is not null)
+            {
+                manager.AddObjective(new CorpseObjective(medic, manager, corpse, medbay, Report));
+                return $"{medic.Name}: несу тело {corpse.Name} в медотсек";
+            }
+        }
+
         return null;
     }
 

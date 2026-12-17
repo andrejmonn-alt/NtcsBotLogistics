@@ -32,7 +32,7 @@ internal abstract class MedicChore : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.JobPriority;
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, FabricateObjective.JobPriority);
         return Priority;
     }
 
@@ -199,7 +199,7 @@ internal sealed class BloodDonationObjective : MedicChore
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : 30;
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, 40);
         return Priority;
     }
 

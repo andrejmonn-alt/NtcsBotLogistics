@@ -87,9 +87,9 @@ internal sealed class OutpostVisit
                 if (!HasStores(campaign)) break;
                 var sold = Outpost.SellExcess(campaign, policy, stock, medic);
                 print(sold.Count > 0
-                    ? $"стоянка, продажа: {Outpost.Format(sold)} — в общий банк +{sold.Sum(l => l.Total)} мк"
+                    ? $"стоянка, продажа: {Outpost.Format(sold)} — всего {sold.Sum(l => l.Total)} мк: половина в общий банк, половина в медфонд ({Ledger.Fund} мк)"
                     : "стоянка, продажа: излишков нет", sold.Count > 0 ? Color.LightGreen : null);
-                if (sold.Count > 0) medic.Speak("Продал излишки медикаментов, деньги в общем банке.", identifier: "ntcslogistics.sell".ToIdentifier(), minDurationBetweenSimilar: 30);
+                if (sold.Count > 0) medic.Speak("Продал излишки медикаментов: половина в общий банк, половина в медфонд.", identifier: "ntcslogistics.sell".ToIdentifier(), minDurationBetweenSimilar: 30);
                 break;
 
             case OutpostSchedule.Step.PayDonors:

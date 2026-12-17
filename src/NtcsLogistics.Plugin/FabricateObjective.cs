@@ -13,8 +13,17 @@ namespace NtcsLogistics;
 /// </summary>
 internal sealed class FabricateObjective : AIObjective
 {
-    /// <summary>Below NTCS treatment and the game's own work; above idling.</summary>
-    internal const float JobPriority = 15;
+    /// <summary>
+    /// Below NTCS treatment (its moderate cases start at 45) and orders (60+); above idling and most of the game's own small chores.
+    /// </summary>
+    internal const float JobPriority = 25;
+
+    /// <summary>Extra while the job is what the bot is doing, so small chores do not keep pulling him away mid-task.</summary>
+    internal const float Devotion = 10;
+
+    /// <summary>The priority of a running medic job: base, plus <see cref="Devotion"/> while it is the current objective.</summary>
+    internal static float Sticky(AIObjective objective, AIObjectiveManager manager, float basePriority) =>
+        manager.CurrentObjective == objective ? basePriority + Devotion : basePriority;
 
     private static readonly MethodInfo? StartFabricating =
         typeof(Fabricator).GetMethod("StartFabricating", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -55,7 +64,7 @@ internal sealed class FabricateObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : JobPriority;
+        Priority = Abandon || IsCompleted ? 0 : Sticky(this, objectiveManager, JobPriority);
         return Priority;
     }
 

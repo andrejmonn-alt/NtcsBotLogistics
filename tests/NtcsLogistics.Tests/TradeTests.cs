@@ -47,4 +47,22 @@ public class TradeTests
         Assert.Equal("antidama1", line.ItemId);
         Assert.Equal(5, line.Amount);
     }
+
+    [Fact]
+    public void Requested_items_come_first_at_least_one()
+    {
+        var plans = new Planner(Nt.Book()).PlanAll([("tourniquet", 4)], new Stock());
+
+        var wanted = Trade.Wanted(plans, ["antibloodloss2"]);
+
+        Assert.Equal(("antibloodloss2", 1), wanted[0]);
+        Assert.Equal("organicfiber", wanted[1].ItemId);
+    }
+
+    [Fact]
+    public void Sales_are_split_half_and_half()
+    {
+        Assert.Equal((50, 50), Trade.SplitSale(100));
+        Assert.Equal((50, 51), Trade.SplitSale(101));
+    }
 }

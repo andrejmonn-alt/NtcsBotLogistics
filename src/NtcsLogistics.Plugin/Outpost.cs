@@ -22,7 +22,7 @@ internal static class Outpost
     /// <summary>True while docked at any outpost (campaign or not).</summary>
     internal static bool Docked() => Submarine.MainSub is { } sub && sub.DockedTo.Any(s => s.Info is { IsOutpost: true });
 
-    /// <summary>Sells everything above its cap. Returns the lines sold.</summary>
+    /// <summary>Sells everything above its cap: half of the money to the crew's bank, half to the medical fund. Returns the lines sold.</summary>
     internal static IReadOnlyList<TradeLine> SellExcess(CampaignMode campaign, StockPolicy policy, Stock stock, Character medic)
     {
         var stores = campaign.Map.CurrentLocation.Stores.Values.ToList();
@@ -45,7 +45,9 @@ internal static class Outpost
             foreach (var unit in units) Entity.Spawner?.AddItemToRemoveQueue(unit);
             var total = units.Count * best.Price;
             best.Store.Balance -= total;
-            campaign.Bank.Give(total);
+            var (toFund, toBank) = Trade.SplitSale(total);
+            Ledger.Fund += toFund;
+            campaign.Bank.Give(toBank);
             sold.Add(new TradeLine(itemId, units.Count, best.Price));
         }
         return sold;
@@ -75,7 +77,8 @@ internal static class Outpost
             return new Offer(best.Price, best.Quantity);
         }
 
-        var lines = Trade.Buy(Trade.Wanted(plans), OfferFor, Math.Min(budget, Ledger.Fund + campaign.Bank.Balance));
+        var lines = Trade.Buy(Trade.Wanted(plans, Ledger.Requested), OfferFor, Math.Min(budget, Ledger.Fund + campaign.Bank.Balance));
+        foreach (var line in lines) Ledger.Requested.Remove(line.ItemId);
         var bought = new List<TradeLine>();
         int fromFund = 0, fromBank = 0;
         foreach (var line in lines)
