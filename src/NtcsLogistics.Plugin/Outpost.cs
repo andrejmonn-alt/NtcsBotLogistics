@@ -62,13 +62,13 @@ internal static class Outpost
             var best = stores
                 .Select(s => (Store: s, Stock: s.Stock.FirstOrDefault(p => p.ItemPrefab == prefab)))
                 .Where(x => x.Stock is { Quantity: > 0 })
-                .Select(x => (x.Store, x.Stock, Price: x.Store.GetAdjustedItemBuyPrice(prefab)))
+                .Select(x => (x.Store, Quantity: x.Stock!.Quantity, Price: x.Store.GetAdjustedItemBuyPrice(prefab)))
                 .Where(x => x.Price > 0)
                 .OrderBy(x => x.Price)
                 .FirstOrDefault();
             if (best.Store is null) return null;
             storeOf[itemId] = best.Store;
-            return new Offer(best.Price, best.Stock.Quantity);
+            return new Offer(best.Price, best.Quantity);
         }
 
         var lines = Trade.Buy(Trade.Wanted(plans), OfferFor, Math.Min(budget, campaign.Bank.Balance));
