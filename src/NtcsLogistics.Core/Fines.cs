@@ -41,11 +41,12 @@ public static class Fines
 /// <summary>Order of business at an outpost, seconds after docking.</summary>
 public static class OutpostSchedule
 {
-    public enum Step { Fines, Sell, PayDonors, Buy }
+    public enum Step { Fines, Sell, PayDonors, Buy, DrawBlood }
 
+    /// <summary>Last, but not to be skipped: one O− blood pack from a universal donor.</summary>
     public static readonly IReadOnlyList<(Step Step, float At)> Default =
     [
-        (Step.Fines, 15), (Step.Sell, 45), (Step.PayDonors, 75), (Step.Buy, 105),
+        (Step.Fines, 15), (Step.Sell, 45), (Step.PayDonors, 75), (Step.Buy, 105), (Step.DrawBlood, 135),
     ];
 
     /// <summary>The steps that became due between <paramref name="before"/> and <paramref name="now"/> (seconds since docking).</summary>

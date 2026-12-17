@@ -191,6 +191,18 @@ internal sealed class BloodDonationObjective : MedicChore
         this.pay = pay;
     }
 
+    /// <summary>Important: above every other chore and job of the medic (treatment by NTCS still comes first).</summary>
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 30;
+        return Priority;
+    }
+
     /// <summary>Neurotrauma refuses to draw blood at bloodloss 31 and above; the medic waits for a donor in good shape.</summary>
     internal static bool CanDonate(Character donor) => !donor.IsDead && !donor.IsIncapacitated && Blood.Strength(donor, "bloodloss") < 1;
 

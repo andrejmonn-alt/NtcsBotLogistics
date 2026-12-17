@@ -24,7 +24,7 @@ internal sealed class Logistics
     internal Logistics(Action<string, Color?> print)
     {
         this.print = print;
-        Visit = new OutpostVisit(print);
+        Visit = new OutpostVisit(print, DrawBlood);
     }
 
     internal OutpostVisit Visit { get; }
@@ -32,11 +32,8 @@ internal sealed class Logistics
     internal bool Enabled { get; set; } = true;
 
     /// <summary>Trading and blood donation happen once per stop at an outpost (= once per round).</summary>
-    private bool donatedThisRound;
-
     internal void OnRoundStarted()
     {
-        donatedThisRound = false;
         MedicChore.GivenUp.Clear();
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();
@@ -176,20 +173,8 @@ internal sealed class Logistics
             }
         }
 
-        // 2. At an outpost: one blood pack from a universal donor (O−) for the blood bank, once per stop.
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.Removed).ToList();
-        if (!donatedThisRound && Outpost.Docked() && Blood.GameHasBloodTypes)
-        {
-            var donor = crew.FirstOrDefault(c => c != medic && !taken.Contains(c) && Blood.IsUniversalDonor(c) && BloodDonationObjective.CanDonate(c));
-            if (donor is not null && stock.Count("emptybloodpack") > 0)
-            {
-                donatedThisRound = true;
-                manager.AddObjective(new BloodDonationObjective(medic, manager, donor, Pay, Report));
-                return $"{medic.Name}: беру кровь у {donor.Name} (O−) для банка крови";
-            }
-        }
-
-        // 3. Blood types of the crew, once the analyzer is on board.
+        // 2. Blood types of the crew, once the analyzer is on board.
         if (Blood.GameHasBloodTypes && stock.Count("bloodanalyzer") > 0)
         {
             var patient = crew
@@ -248,10 +233,34 @@ internal sealed class Logistics
             .FirstOrDefault();
     }
 
-    /// <summary>The donor is paid the blood's price from the crew's bank at the outpost visit's payout step.</summary>
-    private static void Pay(Character donor, int price)
+    /// <summary>The donor is paid the blood's price from the crew's bank right after the blood is drawn.</summary>
+    private void Pay(Character donor, int price)
     {
-        if (price > 0) Ledger.DonorsToPay.Add((donor, price));
+        if (price <= 0) return;
+        Ledger.DonorsToPay.Add((donor, price));
+        Visit.PayDonorsNow();
+    }
+
+    /// <summary>
+    /// The last step of a stop: one O− pack from a known universal donor. The medic drops his other chores and jobs for it.
+    /// Returns the console line.
+    /// </summary>
+    private string DrawBlood(Character medic)
+    {
+        if (!Blood.GameHasBloodTypes) return "в игре нет групп крови (нужен Neurotrauma)";
+        if (medic.AIController is not HumanAIController ai) return "медик не бот";
+        var donors = Character.CharacterList
+            .Where(c => c != medic && c.IsHuman && c.IsOnPlayerTeam && !c.Removed && Blood.IsUniversalDonor(c))
+            .ToList();
+        if (donors.Count == 0) return "доноров O− не известно (группы определяются анализатором, см. ntcslog blood)";
+        if (Census.CountOwnSub(["emptybloodpack"])?.Count("emptybloodpack") is not > 0) return "нет пустого пакета для крови";
+        var donor = donors.FirstOrDefault(BloodDonationObjective.CanDonate);
+        if (donor is null) return $"доноры O− ({string.Join(", ", donors.Select(d => d.Name))}) сейчас не могут сдать кровь";
+
+        var manager = ai.ObjectiveManager;
+        manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or MedicChore);
+        manager.AddObjective(new BloodDonationObjective(medic, manager, donor, Pay, m => print(m, Color.LightBlue)));
+        return $"{medic.Name} идёт брать кровь у {donor.Name} (O−)";
     }
 
     /// <summary>For <c>ntcslog bodies</c>: every dead human, and why the medic does or does not carry them.</summary>

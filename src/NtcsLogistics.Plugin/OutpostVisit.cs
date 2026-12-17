@@ -9,7 +9,7 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// The medic's business at an outpost, once per stop, on a schedule after docking (<see cref="OutpostSchedule"/>):
-/// 15 s fines, 45 s sell the surplus, 75 s pay blood donors, 105 s buy what cannot be made.
+/// 15 s fines, 45 s sell the surplus, 75 s pay blood donors, 105 s buy what cannot be made, 135 s draw O− blood (last, not skipped).
 /// <c>ntcslog outpost</c> runs it at once, 5× faster, for testing.
 /// </summary>
 internal sealed class OutpostVisit
@@ -17,11 +17,16 @@ internal sealed class OutpostVisit
     private const float TestSpeed = 5;
 
     private readonly Action<string, Color?> print;
+    private readonly Func<Character, string> drawBlood;
     private float elapsed = -1;     // seconds since docking; -1 = not started this stop
     private float speed = 1;
     private bool doneThisRound;
 
-    internal OutpostVisit(Action<string, Color?> print) => this.print = print;
+    internal OutpostVisit(Action<string, Color?> print, Func<Character, string> drawBlood)
+    {
+        this.print = print;
+        this.drawBlood = drawBlood;
+    }
 
     internal void OnRoundStarted()
     {
@@ -35,7 +40,7 @@ internal sealed class OutpostVisit
         if (GameMain.GameSession?.Campaign is null) return "это работает только в кампании";
         elapsed = 0;
         speed = TestSpeed;
-        return "проверка стоянки: штрафы через 3 с, продажа через 9 с, выплаты донорам через 15 с, покупка через 21 с";
+        return "проверка стоянки: штрафы через 3 с, продажа через 9 с, выплаты донорам через 15 с, покупка через 21 с, взятие крови O− через 27 с";
     }
 
     internal void Update(float deltaTime, Func<(Character Medic, StockPolicy Policy, Stock Stock, IReadOnlyList<SupplyPlan> Plans)?> context)
@@ -58,7 +63,7 @@ internal sealed class OutpostVisit
                 return;
             }
             Run(step, c.Medic, c.Policy, c.Stock, c.Plans);
-            if (step == OutpostSchedule.Step.Buy) Finish();
+            if (step == OutpostSchedule.Step.DrawBlood) Finish();
         }
     }
 
@@ -89,6 +94,10 @@ internal sealed class OutpostVisit
 
             case OutpostSchedule.Step.PayDonors:
                 PayDonors(campaign);
+                break;
+
+            case OutpostSchedule.Step.DrawBlood:
+                print("стоянка, кровь: " + drawBlood(medic), Color.LightBlue);
                 break;
 
             case OutpostSchedule.Step.Buy:
@@ -138,6 +147,12 @@ internal sealed class OutpostVisit
             medic.Speak($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);
         }
         Ledger.NewTrip();
+    }
+
+    /// <summary>Pays the donors waiting for their money now (right after the blood is drawn).</summary>
+    internal void PayDonorsNow()
+    {
+        if (GameMain.GameSession?.Campaign is { } campaign) PayDonors(campaign);
     }
 
     /// <summary>O− donors get the blood's price from the crew's bank.</summary>

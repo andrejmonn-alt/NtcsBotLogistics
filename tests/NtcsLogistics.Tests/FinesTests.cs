@@ -40,7 +40,7 @@ public class FinesTests
     {
         Assert.Equal(new[] { OutpostSchedule.Step.Fines }, OutpostSchedule.Due(0, 20));
         Assert.Equal(new[] { OutpostSchedule.Step.Sell, OutpostSchedule.Step.PayDonors }, OutpostSchedule.Due(20, 80));
-        Assert.Equal(new[] { OutpostSchedule.Step.Buy }, OutpostSchedule.Due(80, 200));
-        Assert.Equal(4, OutpostSchedule.Due(0, 30, speed: 5).Count()); // test mode: 5× faster
+        Assert.Equal(new[] { OutpostSchedule.Step.Buy, OutpostSchedule.Step.DrawBlood }, OutpostSchedule.Due(80, 200));
+        Assert.Equal(5, OutpostSchedule.Due(0, 30, speed: 5).Count()); // test mode: 5× faster
     }
 }
