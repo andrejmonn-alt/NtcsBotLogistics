@@ -161,8 +161,16 @@ internal sealed class MiningObjective : AIObjective
         if (subObjectives.Any()) return;
 
         // Back when done, out of time, in danger, or when the submarine starts to leave (a little drift from the airlock water is fine).
-        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear() || home.Velocity.Length() > 3f || OxygenLow()))
+        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear() || OxygenLow()))
             returning = true;
+        // The sub is leaving: faster than 20 km/h, or more than 500 m away from him. Back at once, whatever the haul.
+        if (!returning && SubLeaving() is { } why)
+        {
+            returning = true;
+            cut = 0;
+            character.Speak($"Лодка уходит ({why})! Возвращаюсь!", identifier: "ntcslogistics.subleaving".ToIdentifier(), minDurationBetweenSimilar: 30);
+            Mechanic.Log($"{character.Name}: лодка уходит — {why}, возвращается", Color.Orange);
+        }
 
         if (returning)
         {
@@ -284,6 +292,17 @@ internal sealed class MiningObjective : AIObjective
         }
         cleared = true;
         return true;
+    }
+
+    /// <summary>Speed in km/h as the game shows it (sim units/s × 3.6); 500 m = 50 000 display units (100 per metre).</summary>
+    internal const float LeaveSpeedKmh = 20, LeaveDistance = 50000;
+
+    private string? SubLeaving()
+    {
+        var kmh = home.Velocity.Length() * 3.6f;
+        if (kmh > LeaveSpeedKmh) return $"{(int)kmh} км/ч";
+        var dist = Mechanic.DistanceToHull(home, character.WorldPosition);
+        return character.Submarine is null && dist > LeaveDistance ? $"{(int)(dist / 100)} м от меня" : null;
     }
 
     /// <summary>The suit's oxygen tank below 40%: time to head back (200 m takes a while to swim).</summary>
