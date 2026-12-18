@@ -54,6 +54,7 @@ internal sealed class Logistics
         Visit.OnRoundStarted();
         Navigator.Reset();
         Security.Reset();
+        Captain.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -71,6 +72,7 @@ internal sealed class Logistics
         Engineer.Update(deltaTime, print);
         Navigator.Update(deltaTime, print);
         Security.Update(deltaTime, print);
+        Captain.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 
@@ -268,7 +270,7 @@ internal sealed class Logistics
     /// The medical bay: a room whose name has "med" in it; else the room with the medical fabricator and the most medicine cabinets
     /// (the same room every time, wherever the medic stands). Custom subs often leave rooms unnamed.
     /// </summary>
-    private static Hull? FindMedbay(Character medic)
+    internal static Hull? FindMedbay(Character medic)
     {
         var sub = Submarine.MainSub;
         if (sub is null) return null;

@@ -98,12 +98,40 @@ internal static class Security
         var bots = Bots();
         if (bots.Count == 0) return;
 
+        Rescue(bots, sub, print);
         Escort(bots, sub, print);
         ManTurrets(bots, sub);
     }
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective);
+        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective);
+
+    /// <summary>
+    /// A crew member unconscious (or dead) outside the sub: the nearest free officer — the escort first — swims out and drags him
+    /// to the medical bay. Out there it is too dangerous for the medic.
+    /// </summary>
+    private static void Rescue(List<Character> bots, Submarine sub, Action<string, Color?> print)
+    {
+        var rescuing = bots.SelectMany(b => b.AIController is HumanAIController ai
+            ? ai.ObjectiveManager.Objectives.OfType<RescueObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
+        var down = Character.CharacterList.Where(c => c.IsHuman && !c.Removed && c.IsOnPlayerTeam && c.Submarine is null
+            && (c.IsDead || c.IsIncapacitated) && c.SelectedBy is null && !rescuing.Contains(c)
+            && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000)
+            .OrderBy(c => c.IsDead ? 1 : 0);
+        foreach (var victim in down)
+        {
+            var rescuer = bots.Where(b => b != victim && !(b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or RescueObjective)))
+                .OrderBy(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is EscortObjective e && e.Target == victim) ? 0 : 1)
+                .ThenBy(b => Vector2.DistanceSquared(b.WorldPosition, victim.WorldPosition))
+                .FirstOrDefault();
+            if (rescuer?.AIController is not HumanAIController ai) return;
+            ai.ObjectiveManager.Objectives.RemoveAll(o => o is EscortObjective e && e.Target == victim);
+            ai.ObjectiveManager.AddObjective(new RescueObjective(rescuer, ai.ObjectiveManager, victim, Logistics.FindMedbay(rescuer), print));
+            rescuer.Speak(victim.IsDead ? $"Забираю тело {victim.Name} на борт." : $"{victim.Name} без сознания снаружи — иду за ним!",
+                identifier: $"ntcslogistics.rescue.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            print($"СБ: {rescuer.Name} вытаскивает {victim.Name} ({(victim.IsDead ? "погиб" : "без сознания")}) с забортья в медотсек", Color.Orange);
+        }
+    }
 
     /// <summary>The second officer (and any after him) follows a crew member who is outside.</summary>
     private static void Escort(List<Character> bots, Submarine sub, Action<string, Color?> print)
@@ -359,5 +387,104 @@ internal sealed class EscortObjective : AIObjective
     {
         base.Reset();
         follow = null;
+    }
+}
+
+/// <summary>Swims to a crew member lying outside, drags him aboard to the medical bay (or the nearest room of the sub) and lets go.</summary>
+internal sealed class RescueObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics rescue".ToIdentifier();
+    protected override bool AllowOutsideSubmarine => true;
+    protected override bool AllowInAnySub => true;
+    internal Character Target { get; }
+
+    private readonly Hull? medbay;
+    private readonly Action<string, Color?> log;
+    private AIObjectiveGoTo? gotoObjective;
+    private float elapsed;
+
+    internal RescueObjective(Character character, AIObjectiveManager manager, Character target, Hull? medbay, Action<string, Color?> log)
+        : base(character, manager, priorityModifier: 1)
+    {
+        Target = target;
+        this.medbay = medbay;
+        this.log = log;
+    }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        // A living man outside comes right after emergencies aboard; a body can wait for the fight to end.
+        Priority = Abandon || IsCompleted ? 0 : Target.IsDead ? 60 : 88;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState()
+    {
+        if (Target.Removed) IsCompleted = true;
+        return IsCompleted;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (subObjectives.Any()) return;
+        if (elapsed > 300)
+        {
+            log($"СБ: {character.Name} не смог вытащить {Target.Name} за 5 минут", Color.Orange);
+            Release();
+            Abandon = true;
+            return;
+        }
+        // Woke up and swims on his own, or someone else has him.
+        if (!Target.IsDead && !Target.IsIncapacitated && Target.SelectedBy != character) { IsCompleted = true; return; }
+        if (Target.SelectedBy is { } other && other != character) { IsCompleted = true; return; }
+
+        var home = Submarine.MainSub;
+        var destination = medbay ?? Hull.HullList.Where(h => h.Submarine == home)
+            .OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (destination is null) { Abandon = true; return; }
+
+        if (Target.CurrentHull == destination || (medbay is null && Target.Submarine == home))
+        {
+            Release();
+            character.Speak($"{Target.Name} на борту.", identifier: $"ntcslogistics.rescued.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            log($"СБ: {character.Name} доставил {Target.Name} {(medbay is null ? "на борт" : "в медотсек")}", Color.LightGreen);
+            IsCompleted = true;
+            return;
+        }
+
+        if (character.SelectedCharacter != Target)
+        {
+            if (!character.CanInteractWith(Target))
+            {
+                TryAddSubObjective(ref gotoObjective,
+                    constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
+                    onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                    onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
+                return;
+            }
+            character.SelectCharacter(Target);
+            return;
+        }
+        TryAddSubObjective(ref gotoObjective,
+            constructor: () => new AIObjectiveGoTo(destination, character, objectiveManager) { AllowGoingOutside = true },
+            onCompleted: () => RemoveSubObjective(ref gotoObjective),
+            onAbandon: () => { RemoveSubObjective(ref gotoObjective); Release(); Abandon = true; });
+    }
+
+    private void Release()
+    {
+        if (character.SelectedCharacter == Target) character.DeselectCharacter();
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        gotoObjective = null;
     }
 }
