@@ -55,6 +55,7 @@ internal sealed class Logistics
         Navigator.Reset();
         Security.Reset();
         Captain.Reset();
+        Psychosis.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -73,6 +74,7 @@ internal sealed class Logistics
         Navigator.Update(deltaTime, print);
         Security.Update(deltaTime, print);
         Captain.Update(deltaTime, print);
+        Psychosis.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

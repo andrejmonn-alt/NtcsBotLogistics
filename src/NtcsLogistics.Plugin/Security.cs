@@ -32,7 +32,7 @@ internal static class Security
     private static Action<string, Color?> log = (_, _) => { };
 
     internal static List<Character> Bots() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job))
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic)
         .OrderBy(c => c.ID).ToList();
 
     internal static void Reset()
@@ -98,13 +98,31 @@ internal static class Security
         var bots = Bots();
         if (bots.Count == 0) return;
 
+        Disarm(bots, print);
         Rescue(bots, sub, print);
         Escort(bots, sub, print);
         ManTurrets(bots, sub);
     }
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective);
+        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective);
+
+    /// <summary>A bot in deep psychosis with a gun: the nearest free officer takes his weapons away.</summary>
+    private static void Disarm(List<Character> bots, Action<string, Color?> print)
+    {
+        var handled = bots.SelectMany(b => b.AIController is HumanAIController ai
+            ? ai.ObjectiveManager.Objectives.OfType<DisarmObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
+        foreach (var mad in Character.CharacterList.Where(c => c.IsBot && !c.IsDead && c.IsOnPlayerTeam && c.Submarine is not null
+                     && Psychosis.Strength(c) >= Psychosis.Violent && Psychosis.Gun(c) is not null && !handled.Contains(c)))
+        {
+            var officer = bots.Where(b => b != mad && !Busy(b) && b.Submarine == mad.Submarine)
+                .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, mad.WorldPosition)).FirstOrDefault();
+            if (officer?.AIController is not HumanAIController ai) return;
+            ai.ObjectiveManager.AddObjective(new DisarmObjective(officer, ai.ObjectiveManager, mad, print));
+            officer.Speak($"{mad.Name} не в себе и с оружием — разоружаю!", identifier: $"ntcslogistics.disarmgo.{mad.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            print($"СБ: {officer.Name} идёт разоружать {mad.Name} (психоз {(int)Psychosis.Strength(mad)})", Color.Orange);
+        }
+    }
 
     /// <summary>
     /// A crew member unconscious (or dead) outside the sub: the nearest free officer — the escort first — swims out and drags him
