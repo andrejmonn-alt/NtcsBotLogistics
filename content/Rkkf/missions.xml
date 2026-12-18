@@ -9,7 +9,7 @@
     type="Encounter"
     team="FriendlyNPC"
     identifier="rkkfkomarik"
-    tags="rkkf,rkkfsub,rkkfkomarik"
+    tags="rkkf,rkkfsub,rkkfencounter,rkkfkomarik"
     faction="rkkf"
     difficulty="1"
     commonness="100"

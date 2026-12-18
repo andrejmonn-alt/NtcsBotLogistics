@@ -7,9 +7,10 @@ using NtcsLogistics.Core;
 namespace NtcsLogistics;
 
 /// <summary>
-/// The RKKF faction's submarines. Every route level carries them hidden above the level (missions tagged "rkkfsub", see
-/// content/Rkkf). Every 10 minutes spent away from an outpost, if none is in play, one of them — each with the same chance — is
-/// brought into the level and run by its behaviour (only one at a time). Relations decide what they do: from the reputation with
+/// The RKKF faction's submarines. Every route level carries one of them, picked at random, hidden above the level (missions
+/// tagged "rkkfsub", see content/Rkkf) — the way the game keeps the multiplayer respawn shuttle. Every 10 minutes spent away
+/// from an outpost, if it is not in play, it is brought into the level and run by its behaviour; after the visit it is hidden
+/// again and can come back 10 minutes later. Relations decide what they do: from the reputation with
 /// the separatists (their allies) against the Coalition (their enemy), worsened one step by every attack on them; once at war,
 /// they stay at war. A step of grudge is forgiven after each round without attacks.
 /// </summary>
@@ -77,8 +78,12 @@ internal static class Rkkf
 
     private static float tick;
 
+    /// <summary>The console output (set on every update), for messages from event handlers.</summary>
+    internal static Action<string, Color?> Log { get; private set; } = (_, _) => { };
+
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        Log = print;
         // Four times a second is enough for steering by hold-position points.
         tick += deltaTime;
         if (tick < 0.25f) return;
@@ -179,6 +184,7 @@ internal abstract class RkkfVisit
     protected readonly List<Character> Crew = new();
     protected Steering? Helm;
     private Queue<Vector2>? road;
+    private static readonly HashSet<Character> Watched = new();
 
     internal string Name => Sub.Info?.Name ?? Mission.Prefab.Identifier.Value;
     internal abstract string State { get; }
@@ -196,10 +202,11 @@ internal abstract class RkkfVisit
     {
         Crew.Clear();
         Crew.AddRange(Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.Submarine == Sub));
-        foreach (var c in Crew)
+        // The same sub (and crew) comes back after each visit: listen to each crew member only once.
+        foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
-                if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Offend(attacker, c, Print);
+                if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Offend(attacker, c, Rkkf.Log);
             };
         Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
         return Helm is not null && Place();
