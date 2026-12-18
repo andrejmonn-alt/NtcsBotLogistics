@@ -129,9 +129,9 @@ internal static class Outpost
             .Select(i => i.GetComponent<ItemContainer>())
             .FirstOrDefault(c => c is not null && c.Inventory.HowManyCanBePut(prefab) > 0);
         if (cabinet is not null)
-            Entity.Spawner?.AddItemToSpawnQueue(prefab, cabinet.Inventory);
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, cabinet.Inventory, onSpawned: Census.MarkOwned);
         else
-            Entity.Spawner?.AddItemToSpawnQueue(prefab, medic.WorldPosition);
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, medic.WorldPosition, onSpawned: Census.MarkOwned);
     }
 
     internal static string Format(IEnumerable<TradeLine> lines) =>

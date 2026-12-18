@@ -25,7 +25,9 @@ internal static class Census
         foreach (var item in Item.ItemList)
         {
             if (wanted is not null && !wanted.Contains(item.Prefab.Identifier.Value)) continue;
-            if (IsOwnStock(item, sub)) stock.Add(item.Prefab.Identifier.Value, 1);
+            if (!IsOwnStock(item, sub)) continue;
+            stock.Add(item.Prefab.Identifier.Value, 1);
+            MarkOwned(item);
         }
         return stock;
     }
@@ -68,6 +70,17 @@ internal static class Census
     }
 
     private static bool IsOwnStock(Item item, Submarine sub) => SkipReason(item, sub) is null;
+
+    /// <summary>
+    /// The crew's own mark ("inventory number"), saved with the item: put on everything the census has counted as stock and on
+    /// everything the medic bought or drew. The medic never pays a crewmate for an item that carries it.
+    /// </summary>
+    internal static readonly Identifier OwnedTag = "ntcs_owned".ToIdentifier();
+
+    internal static void MarkOwned(Item item)
+    {
+        if (!item.HasTag(OwnedTag)) item.AddTag(OwnedTag);
+    }
 
     private static HashSet<string> missionItemIds = new(StringComparer.OrdinalIgnoreCase);
     private static long missionItemsReadAt;

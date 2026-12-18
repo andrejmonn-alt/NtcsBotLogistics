@@ -337,6 +337,15 @@ internal sealed class Logistics
     /// </summary>
     private void OnHandover(Character giver, Character medic, Item item)
     {
+        // Taken from the crew's own stock and brought back: no money, it goes back to the cabinet.
+        if (item.HasTag(Census.OwnedTag))
+        {
+            Ledger.ToStash.Add(item);
+            medic.Speak("Это и так наше, из медшкафа. Спасибо, что вернул.", identifier: $"ntcslogistics.ours.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            print($"{medic.Name}: {giver.Name} принёс {item.Name} из наших запасов — без оплаты, обратно в медшкаф", Color.Orange);
+            return;
+        }
+
         var id = item.Prefab.Identifier.Value;
         var isBlood = id.StartsWith("bloodpack", StringComparison.OrdinalIgnoreCase) || id.Equals("antibloodloss2", StringComparison.OrdinalIgnoreCase);
         if (!isBlood && !wantedFromCrew.Contains(id))
