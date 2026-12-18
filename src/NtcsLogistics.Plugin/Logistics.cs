@@ -48,6 +48,8 @@ internal sealed class Logistics
         MedicChore.Bagged.RemoveWhere(c => c.Removed);
         timer = Interval;
         Visit.OnRoundStarted();
+        GameRecipes.Invalidate();
+        GameSalvage.Invalidate();
     }
 
     /// <summary>False on a multiplayer client: there the server moves the bots.</summary>

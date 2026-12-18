@@ -9,7 +9,14 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class GameSalvage
 {
-    internal static SalvageBook Load()
+    private static SalvageBook? cached;
+
+    /// <summary>Content only changes between rounds: read once per round (<see cref="Invalidate"/> at round start).</summary>
+    internal static SalvageBook Load() => cached ??= Read();
+
+    internal static void Invalidate() => cached = null;
+
+    private static SalvageBook Read()
     {
         var sources = new List<SalvageSource>();
         foreach (var prefab in ItemPrefab.Prefabs)

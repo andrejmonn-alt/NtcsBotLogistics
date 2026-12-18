@@ -12,7 +12,14 @@ internal static class GameRecipes
     private static readonly Identifier MedicalFabricator = "medicalfabricator".ToIdentifier();
     private static readonly Identifier Fabricator = "fabricator".ToIdentifier();
 
-    internal static RecipeBook Load()
+    private static RecipeBook? cached;
+
+    /// <summary>Content only changes between rounds: read once per round (<see cref="Invalidate"/> at round start).</summary>
+    internal static RecipeBook Load() => cached ??= Read();
+
+    internal static void Invalidate() => cached = null;
+
+    private static RecipeBook Read()
     {
         var recipes = new List<Recipe>();
         foreach (var prefab in ItemPrefab.Prefabs)
