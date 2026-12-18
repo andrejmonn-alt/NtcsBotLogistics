@@ -52,7 +52,7 @@ internal static class Psychosis
         if (timer > 0) return;
         timer = 1;
         var now = Timing.TotalTime;
-        foreach (var bot in Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam))
+        foreach (var bot in Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew()))
         {
             var strength = Strength(bot);
             if (strength < Mutter) { nextShout.Remove(bot); continue; }

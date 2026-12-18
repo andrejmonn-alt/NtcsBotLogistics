@@ -16,7 +16,7 @@ internal static class Ustav
     internal static string Title(Character c)
     {
         var job = c.Info?.Job?.Prefab.Identifier.Value ?? "";
-        bool Head() => Character.CharacterList.Where(o => !o.IsDead && o.IsOnPlayerTeam && o.HasJob(job)).OrderBy(o => o.ID).FirstOrDefault() == c;
+        bool Head() => Character.CharacterList.Where(o => !o.IsDead && o.IsOurCrew() && o.HasJob(job)).OrderBy(o => o.ID).FirstOrDefault() == c;
         return job switch
         {
             "captain" => "Командарм",
@@ -38,6 +38,13 @@ internal static class Ustav
         "mechanic" => Channel.Mechanic,
         _ => Channel.Command,
     };
+
+    /// <summary>
+    /// Our crew: the players' team (Team1). The game's own "player team" also includes Team2, which events use for pirates and
+    /// other hostile NPCs — so pirates counted as crew: killing them was punished, and officers tried to arrest them instead of
+    /// shooting. Outpost people (FriendlyNPC) are not crew either.
+    /// </summary>
+    internal static bool IsOurCrew(this Character c) => c.TeamID == CharacterTeamType.Team1;
 
     /// <summary>A report on the radio by the charter: «[К2] КомКор Иванов: …».</summary>
     internal static void Report(this Character c, string text, Channel? channel = null, float delay = 0, Identifier identifier = default,

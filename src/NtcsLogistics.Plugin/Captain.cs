@@ -24,7 +24,7 @@ internal static class Captain
     private static bool hired, upgraded, routed, warned, departing;
 
     internal static Character? Bot() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job))
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
         .OrderBy(c => c.ID).FirstOrDefault();
 
     internal static void Reset()
@@ -102,7 +102,7 @@ internal static class Captain
     {
         var location = campaign.Map?.CurrentLocation;
         if (location is null || !location.HasHireableCharacters()) { yield return "капитан, найм: здесь не нанимают"; yield break; }
-        var have = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Info?.Job is not null)
+        var have = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Info?.Job is not null)
             .Select(c => c.Info!.Job!.Prefab.Identifier)
             .Concat(campaign.CrewManager?.GetCharacterInfos().Where(i => i.Job is not null).Select(i => i.Job!.Prefab.Identifier) ?? Enumerable.Empty<Identifier>())
             .ToHashSet();

@@ -203,7 +203,7 @@ internal sealed class Logistics
             return $"{medic.Name}: раскладываю скупленное по медшкафам";
         }
 
-        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.Removed).ToList();
+        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && !c.Removed).ToList();
         // 2. Blood types of the crew, once the analyzer is on board.
         if (Blood.GameHasBloodTypes && stock.Count("bloodanalyzer") > 0)
         {
@@ -306,7 +306,7 @@ internal sealed class Logistics
         if (!Blood.GameHasBloodTypes) return "в игре нет групп крови (нужен Neurotrauma)";
         if (medic.AIController is not HumanAIController ai) return "медик не бот";
         var donors = Character.CharacterList
-            .Where(c => c != medic && c.IsHuman && c.IsOnPlayerTeam && !c.Removed && Blood.IsUniversalDonor(c))
+            .Where(c => c != medic && c.IsHuman && c.IsOurCrew() && !c.Removed && Blood.IsUniversalDonor(c))
             .ToList();
         if (donors.Count == 0) return "доноров O− не известно (группы определяются анализатором, см. ntcslog blood)";
         if (Census.CountOwnSub(["emptybloodpack"])?.Count("emptybloodpack") is not > 0) return "нет пустого пакета для крови";
@@ -360,7 +360,7 @@ internal sealed class Logistics
         item.Drop(medic);
         var owner = card.OwnerName.Trim();
         var own = string.Equals(owner, giver.Name.Trim(), StringComparison.OrdinalIgnoreCase);
-        var person = own ? giver : Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.Removed && c.IsOnPlayerTeam
+        var person = own ? giver : Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.Removed && c.IsOurCrew()
             && (string.Equals(c.Name.Trim(), owner, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Info?.Name?.Trim(), owner, StringComparison.OrdinalIgnoreCase)));
         if (person is null || person.IsDead)
         {
@@ -439,7 +439,7 @@ internal sealed class Logistics
     }
 
     internal static List<Character> Medics() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(MedicJob))
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(MedicJob))
         .ToList();
 
     /// <summary>What the outpost visit needs: a medic and a fresh view of the stock.</summary>
@@ -464,7 +464,7 @@ internal sealed class Logistics
         {
             if (medic.AIController is not HumanAIController { ObjectiveManager.CurrentObjective: StayInMedbayObjective duty }) continue;
             if (medic.CurrentHull != duty.Medbay) continue;
-            var visitor = Character.CharacterList.FirstOrDefault(c => c != medic && c.IsHuman && !c.IsDead && c.IsOnPlayerTeam
+            var visitor = Character.CharacterList.FirstOrDefault(c => c != medic && c.IsHuman && !c.IsDead && c.IsOurCrew()
                 && c.CurrentHull == duty.Medbay && Vector2.Distance(c.WorldPosition, medic.WorldPosition) < 250
                 && (!examinedAt.TryGetValue(c.Name, out var at) || now - at > 120));
             if (visitor is null) continue;

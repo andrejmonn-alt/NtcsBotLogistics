@@ -23,7 +23,7 @@ internal static class Mechanic
     private static float timer;
 
     internal static IEnumerable<Character> Bots() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job));
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job));
 
     /// <summary>The console output, for the mining trip's messages (set on every update).</summary>
     internal static Action<string, Color?> Log { get; private set; } = (_, _) => { };

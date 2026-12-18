@@ -33,7 +33,7 @@ internal static class Security
     private static Action<string, Color?> log = (_, _) => { };
 
     internal static List<Character> Bots() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic)
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic)
         .OrderBy(c => c.ID).ToList();
 
     internal static void Reset()
@@ -144,7 +144,7 @@ internal static class Security
             if (bot.AIController is not HumanAIController { ObjectiveManager: var manager }) continue;
             foreach (var combat in manager.Objectives.OfType<AIObjectiveCombat>()
                          .Where(c => c.Mode is AIObjectiveCombat.CombatMode.Offensive or AIObjectiveCombat.CombatMode.Defensive
-                             && c.Enemy is { IsHuman: true, IsDead: false, IsOnPlayerTeam: true })
+                             && c.Enemy is { IsHuman: true, IsDead: false } enemy && enemy.IsOurCrew())
                          .ToList())
             {
                 manager.Objectives.Remove(combat);
@@ -159,7 +159,7 @@ internal static class Security
     {
         var handled = bots.SelectMany(b => b.AIController is HumanAIController ai
             ? ai.ObjectiveManager.Objectives.OfType<DisarmObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
-        foreach (var mad in Character.CharacterList.Where(c => c.IsBot && !c.IsDead && c.IsOnPlayerTeam && c.Submarine is not null
+        foreach (var mad in Character.CharacterList.Where(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.Submarine is not null
                      && Psychosis.Strength(c) >= Psychosis.Violent && Psychosis.Gun(c) is not null && !handled.Contains(c)))
         {
             var officer = bots.Where(b => b != mad && !Busy(b) && b.Submarine == mad.Submarine)
@@ -179,7 +179,7 @@ internal static class Security
     {
         var rescuing = bots.SelectMany(b => b.AIController is HumanAIController ai
             ? ai.ObjectiveManager.Objectives.OfType<RescueObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
-        var down = Character.CharacterList.Where(c => c.IsHuman && !c.Removed && c.IsOnPlayerTeam && c.Submarine is null
+        var down = Character.CharacterList.Where(c => c.IsHuman && !c.Removed && c.IsOurCrew() && c.Submarine is null
             && (c.IsDead || c.IsIncapacitated) && c.SelectedBy is null && !rescuing.Contains(c)
             && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000)
             .OrderBy(c => c.IsDead ? 1 : 0);
@@ -204,7 +204,7 @@ internal static class Security
         if (bots.Count < 2) return;
         var escorted = bots.SelectMany(b => b.AIController is HumanAIController ai
             ? ai.ObjectiveManager.Objectives.OfType<EscortObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
-        var divers = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.HasJob(Job)
+        var divers = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && !c.HasJob(Job)
             && c.Submarine is null && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000 && !escorted.Contains(c));
         foreach (var diver in divers)
         {
@@ -313,7 +313,7 @@ internal static class Security
     {
         if (Submarine.MainSub is not { } sub) yield break;
         var weapon = "weapon".ToIdentifier();
-        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Inventory is not null
+        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Inventory is not null
             && c.Submarine is { } where && (where == sub || sub.IsConnectedTo(where))).ToList();
         foreach (var person in crew.Where(c => c.Inventory.FindItem(i => i.HasTag(weapon), recursive: true) is null))
         {

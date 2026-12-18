@@ -50,8 +50,8 @@ internal static class Docking
             // Командарм's order.
             phase = Phase.Request;
             requestedAt = Timing.TotalTime;
-            var crew = Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Submarine == sub);
-            var infected = Character.CharacterList.Any(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Submarine == sub
+            var crew = Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub);
+            var infected = Character.CharacterList.Any(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub
                 && (c.CharacterHealth?.GetAfflictionStrengthByIdentifier("huskinfection".ToIdentifier()) ?? 0) > 0);
             var leaks = Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null);
             nav.Report($"Станция, я «{Ustav.CallSign(sub)}», код {Ustav.Code(sub)}. Цель — швартовка. Экипаж — {crew}. Груз — штатный. "

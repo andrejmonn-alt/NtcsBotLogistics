@@ -74,7 +74,7 @@ internal sealed class OutpostVisit
         foreach (var line in Security.BuyArms(campaign)) print(line, null);
         // One line in chat, so the players see it (in multiplayer the console is the server's).
         if (Security.Bought.Count > 0 && (Security.Bots().FirstOrDefault() ?? Captain.Bot()
-                ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOnPlayerTeam && c.IsHuman)) is { } herald)
+                ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman)) is { } herald)
             herald.Report("Заявки проведены по ведомости: " + string.Join("; ", Security.Bought) + ".", identifier: "ntcslogistics.arms".ToIdentifier(), minDurationBetweenSimilar: 30);
     }
 
@@ -196,7 +196,7 @@ internal sealed class OutpostVisit
         var total = Ledger.Deaths.Sum(d => d.Fine);
         var who = string.Join(", ", Ledger.Deaths.Select(d => $"{d.Name} ({d.Cause})"));
         Ledger.Deaths.Clear();
-        var medics = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.Removed && c.IsOnPlayerTeam && c.HasJob("medicaldoctor")).ToList();
+        var medics = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.Removed && c.IsOurCrew() && c.HasJob("medicaldoctor")).ToList();
         if (medics.Count == 0)
         {
             print($"стоянка, смерти на борту: {who} — медиков-игроков нет, штраф {total} мк брать не с кого", null);
@@ -248,7 +248,7 @@ internal sealed class OutpostVisit
     /// <summary>10% of the fund, equally to every player (not bot) whose job is medic. Only players have wallets.</summary>
     private void PaySalaries(CampaignMode campaign)
     {
-        var medics = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.Removed && c.IsOnPlayerTeam && c.HasJob("medicaldoctor")).ToList();
+        var medics = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.Removed && c.IsOurCrew() && c.HasJob("medicaldoctor")).ToList();
         if (medics.Count == 0 || Ledger.Fund <= 0) return;
         var each = (int)Math.Floor(Ledger.Fund * SalaryShare / medics.Count);
         if (each <= 0) return;

@@ -62,7 +62,7 @@ internal static class Readiness
 
         Plan(cmd, "Щит", inside is not null, $"проникновение — {inside?.DisplayName} в отсеке {inside?.CurrentHull?.DisplayName.Value ?? "?"}",
             "Гвардии — блокировать проходы, охрана шлюзов, задержание; инженерам и механикам — контроль люков и герметизации; медикам — готовность к изоляции.", print);
-        var infected = Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Submarine == sub
+        var infected = Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub
             && (c.CharacterHealth?.GetAfflictionStrengthByIdentifier("huskinfection".ToIdentifier()) ?? 0) > 20);
         Plan(cmd, "Шприц", infected is not null, $"заражение хаском — {infected?.Name}",
             "Медблоку — изоляция и санитарный контроль; экипажу — подчиняться командам медиков; гвардии — охрана изолятора.", print);
@@ -105,7 +105,7 @@ internal static class Readiness
         var delay = 2f;
         foreach (var job in new[] { "securityofficer", "medicaldoctor", "engineer", "mechanic", "assistant" })
         {
-            var bot = Character.CharacterList.Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(job) && c != cmd)
+            var bot = Character.CharacterList.Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(job) && c != cmd)
                 .OrderBy(c => c.ID).FirstOrDefault();
             if (bot is null) continue;
             bot.Report($"{what}, к выполнению.", delay: delay, identifier: $"ntcslogistics.confirm.{job}".ToIdentifier(), minDurationBetweenSimilar: 3);

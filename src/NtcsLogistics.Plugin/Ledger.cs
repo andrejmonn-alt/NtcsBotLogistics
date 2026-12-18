@@ -98,7 +98,7 @@ internal static class Ledger
         var now = new Dictionary<Item, (Character Holder, Character? Patient)>();
         foreach (var character in Character.CharacterList)
         {
-            if (!character.IsHuman || !character.IsOnPlayerTeam || character.Removed) continue;
+            if (!character.IsHuman || !character.IsOurCrew() || character.Removed) continue;
 
             if (watched.Add(character)) character.OnAttacked += (attacker, result) => OnAttacked(character, attacker, result);
             TrackCollapse(character);
@@ -108,7 +108,7 @@ internal static class Ledger
                 var category = DeathFines.Classify(cause?.Type.ToString() ?? "Unknown", cause?.Affliction?.Identifier.Value);
                 var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
                 Deaths.Add((character.Name, category.Fine, what));
-                if (cause?.Killer is { } killer && killer != character && killer.IsHuman && killer.IsOnPlayerTeam) Security.OnKilled(character, killer);
+                if (cause?.Killer is { } killer && killer != character && killer.IsHuman && killer.IsOurCrew()) Security.OnKilled(character, killer);
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
@@ -174,7 +174,7 @@ internal static class Ledger
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {
         if (attacker is null || attacker == victim || result.Damage <= 0) return;
-        if (!attacker.IsHuman || !attacker.IsOnPlayerTeam || !victim.IsOnPlayerTeam) return;
+        if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
         AttackerOf[victim.Name] = attacker.Name;
         Security.OnAttacked(victim, attacker);
     }

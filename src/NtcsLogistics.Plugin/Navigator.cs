@@ -29,7 +29,7 @@ internal static class Navigator
     private static readonly Dictionary<Character, double> reported = new();
 
     internal static Character? Bot() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job))
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
         .OrderBy(c => c.ID).FirstOrDefault();
 
     internal static void Reset()
@@ -102,7 +102,7 @@ internal static class Navigator
         .OrderBy(p => Vector2.DistanceSquared(p, point))
         .First();
 
-    private static Character? CrewOutside(Submarine sub) => Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam
+    private static Character? CrewOutside(Submarine sub) => Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.IsDead && c.IsOurCrew()
         && c.Submarine is null && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000);
 
     private static void Apply(Character nav, Steering steering, Submarine sub, string wanted, Vector2? point, string label, Action<string, Color?> print)
