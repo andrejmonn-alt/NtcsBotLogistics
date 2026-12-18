@@ -123,6 +123,11 @@ internal sealed class MiningObjective : AIObjective
     private float cut;
     private float elapsed;
     private bool returning;
+    /// <summary>Leaving the sub: the outdoor point just past the exit hatch, then a few seconds of swimming straight away from it.</summary>
+    private WayPoint? exitPoint;
+    private Vector2 outward;
+    private float clearTimer;
+    private bool cleared;
 
     internal MiningObjective(Character character, AIObjectiveManager manager, IEnumerable<Item> minerals, Submarine home)
         : base(character, manager, priorityModifier: 1)
@@ -190,6 +195,8 @@ internal sealed class MiningObjective : AIObjective
             return;
         }
 
+        if (!cleared && !LeaveSub(deltaTime)) return;
+
         var target = targets.Peek();
         if (target.Removed || target.ParentInventory is not null)
         {
@@ -231,6 +238,50 @@ internal sealed class MiningObjective : AIObjective
         targets.Dequeue();
     }
 
+    /// <summary>
+    /// Getting out without hanging at the hatch: first to the outdoor waypoint just past the nearest exit hatch (the game's own
+    /// pathing, which opens the airlock doors), then straight away from the hull — up for a hatch on the roof — for a few seconds,
+    /// and only then towards the mineral. True once clear of the sub.
+    /// </summary>
+    private bool LeaveSub(float deltaTime)
+    {
+        if (exitPoint is null)
+        {
+            if (character.Submarine is null) { cleared = true; return true; } // already outside
+            var exit = WayPoint.WayPointList
+                .Where(w => w.Submarine == home && w.ConnectedGap is { IsRoomToRoom: false }
+                    && (w.ConnectedDoor is null || !w.ConnectedDoor.Item.IgnoreByAI(character)))
+                .SelectMany(w => w.linkedTo.OfType<WayPoint>().Where(o => o.CurrentHull is null && o.ConnectedGap is null).Select(o => (Door: w, Out: o)))
+                .OrderBy(x => Vector2.DistanceSquared(x.Door.WorldPosition, character.WorldPosition))
+                .ThenByDescending(x => Vector2.DistanceSquared(x.Out.WorldPosition, home.WorldPosition)) // the point farthest from the hull
+                .FirstOrDefault();
+            if (exit.Out is null) { cleared = true; return true; } // no marked exit: leave it to the game's pathing
+            exitPoint = exit.Out;
+            outward = exit.Out.WorldPosition - exit.Door.WorldPosition;
+            outward = outward.LengthSquared() > 1 ? Vector2.Normalize(outward) : Vector2.UnitY;
+            DebugConsole.NewMessage($"{character.Name}: выхожу через {exit.Door.ConnectedDoor?.Item.Name ?? "проём"} у ({(int)exit.Door.Position.X}, {(int)exit.Door.Position.Y})", Color.LightBlue);
+        }
+
+        if (character.CurrentHull is not null)
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(exitPoint, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 40 },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); cleared = true; });
+            return false;
+        }
+
+        // Outside: swim straight out (up from a roof hatch) for up to 4 s, until 3 m from the hatch.
+        clearTimer += deltaTime;
+        if (clearTimer < 4 && Vector2.Distance(character.WorldPosition, exitPoint.WorldPosition) < 300)
+        {
+            character.AIController.SteeringManager.SteeringManual(deltaTime, outward);
+            return false;
+        }
+        cleared = true;
+        return true;
+    }
+
     /// <summary>The suit's oxygen tank below 40%: time to head back (200 m takes a while to swim).</summary>
     private bool OxygenLow()
     {
@@ -248,5 +299,8 @@ internal sealed class MiningObjective : AIObjective
         base.Reset();
         gotoObjective = null;
         getCutter = null;
+        exitPoint = null;
+        clearTimer = 0;
+        cleared = false;
     }
 }
