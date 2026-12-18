@@ -68,9 +68,14 @@ internal sealed class OutpostVisit
     private void RolePurchases()
     {
         if (GameMain.GameSession?.Campaign is not { } campaign || !HasStores(campaign)) return;
+        Security.Bought.Clear();
         if (Engineer.BuyFuel(campaign) is { } fuel) print(fuel, null);
         foreach (var line in Security.BuyAmmo(campaign)) print(line, null);
         foreach (var line in Security.BuyArms(campaign)) print(line, null);
+        // One line in chat, so the players see it (in multiplayer the console is the server's).
+        if (Security.Bought.Count > 0 && (Security.Bots().FirstOrDefault() ?? Captain.Bot()
+                ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOnPlayerTeam && c.IsHuman)) is { } herald)
+            herald.Speak("Закупка: " + string.Join(", ", Security.Bought) + ".", identifier: "ntcslogistics.arms".ToIdentifier(), minDurationBetweenSimilar: 30);
     }
 
     private void Finish()

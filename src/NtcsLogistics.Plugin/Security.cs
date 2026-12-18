@@ -266,57 +266,94 @@ internal static class Security
     }
 
     /// <summary>
-    /// At an outpost: ammunition so that every kind of loader aboard has at least 3 units (2 per loader of that kind), the
-    /// cheapest kind that fits. Paid from the bank above its reserve.
+    /// At an outpost: ammunition so that every kind of turret loader aboard has at least 3 units (2 per loader of that kind), the
+    /// cheapest kind that fits, put down next to a loader of that kind. With or without a security officer. From the bank above
+    /// its reserve — or from all of it when a kind has no ammunition left at all.
     /// </summary>
     internal static IEnumerable<string> BuyAmmo(CampaignMode campaign)
     {
-        if (Bots().FirstOrDefault() is not { } officer || Submarine.MainSub is not { } sub) yield break;
-        var loaders = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null)
-            .SelectMany(t => t.linkedTo.OfType<Item>()).Distinct()
+        if (Submarine.MainSub is not { } sub) yield break;
+        var turrets = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null).ToList();
+        // Loaders are linked to their turret in the editor; the link may have been made from either side.
+        var loaders = turrets.SelectMany(t => t.linkedTo.OfType<Item>())
+            .Concat(Item.ItemList.Where(i => i.Submarine == sub && i.linkedTo.OfType<Item>().Any(turrets.Contains)))
+            .Distinct()
+            .Where(i => i.GetComponent<Turret>() is null)
             .Select(i => i.GetComponent<ItemContainer>()).Where(c => c is not null).Select(c => c!)
-            .GroupBy(c => c.Item.Prefab.Identifier);
+            .GroupBy(c => c.Item.Prefab.Identifier).ToList();
+        if (loaders.Count == 0) { yield return "стоянка, боеприпасы: заряжателей у пушек не нашёл"; yield break; }
         foreach (var kind in loaders)
         {
             var loader = kind.First();
             var want = Math.Max(RoundsPerTurret, 2 * kind.Count());
             var loaderItems = kind.Select(k => k.Item).ToHashSet();
             var have = Item.ItemList.Count(i => i.Condition > 1 && !loaderItems.Contains(i) && loader.CanBeContained(i.Prefab) && Shop.Aboard(i, sub));
-            if (have >= want) continue;
-            var bought = Shop.Buy(campaign, p => loader.CanBeContained(p), want - have, urgent: false,
-                p => Entity.Spawner?.AddItemToSpawnQueue(p, officer.WorldPosition, onSpawned: Census.MarkOwned));
-            if (bought is null) yield return $"стоянка, СБ: боеприпасов для «{loader.Item.Name}» ({have} из {want}) на станции нет";
-            else if (bought.Value.Count == 0) yield return $"стоянка, СБ: для «{loader.Item.Name}» нужно ещё {want - have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
+            if (have >= want) { yield return $"стоянка, боеприпасы: «{loader.Item.Name}» — {have} из {want}, хватает"; continue; }
+            var bought = Shop.Buy(campaign, p => loader.CanBeContained(p), want - have, urgent: have == 0,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, loader.Item.WorldPosition, onSpawned: Census.MarkOwned));
+            if (bought is null) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» ({have} из {want}) на станции ничего нет";
+            else if (bought.Value.Count == 0) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» нужно ещё {want - have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
             else
             {
-                officer.Speak($"Купил боеприпасы: {bought.Value.Name} ×{bought.Value.Count}.", identifier: $"ntcslogistics.ammo.{kind.Key}".ToIdentifier(), minDurationBetweenSimilar: 30);
-                yield return $"стоянка, СБ: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк (для «{loader.Item.Name}», было {have} из {want})";
+                Bought.Add($"{bought.Value.Name} ×{bought.Value.Count}");
+                yield return $"стоянка, боеприпасы: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк (для «{loader.Item.Name}», было {have} из {want}) — лежат у заряжателя";
             }
         }
     }
 
-    /// <summary>At an outpost: a revolver and 8 rounds, into the pockets of everyone aboard who carries no weapon.</summary>
+    /// <summary>Rounds each hand gun should have with its owner: two full loads (12 for a revolver).</summary>
+    internal const int HandLoads = 2;
+
+    /// <summary>
+    /// At an outpost: everyone aboard without a weapon gets a revolver; everyone with a gun gets rounds up to two full loads of it
+    /// (in the gun and loose in the pockets together), the cheapest round that fits. From the bank above its reserve — or from all
+    /// of it for someone with no rounds at all.
+    /// </summary>
     internal static IEnumerable<string> BuyArms(CampaignMode campaign)
     {
-        if (Bots().Count == 0 || Submarine.MainSub is not { } sub) yield break;
+        if (Submarine.MainSub is not { } sub) yield break;
         var weapon = "weapon".ToIdentifier();
-        var unarmed = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Inventory is not null
-            && c.Submarine is { } where && (where == sub || sub.IsConnectedTo(where))
-            && c.Inventory.FindItem(i => i.HasTag(weapon), recursive: true) is null).ToList();
-        foreach (var person in unarmed)
+        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Inventory is not null
+            && c.Submarine is { } where && (where == sub || sub.IsConnectedTo(where))).ToList();
+        foreach (var person in crew.Where(c => c.Inventory.FindItem(i => i.HasTag(weapon), recursive: true) is null))
         {
             var gun = Shop.Buy(campaign, p => p.Identifier == "revolver", 1, urgent: false,
                 p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
             if (gun is not { Count: > 0 })
             {
-                yield return gun is null ? "стоянка, СБ: револьверов на станции нет" : $"стоянка, СБ: на револьвер нет денег сверх запаса {Budget.BankReserve} мк";
-                yield break;
+                yield return gun is null ? "стоянка, оружие: револьверов на станции нет" : $"стоянка, оружие: на револьвер нет денег сверх запаса {Budget.BankReserve} мк";
+                break;
             }
-            var rounds = Shop.Buy(campaign, p => p.Identifier == "revolverround", 8, urgent: false,
+            var rounds = Shop.Buy(campaign, p => p.Identifier == "revolverround", 6 * HandLoads, urgent: true,
                 p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
-            yield return $"стоянка, СБ: {person.Name} был без оружия — выдан револьвер и патронов: {rounds?.Count ?? 0} ({gun.Value.Paid + (rounds?.Paid ?? 0)} мк из общего банка)";
+            Bought.Add($"револьвер для {person.Name}");
+            yield return $"стоянка, оружие: {person.Name} был без оружия — выдан револьвер и патронов: {rounds?.Count ?? 0} ({gun.Value.Paid + (rounds?.Paid ?? 0)} мк)";
+        }
+
+        // Rounds for the guns people already carry.
+        foreach (var person in crew)
+        {
+            foreach (var gun in person.Inventory.FindAllItems(i => i.GetComponent<RangedWeapon>() is not null && i.OwnInventory is not null, recursive: true))
+            {
+                if (gun.GetComponent<ItemContainer>() is not { } magazine) continue;
+                var want = Math.Max(1, magazine.Capacity * magazine.MaxStackSize) * HandLoads;
+                var have = person.Inventory.FindAllItems(i => i != gun && magazine.CanBeContained(i.Prefab), recursive: true).Count;
+                if (have >= want) continue;
+                var bought = Shop.Buy(campaign, p => magazine.CanBeContained(p), want - have, urgent: have == 0,
+                    p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
+                if (bought is { Count: > 0 } b)
+                {
+                    Bought.Add($"патроны для {person.Name}");
+                    yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» куплено {b.Name} ×{b.Count} за {b.Paid} мк (было {have} из {want})";
+                }
+                else if (bought is { Count: 0 })
+                    yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» нужно ещё {want - have}, но нет денег сверх запаса {Budget.BankReserve} мк";
+            }
         }
     }
+
+    /// <summary>What was bought at this stop, for one short line in chat (in multiplayer the console is on the server).</summary>
+    internal static readonly List<string> Bought = new();
 
     internal static IEnumerable<string> Describe()
     {
