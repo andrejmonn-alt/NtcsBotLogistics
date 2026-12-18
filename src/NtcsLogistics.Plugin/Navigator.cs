@@ -75,12 +75,23 @@ internal static class Navigator
         if (mode == "point-hold" && target is { } held && points.Any(p => Vector2.Distance(p.Pos, held) < 1500)) return ("point-hold", held, targetLabel);
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
-        var close = Vector2.Distance(next.Pos, sub.WorldPosition) < Arrive;
+        var close = Vector2.Distance(next.Pos, sub.WorldPosition) < Arrive || Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 1500;
         // The autopilot stops short when the point is inside rock: slow for 30 s within 60 m counts as arrived too.
         stuckSeconds = sub.Velocity.Length() < 0.5f ? stuckSeconds + Interval : 0;
         if (close || (stuckSeconds > 30 && Vector2.Distance(next.Pos, sub.WorldPosition) < 6000)) return ("point-hold", next.Pos, next.Label);
         return ("point-go", next.Pos, next.Label);
     }
+
+    /// <summary>
+    /// The autopilot follows the level's main passage and will not turn off it into side caves, so a mission point is approached
+    /// at the main-passage waypoint nearest to it (the point itself when there is none).
+    /// </summary>
+    private static Vector2 OnMainPath(Vector2 point) => WayPoint.WayPointList
+        .Where(w => w.Submarine is null && w.Tunnel is { Type: Level.TunnelType.MainPath })
+        .Select(w => w.WorldPosition)
+        .DefaultIfEmpty(point)
+        .OrderBy(p => Vector2.DistanceSquared(p, point))
+        .First();
 
     private static Character? CrewOutside(Submarine sub) => Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam
         && c.Submarine is null && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000);
@@ -90,15 +101,21 @@ internal static class Navigator
         var option = wanted switch { "point-go" => "navigatetactical", "destination" => "navigatetodestination", _ => "maintainposition" };
         var changed = wanted != mode || (point is { } p && target is { } t && Vector2.Distance(p, t) > 500) || (point is null) != (target is null);
 
-        if (changed && option == "maintainposition")
+        // The destination is set here on every tick, not left to the bot: an order not given by a player does not let the AI pilot
+        // change the destination ("override"), so on his own he would only keep holding wherever the sub was.
+        switch (option)
         {
-            steering.PosToMaintain = null;      // hold where the sub is now, not at the point itself (it may be inside a wall)
-            steering.SetMaintainPosition();
-        }
-        else if (changed && option == "navigatetactical" && point is { } go)
-        {
-            steering.SetMaintainPosition();     // resets the tactical flag, so the new target gets a fresh path
-            steering.SetDestinationTactical(go);
+            case "maintainposition":
+                if (changed) steering.PosToMaintain = null;   // hold where the sub is now, not at the point (it may be inside a wall)
+                steering.SetMaintainPosition();
+                break;
+            case "navigatetactical" when point is { } go:
+                if (changed) steering.SetMaintainPosition();  // resets the tactical flag, so the new target gets a fresh path
+                steering.SetDestinationTactical(OnMainPath(go));
+                break;
+            case "navigatetodestination":
+                steering.SetDestinationLevelEnd();
+                break;
         }
         if (nav.CurrentOrders?.Any(o => o.Identifier == "steer" && o.Option == option) != true
             && OrderPrefab.Prefabs.TryGet("steer".ToIdentifier(), out var prefab))
