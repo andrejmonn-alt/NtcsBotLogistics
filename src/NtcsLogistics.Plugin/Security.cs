@@ -29,6 +29,7 @@ internal static class Security
     private static readonly Dictionary<(Character Attacker, Character Victim), double> lastHit = new();
     private static readonly Dictionary<Character, double> lastIncident = new();
     private static readonly HashSet<Character> sentenced = new();
+    private static readonly Dictionary<Character, double> lastSwitch = new();
     private static Action<string, Color?> log = (_, _) => { };
 
     internal static List<Character> Bots() => Character.CharacterList
@@ -41,6 +42,7 @@ internal static class Security
         lastHit.Clear();
         lastIncident.Clear();
         sentenced.Clear();
+        lastSwitch.Clear();
     }
 
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
@@ -169,28 +171,52 @@ internal static class Security
         }
     }
 
-    /// <summary>Monsters close: each free officer without a player's order takes a turret nobody operates.</summary>
+    /// <summary>
+    /// Monsters close: each free officer (no order of a player's) takes the turret that can aim at a threat and is nearest to it —
+    /// the nearest monster for the first officer, the next one for the second, and so on. When a threat comes from another side
+    /// he moves to the turret on that side, but at most once in 10 s, and not while his own turret can still aim at it.
+    /// </summary>
     private static void ManTurrets(List<Character> bots, Submarine sub)
     {
-        var battle = Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
-            && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f);
-        if (!battle || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
+        var enemies = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.AIController is EnemyAIController
+                && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f)
+            .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).ToList();
+        if (enemies.Count == 0 || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
 
-        var manned = Character.CharacterList.Where(c => !c.IsDead)
-            .SelectMany(c => c.CurrentOrders ?? new List<Order>())
-            .Where(o => o.Identifier == "operateweapons" && o.TargetItemComponent is not null)
-            .Select(o => o.TargetItemComponent!.Item).ToHashSet();
-        var free = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null && !manned.Contains(i) && !i.IgnoreByAI(bots[0]))
-            .OrderBy(i => i.ConditionPercentage <= 0 ? 1 : 0).ToList();
-        foreach (var bot in bots.Where(b => !Busy(b)))
+        // Turrets a player ordered someone to (or holds himself through an order) are not ours to give out.
+        var taken = Character.CharacterList.Where(c => !c.IsDead)
+            .SelectMany(c => (c.CurrentOrders ?? new List<Order>()).Select(o => (Who: c, Order: o)))
+            .Where(x => x.Order.Identifier == "operateweapons" && x.Order.TargetItemComponent is not null && x.Order.OrderGiver is not null)
+            .Select(x => x.Order.TargetItemComponent!.Item).ToHashSet();
+        var turrets = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null && !i.IgnoreByAI(bots[0]) && i.Condition > 0).ToList();
+        var now = Timing.TotalTime;
+
+        var officers = bots.Where(b => !Busy(b) && !(b.CurrentOrders ?? new List<Order>())
+            .Any(o => o.Identifier != "dismissed" && !(o.Identifier == "operateweapons" && o.OrderGiver is null))).ToList();
+        for (var n = 0; n < officers.Count; n++)
         {
-            if (bot.CurrentOrders is { } orders && orders.Any(o => o.Identifier != "dismissed")) continue;
-            var turret = free.OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, bot.WorldPosition)).FirstOrDefault();
-            if (turret is null) return;
-            free.Remove(turret);
-            bot.SetOrder(new Order(prefab, turret, turret.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+            var bot = officers[n];
+            var threat = enemies[n % enemies.Count];
+            var current = bot.CurrentOrders?.FirstOrDefault(o => o.Identifier == "operateweapons")?.TargetItemComponent?.Item;
+            var free = turrets.Where(t => !taken.Contains(t)).ToList();
+            var best = free.Where(t => t.GetComponent<Turret>()!.IsWithinAimingRadius(threat.WorldPosition))
+                           .OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, threat.WorldPosition)).FirstOrDefault()
+                       ?? free.OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, threat.WorldPosition)).FirstOrDefault();
+            if (best is null) return;
+
+            var keep = current is not null && !taken.Contains(current) && (current == best
+                || current.GetComponent<Turret>()?.IsWithinAimingRadius(threat.WorldPosition) == true
+                || now - lastSwitch.GetValueOrDefault(bot, double.MinValue) < 10);
+            if (keep) { taken.Add(current!); continue; }
+
+            taken.Add(best);
+            lastSwitch[bot] = now;
+            bot.SetOrder(new Order(prefab, best, best.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
                 isNewOrder: true, speak: false, force: true);
-            bot.Speak($"Занимаю {turret.Name}.", identifier: "ntcslogistics.turret".ToIdentifier(), minDurationBetweenSimilar: 20);
+            var diff = threat.WorldPosition - sub.WorldPosition;
+            var side = (Math.Abs(diff.X) > Math.Abs(diff.Y)) ? (diff.X > 0 ? "справа" : "слева") : (diff.Y > 0 ? "сверху" : "снизу");
+            bot.Speak(current is null ? $"Цель {side} — занимаю {best.Name}." : $"Цель {side} — перехожу на {best.Name}.",
+                identifier: $"ntcslogistics.turret.{bot.ID}".ToIdentifier(), minDurationBetweenSimilar: 8);
         }
     }
 

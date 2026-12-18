@@ -34,6 +34,7 @@ internal static class Navigator
 
     internal static void Reset()
     {
+        Docking.Reset();
         mode = "";
         target = null;
         stuckSeconds = 0;
@@ -57,6 +58,14 @@ internal static class Navigator
         if (nav.CurrentOrders is { } orders && orders.Any(o => o.Identifier != "dismissed" && o.Identifier != "steer")) return;
 
         var (wanted, point, label) = Decide(sub);
+        // No mission points left and the outpost ahead: docking takes the helm (checked twice a second while it runs).
+        if (wanted == "destination" && Docking.Update(nav, steering, sub, print))
+        {
+            timer = 0.5f;
+            mode = "docking";
+            return;
+        }
+        if (wanted != "destination") Docking.Reset();
         Apply(nav, steering, sub, wanted, point, label, print);
     }
 

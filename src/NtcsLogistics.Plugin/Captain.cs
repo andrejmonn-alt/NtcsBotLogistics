@@ -70,17 +70,9 @@ internal static class Captain
         timer = 2;
         if (Level.Loaded is not { Type: LevelData.LevelType.LocationConnection } level) return;
 
-        // At the end of the route: dock at the outpost there (the game moves on by itself), or leave an empty location.
-        if (level.EndOutpost is not null)
-        {
-            var steering = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
-            if (steering?.DockingSources.Any(p => !p.Docked && p.AnotherPortInProximity) == true)
-            {
-                steering.Item.SendSignal("1", "toggle_docking");
-                captain.Speak("Швартуемся.", identifier: "ntcslogistics.dock".ToIdentifier(), minDurationBetweenSimilar: 30);
-            }
-            return;
-        }
+        // At the end of the route: the navigator docks at the outpost there (the game then moves on by itself); an empty location
+        // is left once its missions are done.
+        if (level.EndOutpost is not null) return;
         if (!sub.AtEndExit) return;
         var missionsLeft = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Any(m => !m.Completed && m.SonarLabels.Any());
         if (!missionsLeft) TryDepart(campaign, sub, captain, 2, "задания здесь выполнены", print);
