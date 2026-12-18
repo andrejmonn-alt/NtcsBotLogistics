@@ -45,4 +45,13 @@ public class FinesTests
         Assert.Equal(new[] { OutpostSchedule.Step.Buy, OutpostSchedule.Step.DrawBlood }, OutpostSchedule.Due(80, 200));
         Assert.Equal(5, OutpostSchedule.Due(0, 30, speed: 5).Count()); // test mode: 5× faster
     }
+
+    [Fact]
+    public void Death_fine_is_100_or_50_for_pressure_and_shared_by_medics()
+    {
+        Assert.Equal(100, DeathFines.For(pressure: false));
+        Assert.Equal(50, DeathFines.For(pressure: true));
+        Assert.Equal(75, DeathFines.Each(150, 2));
+        Assert.Equal(0, DeathFines.Each(150, 0));
+    }
 }

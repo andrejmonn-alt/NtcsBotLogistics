@@ -32,6 +32,10 @@ internal static class Ledger
     internal static readonly Dictionary<string, string> AttackerOf = new();
     internal static readonly List<(Character Donor, int Amount)> DonorsToPay = new();
 
+    /// <summary>Crewmates who died on board since the last outpost, with the medics' fine for each (100, or 50 for pressure).</summary>
+    internal static readonly List<(string Name, int Fine, string Cause)> Deaths = new();
+    private static readonly HashSet<Character> countedDead = new();
+
     /// <summary>
     /// Items the NTCS medic asked for while treating ("We need …!"), bought first at the next stop. Read from the game's record of what
     /// each bot said recently (identifier "ntcsbotai.need.&lt;item&gt;"), since NTCS has no interface of its own.
@@ -86,6 +90,12 @@ internal static class Ledger
             if (!character.IsHuman || !character.IsOnPlayerTeam || character.Removed) continue;
 
             if (watched.Add(character)) character.OnAttacked += (attacker, result) => OnAttacked(character, attacker, result);
+            if (character.IsDead && countedDead.Add(character) && OnBoard(character))
+            {
+                var pressure = character.CauseOfDeath is { } cause
+                    && (cause.Type == CauseOfDeathType.Pressure || cause.Affliction?.Identifier.Value == "barotrauma");
+                Deaths.Add((character.Name, DeathFines.For(pressure), pressure ? "давление" : character.CauseOfDeath?.Affliction?.Name.Value ?? character.CauseOfDeath?.Type.ToString() ?? "?"));
+            }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
             if (character.IsBot && RecentLines?.GetValue(character) is Dictionary<Identifier, float> said)
@@ -115,7 +125,11 @@ internal static class Ledger
         }
         held = now;
         watched.RemoveWhere(c => c.Removed);
+        countedDead.RemoveWhere(c => c.Removed);
     }
+
+    private static bool OnBoard(Character character) =>
+        Submarine.MainSub is { } sub && character.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where));
 
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {
@@ -184,6 +198,7 @@ internal static class Ledger
         }
         foreach (var drunk in Drunk.Where(d => !TreatmentCost.ContainsKey(d))) yield return $"  {drunk}: был пьян (лечения не было)";
         foreach (var (donor, amount) in DonorsToPay) yield return $"  к выплате донору {donor.Name}: {amount} мк";
+        foreach (var (name, fine, cause) in Deaths) yield return $"  погиб на борту {name} ({cause}): штраф медикам {fine} мк";
         if (Requested.Count > 0) yield return $"  медик просил (купить первым): {string.Join(", ", Requested.Select(Census.DisplayName))}";
     }
 }

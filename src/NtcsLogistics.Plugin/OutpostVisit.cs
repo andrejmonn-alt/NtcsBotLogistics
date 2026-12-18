@@ -149,6 +149,34 @@ internal sealed class OutpostVisit
             medic.Speak($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);
         }
         Ledger.NewTrip();
+        CollectDeathFines(campaign);
+    }
+
+    /// <summary>Each death on board since the last stop: the player medics pay 100 mk (50 for pressure) into the fund; no debt.</summary>
+    private void CollectDeathFines(CampaignMode campaign)
+    {
+        if (Ledger.Deaths.Count == 0) return;
+        var total = Ledger.Deaths.Sum(d => d.Fine);
+        var who = string.Join(", ", Ledger.Deaths.Select(d => $"{d.Name} ({d.Cause})"));
+        Ledger.Deaths.Clear();
+        var medics = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.Removed && c.IsOnPlayerTeam && c.HasJob("medicaldoctor")).ToList();
+        if (medics.Count == 0)
+        {
+            print($"стоянка, смерти на борту: {who} — медиков-игроков нет, штраф {total} мк брать не с кого", null);
+            return;
+        }
+        var each = DeathFines.Each(total, medics.Count);
+        foreach (var medic in medics)
+        {
+            var taken = TakeFromWallet(campaign, medic.Name, each);
+            if (taken is null)
+            {
+                print($"стоянка, смерти на борту ({who}): штраф медику {medic.Name} {each} мк — личного счёта нет", null);
+                continue;
+            }
+            Ledger.Fund += taken.Value;
+            print($"стоянка, смерти на борту ({who}): медик {medic.Name} платит {taken} из {each} мк → медфонд ({Ledger.Fund} мк)", Color.Orange);
+        }
     }
 
     /// <summary>Pays the donors waiting for their money now (right after the blood is drawn).</summary>

@@ -39,6 +39,21 @@ public static class Fines
     public static int Collectable(int fine, int balance) => Math.Max(0, Math.Min(fine, balance));
 }
 
+/// <summary>A crewmate died on board: the player medics pay a fixed fine into the medical fund, whatever the cause.</summary>
+public static class DeathFines
+{
+    public const int Default = 100;
+    /// <summary>Death from pressure (barotrauma, implosion): the medic could do little about it.</summary>
+    public const int Pressure = 50;
+
+    public static int For(bool pressure) => pressure ? Pressure : Default;
+
+    /// <summary>
+    /// Shares the stop's death fines among the player medics, equally; each pays what he has, no debt. Returns what each owes.
+    /// </summary>
+    public static int Each(int total, int medics) => medics <= 0 ? 0 : (int)Math.Ceiling(total / (double)medics);
+}
+
 /// <summary>Order of business at an outpost, seconds after docking.</summary>
 public static class OutpostSchedule
 {
