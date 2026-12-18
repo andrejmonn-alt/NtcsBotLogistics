@@ -36,7 +36,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine | eng | nav [on/off] | sec | captain [test] | auto on/off | stop — логистика ботов",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | auto on/off | stop — логистика ботов",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -58,6 +58,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             onRoundEnded = _ => Safe("round end", () =>
             {
                 Airlocks.Reset();
+                if (Logistics.RunsAi) Rkkf.OnRoundEnded();
                 if (Logistics.RunsAi && Ledger.OnRoundEnded() is { } line) Print(line, Color.LightGreen);
             });
             hooks.RegisterHook(onRoundEnded);
@@ -107,7 +108,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             PrintStock();
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -135,6 +136,12 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             var rest = args.Length > 1 ? args[1].ToLowerInvariant() : "";
             if (rest is "on" or "off") Navigator.Enabled = rest == "on";
             Print(Navigator.Describe(), null);
+        }
+        else if (verb == "rkkf")
+        {
+            if (args.Length > 1 && args[1].Equals("spawn", StringComparison.OrdinalIgnoreCase))
+                Print(Rkkf.Spawn(args.Length > 2 ? string.Join(" ", args.Skip(2)) : null, Print), null);
+            else foreach (var line in Rkkf.Describe()) Print(line, null);
         }
         else if (verb == "captain")
         {
@@ -179,7 +186,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         else if (verb == "stop" && logistics is not null)
             Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | mine (механик идёт за минералами сейчас) | eng (инженер: стержни, поломки) | nav [on/off] (штурман) | sec (СБ: нарушители) | captain [test] (капитан; test — стоянка в 10 раз быстрее) | auto on/off | stop", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | mine (механик идёт за минералами сейчас) | eng (инженер: стержни, поломки) | nav [on/off] (штурман) | sec (СБ: нарушители) | captain [test] (капитан; test — стоянка в 10 раз быстрее) | rkkf [spawn [имя]] (подлодки РККФ) | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>

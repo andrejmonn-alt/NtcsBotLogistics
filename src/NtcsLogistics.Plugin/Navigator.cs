@@ -72,6 +72,7 @@ internal static class Navigator
     /// <summary>What to do now: hold (crew outside, or at a mission point), go to a mission point, or go to the destination.</summary>
     private static (string Mode, Vector2? Point, string Label) Decide(Submarine sub)
     {
+        if (Rkkf.HoldUs) return ("hold", null, "переговоры и стыковка челнока РККФ");
         if (CrewOutside(sub) is { } diver) return ("hold", null, $"{diver.Name} снаружи");
 
         // Only the missions the crew took: not the automatic side objectives the game adds by itself (passing civilian or

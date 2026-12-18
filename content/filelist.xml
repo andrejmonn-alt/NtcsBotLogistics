@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<contentpackage name="NTCS Bot Logistics" modversion="0.23.4" corepackage="false" gameversion="1.15.40.0">
+<contentpackage name="NTCS Bot Logistics" modversion="0.24.0" corepackage="false" gameversion="1.15.40.0">
   <!-- No dependencies: works in vanilla and with Neurotrauma CS. Recipes and items are read from whatever is loaded, at run time. -->
   <PluginInfo file="%ModDir%/plugin.xml" />
+  <!-- РККФ: the faction and its submarines (they need the sub packages: Комарик). -->
+  <Factions file="%ModDir%/Rkkf/factions.xml" />
+  <Missions file="%ModDir%/Rkkf/missions.xml" />
 </contentpackage>

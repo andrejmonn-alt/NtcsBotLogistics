@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Missions>
+  <!--
+    Комарик — челнок снабжения РККФ. Starts hidden above the level; the plugin brings it in, it hails the crew by the charter
+    (art. 26), docks on top of the sub and, depending on relations, drops supplies, just stands by, searches the sub, or attacks.
+    The sub file comes from the "Комарик" package (LocalMods/Комарик), which must be enabled too.
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="rkkfkomarik"
+    tags="rkkf,rkkfsub,rkkfkomarik"
+    faction="rkkf"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Patrol"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir:Комарик%/Комарик.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfguard" minamount="2" maxamount="2"/>
+      <Character typeidentifier="rkkfmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="rkkfcaptain">
+        <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfguard">
+        <Character identifier="separatistsecurityrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+        <Character identifier="separatistsecuritygunner" from="combatmissionseparatistnpcs" preferreddifficulty="60"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmechanic">
+        <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfengineer">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+</Missions>

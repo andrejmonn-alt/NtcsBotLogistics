@@ -21,7 +21,7 @@ if ((Test-Path $dest) -and -not (Select-String -Path "$dest\filelist.xml" -Patte
 
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 New-Item -ItemType Directory -Force "$dest\bin\Client", "$dest\bin\Server" | Out-Null
-Copy-Item "$root\content\*" $dest
+Copy-Item "$root\content\*" $dest -Recurse -Force
 foreach ($side in 'Client', 'Server') {
     Copy-Item "$root\build\$side\NtcsLogistics.dll", "$root\build\$side\NtcsLogistics.pdb" "$dest\bin\$side\"
 }

@@ -1,0 +1,550 @@
+using System.Xml.Linq;
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+using NtcsLogistics.Core;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The RKKF faction's submarines. Every route level carries them hidden above the level (missions tagged "rkkfsub", see
+/// content/Rkkf). Every 10 minutes spent away from an outpost, if none is in play, one of them — each with the same chance — is
+/// brought into the level and run by its behaviour (only one at a time). Relations decide what they do: from the reputation with
+/// the separatists (their allies) against the Coalition (their enemy), worsened one step by every attack on them; once at war,
+/// they stay at war. A step of grudge is forgiven after each round without attacks.
+/// </summary>
+internal static class Rkkf
+{
+    internal enum Stance { Excellent, Normal, Bad, War }
+    internal static readonly string[] StanceNames = ["отличные", "нормальные", "плохие", "война"];
+
+    internal static readonly Identifier Tag = "rkkfsub".ToIdentifier();
+    internal const float SpawnInterval = 600;
+
+    private static float clock;
+    private static RkkfVisit? active;
+    private static readonly Random random = new();
+
+    /// <summary>Steps the relations dropped through attacks (kept with the campaign).</summary>
+    internal static int Grudge;
+    /// <summary>Once at war, the RKKF stays at war (kept with the campaign).</summary>
+    internal static bool AtWar;
+    private static bool offendedThisRound;
+    private static double lastOffence;
+
+    /// <summary>While a visit needs our sub to stand still (talks, docking, docked), the navigator holds position.</summary>
+    internal static bool HoldUs => active?.HoldsUs == true;
+
+    internal static void OnRoundStarted()
+    {
+        clock = 0;
+        active = null;
+    }
+
+    internal static void OnRoundEnded()
+    {
+        if (!AtWar && !offendedThisRound && Grudge > 0) Grudge--;
+        offendedThisRound = false;
+        active = null;
+    }
+
+    internal static Stance Current
+    {
+        get
+        {
+            if (AtWar) return Stance.War;
+            var campaign = GameMain.GameSession?.Campaign;
+            var separatists = campaign?.GetFaction("separatists".ToIdentifier())?.Reputation.Value ?? 0;
+            var coalition = campaign?.GetFaction("coalition".ToIdentifier())?.Reputation.Value ?? 0;
+            var score = separatists - coalition;
+            var start = score >= 40 ? Stance.Excellent : score >= -20 ? Stance.Normal : Stance.Bad;
+            return (Stance)Math.Min((int)Stance.War, (int)start + Grudge);
+        }
+    }
+
+    /// <summary>One of our crew hurt one of theirs: relations drop a step (at most once a minute — a fight is one offence).</summary>
+    internal static void Offend(Character attacker, Character victim, Action<string, Color?> print)
+    {
+        var now = Timing.TotalTime;
+        if (now - lastOffence < 60) return;
+        lastOffence = now;
+        Grudge++;
+        offendedThisRound = true;
+        if (Current == Stance.War) AtWar = true;
+        print($"РККФ: {attacker.Name} напал на {victim.Name} — отношения: {StanceNames[(int)Current]}", Color.Orange);
+        active?.OnOffended();
+    }
+
+    private static float tick;
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        // Four times a second is enough for steering by hold-position points.
+        tick += deltaTime;
+        if (tick < 0.25f) return;
+        deltaTime = tick;
+        tick = 0;
+        if (GameMain.GameSession?.Campaign is null || Submarine.MainSub is null || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
+            return;
+        if (active is not null)
+        {
+            active.Update(deltaTime);
+            if (active.Done) active = null;
+            return;
+        }
+        if (Outpost.Docked()) return;
+        clock += deltaTime;
+        if (clock < SpawnInterval) return;
+        clock = 0;
+        Spawn(null, print);
+    }
+
+    private static IEnumerable<SubmarineEncounterMission> Waiting() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
+        .OfType<SubmarineEncounterMission>()
+        .Where(m => m.Prefab.Tags.Contains(Tag) && m.MissionSub is { } s && Hidden(s));
+
+    /// <summary>Hidden = parked above the level, where the game keeps encounter subs that start hidden.</summary>
+    internal static bool Hidden(Submarine sub) => Level.Loaded is { } level && sub.WorldPosition.Y > level.Size.Y;
+
+    /// <summary>Brings one waiting sub into the level (the named one, or a random one — same chance each). Returns what happened.</summary>
+    internal static string Spawn(string? which, Action<string, Color?> print)
+    {
+        if (active is not null) return $"РККФ: в игре уже есть подлодка ({active.Name})";
+        var waiting = Waiting().ToList();
+        if (which is not null) waiting = waiting.Where(m => m.Prefab.Identifier.Value.Contains(which, StringComparison.OrdinalIgnoreCase)
+            || (m.MissionSub?.Info?.Name ?? "").Contains(which, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (waiting.Count == 0) return "РККФ: на уровне нет скрытых подлодок РККФ (нужен маршрут между станциями и включённые пакеты подлодок)";
+        var mission = waiting[random.Next(waiting.Count)];
+        RkkfVisit? visit = mission.Prefab.Identifier.Value switch
+        {
+            "rkkfkomarik" => new KomarikVisit(mission, print),
+            _ => null,
+        };
+        if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
+        if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень";
+        active = visit;
+        var line = $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
+        print(line, Color.LightBlue);
+        return line;
+    }
+
+    internal static IEnumerable<string> Describe()
+    {
+        yield return $"РККФ: отношения — {StanceNames[(int)Current]} (обида {Grudge}{(AtWar ? ", война закреплена" : "")})";
+        yield return active is null
+            ? $"в игре никого; следующая подлодка через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста"
+            : $"в игре: «{active.Name}» — {active.State}";
+        var waiting = Waiting().Select(m => m.MissionSub?.Info?.Name ?? m.Prefab.Identifier.Value).ToList();
+        yield return waiting.Count == 0 ? "скрытых подлодок РККФ на уровне нет" : "ждут на уровне: " + string.Join(", ", waiting);
+    }
+
+    internal static void Save(XElement parent) =>
+        parent.Add(new XElement("Rkkf", new XAttribute("grudge", Grudge), new XAttribute("war", AtWar)));
+
+    internal static void Load(XElement? parent)
+    {
+        Grudge = 0;
+        AtWar = false;
+        var e = parent?.Element("Rkkf");
+        if (e is null) return;
+        if (int.TryParse(e.Attribute("grudge")?.Value, out var g)) Grudge = g;
+        if (bool.TryParse(e.Attribute("war")?.Value, out var w)) AtWar = w;
+    }
+
+    // ---- shared helpers for the behaviours ----
+
+    /// <summary>Waypoints of the level's main passage from west to east (the autopilot's own road).</summary>
+    internal static List<Vector2> MainPath() => WayPoint.WayPointList
+        .Where(w => w.Submarine is null && w.Tunnel is { Type: Level.TunnelType.MainPath })
+        .Select(w => w.WorldPosition).OrderBy(p => p.X).ToList();
+
+    /// <summary>The road from one point to another along the main passage (as many waypoints as lie between them, then the target).</summary>
+    internal static Queue<Vector2> Road(Vector2 from, Vector2 to)
+    {
+        var path = MainPath();
+        var east = to.X > from.X;
+        var between = path.Where(p => east ? p.X > from.X && p.X < to.X : p.X < from.X && p.X > to.X);
+        var road = new Queue<Vector2>(east ? between.OrderBy(p => p.X) : between.OrderByDescending(p => p.X));
+        road.Enqueue(to);
+        return road;
+    }
+}
+
+/// <summary>One RKKF sub in play: brought into the level, run, and hidden again when it has left.</summary>
+internal abstract class RkkfVisit
+{
+    protected readonly SubmarineEncounterMission Mission;
+    protected readonly Submarine Sub;
+    protected readonly Action<string, Color?> Print;
+    protected readonly List<Character> Crew = new();
+    protected Steering? Helm;
+    private Queue<Vector2>? road;
+
+    internal string Name => Sub.Info?.Name ?? Mission.Prefab.Identifier.Value;
+    internal abstract string State { get; }
+    internal abstract bool HoldsUs { get; }
+    internal bool Done { get; protected set; }
+
+    protected RkkfVisit(SubmarineEncounterMission mission, Action<string, Color?> print)
+    {
+        Mission = mission;
+        Sub = mission.MissionSub!;
+        Print = print;
+    }
+
+    internal bool Start()
+    {
+        Crew.Clear();
+        Crew.AddRange(Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.Submarine == Sub));
+        foreach (var c in Crew)
+            c.OnAttacked += (attacker, result) =>
+            {
+                if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Offend(attacker, c, Print);
+            };
+        Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
+        return Helm is not null && Place();
+    }
+
+    /// <summary>Puts the sub into the level; false if there is no room.</summary>
+    protected abstract bool Place();
+
+    internal abstract void Update(float deltaTime);
+
+    /// <summary>Relations just dropped because of an attack.</summary>
+    internal virtual void OnOffended() { }
+
+    protected Character? Commander => Crew.Where(c => !c.IsDead && !c.IsIncapacitated)
+        .OrderBy(c => c.HasJob("captain") ? 0 : 1).FirstOrDefault();
+
+    /// <summary>A line on the radio from the sub's commander, by the charter: «[К1] Челнок «Комарик»: …».</summary>
+    protected void Say(string text, float delay = 0)
+    {
+        if (Commander is not { } cmd) return;
+        cmd.Speak($"[К1] Челнок «{Name}», {cmd.Name}: {text}", delay: delay, identifier: $"ntcslogistics.rkkf.{text.GetHashCode()}".ToIdentifier(), minDurationBetweenSimilar: 20);
+    }
+
+    /// <summary>The sub's own crew AI (its commander's ship orders) stays off while the plugin steers it.</summary>
+    protected void CrewOrdersOff()
+    {
+        foreach (var c in Crew)
+            if (c.AIController is HumanAIController { ShipCommandManager: { Enabled: true } scm }) scm.Enabled = false;
+    }
+
+    /// <summary>The autopilot's hold-position control pulls the sub to the point, slowing down as it gets close.</summary>
+    protected void HoldAt(Vector2 point)
+    {
+        if (Helm is null) return;
+        Helm.AutoPilot = true;
+        Helm.SetMaintainPosition();
+        Helm.PosToMaintain = point;
+    }
+
+    /// <summary>Follows a road of waypoints; true once the last one is reached.</summary>
+    protected bool Travel(Queue<Vector2>? newRoad = null)
+    {
+        if (newRoad is not null) road = newRoad;
+        if (road is null || road.Count == 0) return true;
+        var next = road.Peek();
+        if (Vector2.Distance(Sub.WorldPosition, next) < 1000)
+        {
+            road.Dequeue();
+            if (road.Count == 0) return true;
+            next = road.Peek();
+        }
+        HoldAt(next);
+        return false;
+    }
+
+    /// <summary>Back above the level, out of play, crew and all.</summary>
+    protected void Hide()
+    {
+        if (Level.Loaded is { } level) Sub.SetPosition(new Vector2(level.StartPosition.X, level.Size.Y + Sub.Borders.Height + 1000.0f));
+        Done = true;
+    }
+
+    /// <summary>The crew turns on us: Team2 is hostile to the players' team; the commander's ship orders target our sub.</summary>
+    protected void TurnHostile()
+    {
+        foreach (var c in Crew.Where(c => !c.IsDead)) c.SetOriginalTeamAndChangeTeam(CharacterTeamType.Team2, processImmediately: true);
+        if (Commander?.AIController is HumanAIController ai && Submarine.MainSub is { } ours)
+            ai.InitShipCommandManager(new[] { ours }, Crew.Where(c => !c.IsDead));
+    }
+
+    protected static Character? OurCommander => Captain.Bot();
+}
+
+/// <summary>
+/// Комарик, the RKKF supply shuttle: comes along the main passage to our sub, hails by the charter (art. 26 — code, purpose,
+/// crew, cargo, infection), waits for the Командарм's permission (art. 28), docks on top of the sub with its lower port, and
+/// then — excellent relations: drops a crate (medicine, ammunition or minerals); normal: stands by a minute; bad: its guards
+/// search the sub (art. 29) — undocks and leaves for the far end of the level, where it disappears. At war it attacks at once.
+/// </summary>
+internal sealed class KomarikVisit : RkkfVisit
+{
+    private enum Phase { Approach, Hail, Align, Descend, Docked, Leave, Attack }
+    private Phase phase;
+    private Rkkf.Stance stance;
+    private double phaseStart;
+    private DockingPort? theirs, ours;
+    private bool crateDropped, searchStarted;
+
+    internal KomarikVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
+
+    internal override string State => $"{phase}, отношения — {Rkkf.StanceNames[(int)stance]}";
+    internal override bool HoldsUs => phase is Phase.Hail or Phase.Align or Phase.Descend or Phase.Docked;
+
+    private double Elapsed => Timing.TotalTime - phaseStart;
+    private void Go(Phase next) { phase = next; phaseStart = Timing.TotalTime; }
+
+    protected override bool Place()
+    {
+        if (Submarine.MainSub is not { } us) return false;
+        var path = Rkkf.MainPath();
+        if (path.Count == 0) return false;
+        // On the main passage, 150–250 m from us, on the side with more room.
+        var west = path.Where(p => p.X < us.WorldPosition.X - 15000).ToList();
+        var east = path.Where(p => p.X > us.WorldPosition.X + 15000).ToList();
+        var side = east.Count >= west.Count ? east.OrderBy(p => p.X).ToList() : west.OrderByDescending(p => p.X).ToList();
+        if (side.Count == 0) return false;
+        var spawn = side.FirstOrDefault(p => Math.Abs(p.X - us.WorldPosition.X) > 20000);
+        if (spawn == default) spawn = side.Last();
+        Sub.SetPosition(spawn);
+        stance = Rkkf.Current;
+        CrewOrdersOff();
+        Go(stance == Rkkf.Stance.War ? Phase.Attack : Phase.Approach);
+        if (phase == Phase.Attack)
+        {
+            Say("Подлодка противника, вы объявлены врагом РККФ. Открываем огонь!");
+            TurnHostile();
+        }
+        else Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition));
+        return true;
+    }
+
+    internal override void OnOffended()
+    {
+        stance = Rkkf.Current;
+        if (stance != Rkkf.Stance.War || phase == Phase.Attack) return;
+        ours?.Undock();
+        Say("Нападение на экипаж РККФ! Отвечаем огнём.");
+        TurnHostile();
+        Go(Phase.Attack);
+    }
+
+    internal override void Update(float deltaTime)
+    {
+        if (Submarine.MainSub is not { } us) { Hide(); return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
+        if (phase != Phase.Attack) CrewOrdersOff();
+
+        switch (phase)
+        {
+            case Phase.Approach:
+                // Our sub may have moved: re-route now and then.
+                if (Elapsed > 0 && (int)Elapsed % 20 == 0) Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition + new Vector2(0, 2000)));
+                if (Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000 || Travel())
+                {
+                    HoldAt(Sub.WorldPosition);
+                    Hail(us);
+                    Go(Phase.Hail);
+                }
+                else if (Elapsed > 600) Leave(us, "не дошли до подлодки");
+                break;
+
+            case Phase.Hail:
+                HoldAt(Sub.WorldPosition);
+                if (Elapsed > (OurCommander is null ? 15 : 9))
+                {
+                    ours = OurTopPort(us);
+                    theirs = LowerPort();
+                    if (ours is null || theirs is null) { Say("Стыковочный узел недоступен. Стыковку отменяем."); Leave(us, "нет подходящих узлов"); break; }
+                    Say("Принято. Заходим на стыковку сверху.");
+                    Go(Phase.Align);
+                }
+                break;
+
+            case Phase.Align:
+            {
+                var target = DockedPosition() + new Vector2(0, 1000);
+                HoldAt(target);
+                var off = Sub.WorldPosition - target;
+                if (Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
+                else if (Elapsed > 240) Leave(us, "не смогли встать над узлом");
+                break;
+            }
+
+            case Phase.Descend:
+            {
+                var target = DockedPosition();
+                HoldAt(target);
+                var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
+                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { Go(Phase.Align); break; }
+                if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
+                {
+                    theirs.Dock(ours);
+                    Say(stance switch
+                    {
+                        Rkkf.Stance.Excellent => "Стыковка завершена. Принимайте снабжение.",
+                        Rkkf.Stance.Bad => "Стыковка завершена. Досмотр по статье 29 Устава: экипажу оставаться на местах.",
+                        _ => "Стыковка завершена. Стоим по плану.",
+                    });
+                    Print($"РККФ: «{Name}» пристыковался", Color.LightBlue);
+                    Go(Phase.Docked);
+                }
+                else if (Elapsed > 180) Leave(us, "стыковка не удалась");
+                break;
+            }
+
+            case Phase.Docked:
+                Docked(us);
+                break;
+
+            case Phase.Leave:
+                if (Travel() || Elapsed > 600) Hide();
+                break;
+
+            case Phase.Attack:
+                // The crew's own ship orders fight; the visit ends when the crew is gone or we leave the level.
+                break;
+        }
+    }
+
+    private void Hail(Submarine us)
+    {
+        var purpose = stance switch
+        {
+            Rkkf.Stance.Excellent => "доставка снабжения",
+            Rkkf.Stance.Bad => "досмотр подлодки",
+            _ => "плановый контакт и стоянка",
+        };
+        var alive = Crew.Count(c => !c.IsDead);
+        Say($"Подлодка «{Ustav.CallSign(us)}», я челнок РККФ «{Name}», код {Ustav.Code(Sub)}. Цель — {purpose}. Состав — {alive}. "
+            + $"Груз — {(stance == Rkkf.Stance.Excellent ? "ящик снабжения" : "штатный")}. Признаков заражения и аварии нет. Прошу стыковку.");
+        if (OurCommander is { } cmd)
+            cmd.Report($"Челнок «{Name}», код {Ustav.Code(Sub)} подтверждаю. Стыковку разрешаю. На время стыковки — повышенная готовность: шлюз, связь, досмотр.",
+                delay: 5, identifier: "ntcslogistics.rkkfok".ToIdentifier(), minDurationBetweenSimilar: 30);
+        Print($"РККФ: «{Name}» вышел на связь — {purpose}", Color.LightBlue);
+    }
+
+    private void Docked(Submarine us)
+    {
+        switch (stance)
+        {
+            case Rkkf.Stance.Excellent:
+                if (!crateDropped) { crateDropped = true; DropCrate(); }
+                if (Elapsed > 30) Undock(us, "Снабжение передано. Отстыковываемся.");
+                break;
+            case Rkkf.Stance.Normal:
+                if (Elapsed > 60) Undock(us, "Стоянка окончена. Отстыковываемся.");
+                break;
+            default:
+                Search(us);
+                break;
+        }
+    }
+
+    /// <summary>Art. 29 search: the guards walk through rooms of our sub for two minutes, then return aboard.</summary>
+    private void Search(Submarine us)
+    {
+        var guards = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c.HasJob("securityofficer")).ToList();
+        if (!searchStarted)
+        {
+            searchStarted = true;
+            var rooms = Hull.HullList.Where(h => h.Submarine == us).ToList();
+            var rnd = new Random();
+            foreach (var g in guards)
+            {
+                if (g.AIController is not HumanAIController ai || rooms.Count == 0) continue;
+                for (var n = 0; n < 3; n++)
+                    ai.ObjectiveManager.AddObjective(new AIObjectiveGoTo(rooms[rnd.Next(rooms.Count)], g, ai.ObjectiveManager) { CloseEnough = 150 });
+            }
+            Print($"РККФ: «{Name}» — досмотр подлодки, гвардейцев {guards.Count}", Color.Orange);
+        }
+        if (Elapsed < 120) return;
+        // Back aboard their own sub before undocking.
+        var home = Hull.HullList.FirstOrDefault(h => h.Submarine == Sub);
+        var outside = guards.Where(g => g.Submarine != Sub).ToList();
+        if (outside.Count > 0 && Elapsed < 200 && home is not null)
+        {
+            foreach (var g in outside)
+                if (g.AIController is HumanAIController ai && !ai.ObjectiveManager.Objectives.OfType<AIObjectiveGoTo>().Any(o => o.Target == home))
+                    ai.ObjectiveManager.AddObjective(new AIObjectiveGoTo(home, g, ai.ObjectiveManager) { CloseEnough = 100 });
+            return;
+        }
+        Undock(us, "Досмотр окончен, нарушений не выявлено. Отстыковываемся.");
+    }
+
+    /// <summary>A crate of supplies inside our sub under the docking port: medicine, ammunition or minerals, picked at random.</summary>
+    private void DropCrate()
+    {
+        if (ours is null || !ItemPrefab.Prefabs.TryGet("metalcrate".ToIdentifier(), out var cratePrefab)) return;
+        var kind = new Random().Next(3);
+        List<(string Id, int Count)> contents = kind switch
+        {
+            0 => [("antibleeding1", 6), ("antidama1", 4), ("suture", 6), ("tourniquet", 4), ("antibloodloss2", 3)],
+            1 => AmmoSet(),
+            _ => SalvageRules.Minerals.Where(id => ItemPrefab.Prefabs.ContainsKey(id.ToIdentifier()))
+                     .OrderBy(_ => Guid.NewGuid()).Take(4).Select(id => (id, 3)).ToList(),
+        };
+        var where = ours.Item.WorldPosition - new Vector2(0, 150);
+        Entity.Spawner?.AddItemToSpawnQueue(cratePrefab, where, onSpawned: crate =>
+        {
+            foreach (var (id, count) in contents)
+                if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p))
+                    for (var n = 0; n < count; n++) Entity.Spawner?.AddItemToSpawnQueue(p, crate.OwnInventory, onSpawned: Census.MarkOwned);
+        });
+        var what = kind switch { 0 => "медицина", 1 => "боеприпасы", _ => "минералы" };
+        Say($"Ящик снабжения передан: {what}.");
+        Print($"РККФ: «{Name}» передал ящик — {what}", Color.LightGreen);
+    }
+
+    /// <summary>Ammunition for our own turrets (what their loaders take) plus revolver rounds.</summary>
+    private static List<(string, int)> AmmoSet()
+    {
+        var set = new List<(string, int)> { ("revolverround", 12) };
+        if (Submarine.MainSub is not { } us) return set;
+        var loaders = Item.ItemList.Where(i => i.Submarine == us && i.GetComponent<Turret>() is not null)
+            .SelectMany(t => t.linkedTo.OfType<Item>()).Select(i => i.GetComponent<ItemContainer>()).Where(c => c is not null).Distinct().ToList();
+        foreach (var loader in loaders.Take(3))
+        {
+            var ammo = ItemPrefab.Prefabs.Where(p => loader!.CanBeContained(p) && p.DefaultPrice is { Price: > 0 })
+                .OrderBy(p => p.DefaultPrice!.Price).FirstOrDefault();
+            if (ammo is not null) set.Add((ammo.Identifier.Value, 2));
+        }
+        return set;
+    }
+
+    private void Undock(Submarine us, string line)
+    {
+        theirs?.Undock();
+        Say(line);
+        Leave(us, "визит окончен");
+    }
+
+    /// <summary>Off along the main passage to the far end of the level (away from us), where it disappears.</summary>
+    private void Leave(Submarine us, string why)
+    {
+        if (theirs is { Docked: true }) theirs.Undock();
+        var path = Rkkf.MainPath();
+        if (path.Count == 0) { Hide(); return; }
+        var far = Math.Abs(path[0].X - us.WorldPosition.X) > Math.Abs(path[^1].X - us.WorldPosition.X) ? path[0] : path[^1];
+        Travel(Rkkf.Road(Sub.WorldPosition, far));
+        Print($"РККФ: «{Name}» уходит — {why}", Color.LightBlue);
+        Go(Phase.Leave);
+    }
+
+    /// <summary>Where the shuttle has to be for its lower port to sit right on top of ours.</summary>
+    private Vector2 DockedPosition()
+    {
+        var offset = theirs!.Item.WorldPosition - Sub.WorldPosition;
+        return ours!.Item.WorldPosition + new Vector2(0, ours.DockedDistance) - offset;
+    }
+
+    private DockingPort? LowerPort() => DockingPort.List
+        .Where(p => p.Item.Submarine == Sub && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y < Sub.WorldPosition.Y)
+        .OrderBy(p => p.Item.WorldPosition.Y).FirstOrDefault();
+
+    private static DockingPort? OurTopPort(Submarine us) => DockingPort.List
+        .Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y)
+        .OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
+}

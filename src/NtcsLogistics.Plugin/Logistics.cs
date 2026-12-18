@@ -57,6 +57,7 @@ internal sealed class Logistics
         Captain.Reset();
         Psychosis.Reset();
         Readiness.Reset();
+        Rkkf.OnRoundStarted();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -77,6 +78,7 @@ internal sealed class Logistics
         Captain.Update(deltaTime, print);
         Psychosis.Update(deltaTime, print);
         Readiness.Update(deltaTime, print);
+        Rkkf.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 
