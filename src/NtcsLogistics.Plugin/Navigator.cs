@@ -153,14 +153,14 @@ internal static class Navigator
     private static void ReportContacts(Character nav, Submarine sub)
     {
         var now = Timing.TotalTime;
-        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.AIController is EnemyAIController))
+        foreach (var c in Character.CharacterList.Where(c => c.IsHostile()))
         {
             var diff = c.WorldPosition - sub.WorldPosition;
             var dist = diff.Length();
             if (dist > ContactRange || (reported.TryGetValue(c, out var at) && now - at < 90)) continue;
             reported[c] = now;
             var side = (diff.X >= 0 ? "справа" : "слева") + (Math.Abs(diff.Y) > 500 ? (diff.Y > 0 ? ", сверху" : ", снизу") : "");
-            nav.Report($"Контакт на сонаре: {c.DisplayName}, {(int)(dist / 100)} м, {side}.", identifier: $"ntcslogistics.contact.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            nav.Report($"Контакт на сонаре: {Ustav.ContactName(c)}, {(int)(dist / 100)} м, {side}.", identifier: $"ntcslogistics.contact.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
         }
         foreach (var gone in reported.Keys.Where(c => c.Removed || c.IsDead).ToList()) reported.Remove(gone);
     }

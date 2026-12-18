@@ -223,7 +223,7 @@ internal static class Security
     /// </summary>
     private static void ManTurrets(List<Character> bots, Submarine sub)
     {
-        var enemies = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.AIController is EnemyAIController
+        var enemies = Character.CharacterList.Where(c => c.IsHostile()
                 && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f)
             .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).ToList();
         if (enemies.Count == 0 || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;

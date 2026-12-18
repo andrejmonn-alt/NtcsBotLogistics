@@ -38,16 +38,16 @@ internal static class Readiness
         if (Submarine.MainSub is not { } sub || Captain.Bot() is not { } cmd) return;
         var now = Timing.TotalTime;
 
-        var enemies = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.AIController is EnemyAIController).ToList();
+        var enemies = Character.CharacterList.Where(c => c.IsHostile()).ToList();
         var inside = enemies.FirstOrDefault(c => c.Submarine == sub);
         var near = enemies.Where(c => Mechanic.DistanceToHull(sub, c.WorldPosition) < 8000).OrderBy(c => Mechanic.DistanceToHull(sub, c.WorldPosition)).ToList();
         var leaks = Gap.GapList.Count(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null);
 
         Grade wanted; string reason;
         if (Outpost.Docked() || Level.IsLoadedOutpost) { wanted = Grade.Отбой; reason = "стоянка на аванпосте"; }
-        else if (inside is not null) { wanted = Grade.Полная; reason = $"проникновение на борт — {inside.DisplayName}"; }
+        else if (inside is not null) { wanted = Grade.Полная; reason = $"проникновение на борт — {Ustav.ContactName(inside)}"; }
         else if (near.Count >= 3 || leaks >= 3) { wanted = Grade.Полная; reason = near.Count >= 3 ? $"массированная атака — целей {near.Count}" : $"пробоин {leaks}"; }
-        else if (near.Count > 0 || leaks > 0) { wanted = Grade.Повышенная; reason = near.Count > 0 ? $"контакт — {near[0].DisplayName}, {(int)(Mechanic.DistanceToHull(sub, near[0].WorldPosition) / 100)} м" : "пробоина"; }
+        else if (near.Count > 0 || leaks > 0) { wanted = Grade.Повышенная; reason = near.Count > 0 ? $"контакт — {Ustav.ContactName(near[0])}, {(int)(Mechanic.DistanceToHull(sub, near[0].WorldPosition) / 100)} м" : "пробоина"; }
         else { wanted = Grade.Боевая; reason = "штатный заплыв"; }
 
         if (wanted >= level) calmSince = now;
@@ -60,7 +60,7 @@ internal static class Readiness
             print($"готовность: {Names[(int)level]} — {reason}", Color.Orange);
         }
 
-        Plan(cmd, "Щит", inside is not null, $"проникновение — {inside?.DisplayName} в отсеке {inside?.CurrentHull?.DisplayName.Value ?? "?"}",
+        Plan(cmd, "Щит", inside is not null, $"проникновение — {(inside is null ? "" : Ustav.ContactName(inside))} в отсеке {inside?.CurrentHull?.DisplayName.Value ?? "?"}",
             "Гвардии — блокировать проходы, охрана шлюзов, задержание; инженерам и механикам — контроль люков и герметизации; медикам — готовность к изоляции.", print);
         var infected = Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub
             && (c.CharacterHealth?.GetAfflictionStrengthByIdentifier("huskinfection".ToIdentifier()) ?? 0) > 20);

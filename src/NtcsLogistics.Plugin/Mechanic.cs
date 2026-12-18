@@ -91,7 +91,7 @@ internal static class Mechanic
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
         if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
-        if (Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
+        if (Character.CharacterList.Any(c => c.IsHostile()
                 && DistanceToHull(sub, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
 
@@ -372,8 +372,8 @@ internal sealed class MiningObjective : AIObjective
     }
 
     /// <summary>A monster within 15 m of him: its name.</summary>
-    private string? DangerNear() => Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.AIController is EnemyAIController
-        && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 1500)?.DisplayName;
+    private string? DangerNear() => Character.CharacterList.FirstOrDefault(c => c.IsHostile()
+        && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 1500) is { } foe ? Ustav.ContactName(foe) : null;
 
     public override void Reset()
     {

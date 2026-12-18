@@ -46,6 +46,20 @@ internal static class Ustav
     /// </summary>
     internal static bool IsOurCrew(this Character c) => c.TeamID == CharacterTeamType.Team1;
 
+    /// <summary>
+    /// An enemy: a monster (not a pet, not one on our side), or a hostile human — pirates and other event NPCs (Team2 or no team),
+    /// or outpost people who turned hostile. Used for contact reports, turrets, readiness, and "danger near" for divers.
+    /// </summary>
+    internal static bool IsHostile(this Character c)
+    {
+        if (c.IsDead || c.Removed || c.IsOurCrew()) return false;
+        if (c.AIController is EnemyAIController enemy) return enemy.PetBehavior is null;
+        return c.IsHuman && (c.TeamID is CharacterTeamType.Team2 or CharacterTeamType.None || c.IsFriendlyNPCTurnedHostile);
+    }
+
+    /// <summary>How an enemy is named in a report: monsters by species, people as "враждебный экипаж (имя)".</summary>
+    internal static string ContactName(Character c) => c.IsHuman ? $"враждебный экипаж ({c.Name})" : c.DisplayName;
+
     /// <summary>A report on the radio by the charter: «[К2] КомКор Иванов: …».</summary>
     internal static void Report(this Character c, string text, Channel? channel = null, float delay = 0, Identifier identifier = default,
         float minDurationBetweenSimilar = 0)
