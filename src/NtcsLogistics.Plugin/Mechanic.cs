@@ -36,9 +36,32 @@ internal static class Mechanic
         timer = Interval;
         foreach (var mechanic in Bots())
         {
+            ReportInterruption(mechanic);
             KeepFixLeaksOrder(mechanic);
             if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
         }
+    }
+
+    /// <summary>
+    /// On a mining trip but something more urgent has taken over (the game's own safety, combat, gear search…): says what, once a
+    /// minute, so the players can see why he turns back at the airlock.
+    /// </summary>
+    private static void ReportInterruption(Character mechanic)
+    {
+        if (mechanic.AIController is not HumanAIController ai || !ai.ObjectiveManager.Objectives.Any(o => o is MiningObjective)) return;
+        var current = ai.ObjectiveManager.CurrentObjective;
+        if (current is null or MiningObjective) return;
+        var what = current switch
+        {
+            AIObjectiveFindSafety => "ищу безопасное место (вода, давление или кислород)",
+            AIObjectiveCombat => "бой",
+            AIObjectiveFindDivingGear => "ищу водолазное снаряжение",
+            AIObjectiveFixLeaks => "заделываю пробоину",
+            AIObjectiveExtinguishFires => "тушу пожар",
+            _ => current.GetType().Name.Replace("AIObjective", ""),
+        };
+        mechanic.Report($"Вылазка прервана: {what}.", identifier: "ntcslogistics.interrupted".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Log($"{mechanic.Name}: вылазка прервана — {current.GetType().Name}", Color.Orange);
     }
 
     /// <summary>The standing order to fix leaks, given again if it was dismissed or replaced.</summary>
@@ -61,23 +84,32 @@ internal static class Mechanic
         var manager = ai.ObjectiveManager;
         if (manager.Objectives.Any(o => o is MiningObjective)) { line = $"{mechanic.Name} уже добывает"; return false; }
         if (Submarine.MainSub is not { } sub) { line = "нет подлодки"; return false; }
-        if (!force && manager.CurrentObjective is not (null or AIObjectiveIdle)) { line = $"{mechanic.Name} занят"; return false; }
+        // "Idle" includes his standing fix-leaks order with nothing to fix (leaks are checked below): before, that order alone
+        // made him count as busy, so he never went out.
+        if (!force && manager.CurrentObjective is not (null or AIObjectiveIdle or AIObjectiveFixLeaks)) { line = $"{mechanic.Name} занят"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста минералов нет"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
-        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub)) { line = "есть пробоины — сначала их"; return false; }
+        // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
+        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
         if (Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
                 && DistanceToHull(sub, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
 
         if (mechanic.Inventory.FindItemByIdentifier(MiningObjective.Cutter, recursive: true) is null
             && !Census.FindOwnUnits([MiningObjective.Cutter.Value], mechanic).Any())
-        { line = "на борту нет плазменного резака — добывать нечем"; return false; }
+        {
+            line = "на борту нет плазменного резака — добывать нечем";
+            // In multiplayer the console is the server's: the reason he does not go goes on the radio (once in 5 minutes).
+            mechanic.Report("Добыча невозможна: на борту нет плазменного резака. Заявка: плазменный резак — 1 — добыча — важно.",
+                identifier: "ntcslogistics.nocutter".ToIdentifier(), minDurationBetweenSimilar: 300);
+            return false;
+        }
 
         var minerals = Minerals(sub).Take(MiningObjective.MaxPerTrip).ToList();
         if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет"; return false; }
 
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
-        mechanic.Speak("Выхожу за минералами.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
+        mechanic.Report($"Выхожу за борт за минералами: {minerals.Count} шт. в радиусе {Range / 100:0} м. Шлюз — на выход.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
         line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count})";
         return true;
     }
@@ -161,14 +193,19 @@ internal sealed class MiningObjective : AIObjective
         if (subObjectives.Any()) return;
 
         // Back when done, out of time, in danger, or when the submarine starts to leave (a little drift from the airlock water is fine).
-        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear() || OxygenLow()))
-            returning = true;
+        if (!returning)
+        {
+            if (elapsed > MaxSeconds) Return("вышло время вылазки");
+            else if (targets.Count == 0) Return(haul.Count > 0 ? "минералы собраны" : "до минералов не добраться");
+            else if (DangerNear() is { } monster) Return($"рядом {monster}");
+            else if (OxygenLow() is { } o2) Return($"кислород в баллоне {o2}%");
+        }
         // The sub is leaving: faster than 20 km/h, or more than 500 m away from him. Back at once, whatever the haul.
         if (!returning && SubLeaving() is { } why)
         {
             returning = true;
             cut = 0;
-            character.Speak($"Лодка уходит ({why})! Возвращаюсь!", identifier: "ntcslogistics.subleaving".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report($"Лодка уходит ({why})! Возвращаюсь!", identifier: "ntcslogistics.subleaving".ToIdentifier(), minDurationBetweenSimilar: 30);
             Mechanic.Log($"{character.Name}: лодка уходит — {why}, возвращается", Color.Orange);
         }
 
@@ -178,7 +215,7 @@ internal sealed class MiningObjective : AIObjective
             {
                 // Aboard: the haul goes on the floor, where the census counts it and the crew can store it.
                 foreach (var item in haul.Where(i => !i.Removed && i.GetRootInventoryOwner() == character)) item.Drop(character);
-                character.Speak($"Вернулся, принёс минералов: {haul.Count}.", identifier: "ntcslogistics.mined".ToIdentifier(), minDurationBetweenSimilar: 30);
+                character.Report($"Вернулся, принёс минералов: {haul.Count}.", identifier: "ntcslogistics.mined".ToIdentifier(), minDurationBetweenSimilar: 30);
                 IsCompleted = true;
                 return;
             }
@@ -201,7 +238,7 @@ internal sealed class MiningObjective : AIObjective
                 onAbandon: () =>
                 {
                     RemoveSubObjective(ref getCutter);
-                    character.Speak("Не нашёл плазменный резак.", identifier: "ntcslogistics.nocutter".ToIdentifier(), minDurationBetweenSimilar: 60);
+                    character.Report("Не нашёл плазменный резак.", identifier: "ntcslogistics.nocutter".ToIdentifier(), minDurationBetweenSimilar: 60);
                     Abandon = true;
                 });
             return;
@@ -221,7 +258,13 @@ internal sealed class MiningObjective : AIObjective
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); targets.Dequeue(); cut = 0; });
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref gotoObjective);
+                    character.Report($"До минерала «{target.Name}» не доплыть, следующий.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    targets.Dequeue();
+                    cut = 0;
+                });
             return;
         }
 
@@ -231,7 +274,7 @@ internal sealed class MiningObjective : AIObjective
             character.Inventory.TryPutItem(cutter, character, new List<InvSlotType> { InvSlotType.RightHand });
         if (!(cutter.OwnInventory?.AllItems.Any(i => i.Condition > 0) ?? false))
         {
-            character.Speak("Резак пуст, возвращаюсь.", identifier: "ntcslogistics.cutterempty".ToIdentifier(), minDurationBetweenSimilar: 60);
+            character.Report("Резак пуст, возвращаюсь.", identifier: "ntcslogistics.cutterempty".ToIdentifier(), minDurationBetweenSimilar: 60);
             returning = true;
             return;
         }
@@ -279,7 +322,12 @@ internal sealed class MiningObjective : AIObjective
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(exitPoint, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 40 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); cleared = true; });
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref gotoObjective);
+                    character.Report("Через шлюз к точке выхода пройти не могу — плыву напрямую.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+                    cleared = true;
+                });
             return false;
         }
 
@@ -305,17 +353,27 @@ internal sealed class MiningObjective : AIObjective
         return character.Submarine is null && dist > LeaveDistance ? $"{(int)(dist / 100)} м от меня" : null;
     }
 
-    /// <summary>The suit's oxygen tank below 40%: time to head back (200 m takes a while to swim).</summary>
-    private bool OxygenLow()
+    /// <summary>Heads back, saying why on the radio (in multiplayer the console is the server's).</summary>
+    private void Return(string why)
     {
-        if (character.Submarine is not null) return false;
-        var suit = character.Inventory.GetItemInLimbSlot(InvSlotType.OuterClothes) ?? character.Inventory.GetItemInLimbSlot(InvSlotType.Head);
-        var tank = suit?.OwnInventory?.AllItems.FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier()));
-        return tank is not null && tank.ConditionPercentage < 40;
+        returning = true;
+        cut = 0;
+        character.Report($"Возвращаюсь на борт. Причина: {why}.", identifier: "ntcslogistics.miningback".ToIdentifier(), minDurationBetweenSimilar: 20);
+        Mechanic.Log($"{character.Name}: возвращается — {why}", Color.Orange);
     }
 
-    private bool DangerNear() => Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
-        && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 1500);
+    /// <summary>The suit's oxygen tank below 25%, in percent: time to head back. Null while there is enough (or aboard).</summary>
+    private int? OxygenLow()
+    {
+        if (character.Submarine is not null) return null;
+        var suit = character.Inventory.GetItemInLimbSlot(InvSlotType.OuterClothes) ?? character.Inventory.GetItemInLimbSlot(InvSlotType.Head);
+        var tank = suit?.OwnInventory?.AllItems.FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier()));
+        return tank is not null && tank.ConditionPercentage < 25 ? (int)tank.ConditionPercentage : null;
+    }
+
+    /// <summary>A monster within 15 m of him: its name.</summary>
+    private string? DangerNear() => Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.AIController is EnemyAIController
+        && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 1500)?.DisplayName;
 
     public override void Reset()
     {

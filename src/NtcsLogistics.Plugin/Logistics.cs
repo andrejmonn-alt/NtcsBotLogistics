@@ -56,6 +56,7 @@ internal sealed class Logistics
         Security.Reset();
         Captain.Reset();
         Psychosis.Reset();
+        Readiness.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -75,6 +76,7 @@ internal sealed class Logistics
         Security.Update(deltaTime, print);
         Captain.Update(deltaTime, print);
         Psychosis.Update(deltaTime, print);
+        Readiness.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 
@@ -362,13 +364,13 @@ internal sealed class Logistics
             && (string.Equals(c.Name.Trim(), owner, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Info?.Name?.Trim(), owner, StringComparison.OrdinalIgnoreCase)));
         if (person is null || person.IsDead)
         {
-            medic.Speak($"{card.OwnerName}? Его нет среди живых.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            medic.Report($"{card.OwnerName}? Его нет среди живых.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             print($"{medic.Name}: ID-карта «{card.OwnerName}» — такого живого члена экипажа не нашёл", Color.Orange);
             return true;
         }
         if (Justice.CannotDonate(person.Name) is { } why)
         {
-            medic.Speak($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            medic.Report($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             print($"{medic.Name}: ID-карта {person.Name} — {why}", Color.Orange);
             return true;
         }
@@ -398,7 +400,7 @@ internal sealed class Logistics
         if (item.HasTag(Census.OwnedTag))
         {
             Ledger.ToStash.Add(item);
-            medic.Speak("Это и так наше, из медшкафа. Спасибо, что вернул.", identifier: $"ntcslogistics.ours.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            medic.Report("Это и так наше, из медшкафа. Спасибо, что вернул.", identifier: $"ntcslogistics.ours.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             print($"{medic.Name}: {giver.Name} принёс {item.Name} из наших запасов — без оплаты, обратно в медшкаф", Color.Orange);
             return;
         }
@@ -408,7 +410,7 @@ internal sealed class Logistics
         if (!isBlood && !wantedFromCrew.Contains(id))
         {
             item.Drop(medic);
-            medic.Speak("Мне это не нужно.", identifier: $"ntcslogistics.refuse.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            medic.Report("Мне это не нужно.", identifier: $"ntcslogistics.refuse.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             return;
         }
 
@@ -422,7 +424,7 @@ internal sealed class Logistics
         {
             case false:
                 item.Drop(medic);
-                medic.Speak("Сейчас не на что купить.", identifier: $"ntcslogistics.broke.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                medic.Report("Сейчас не на что купить.", identifier: $"ntcslogistics.broke.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
                 print($"{medic.Name}: не купил у {giver.Name} {item.Name} за {price} мк — в медфонде {Ledger.Fund} мк", Color.Orange);
                 return;
             case null:
@@ -433,7 +435,7 @@ internal sealed class Logistics
                 break;
         }
         Ledger.ToStash.Add(item);
-        medic.Speak("Принял.", identifier: $"ntcslogistics.accept.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+        medic.Report("Принял.", identifier: $"ntcslogistics.accept.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
     }
 
     internal static List<Character> Medics() => Character.CharacterList
@@ -468,7 +470,7 @@ internal sealed class Logistics
             if (visitor is null) continue;
             examinedAt[visitor.Name] = now;
             var text = Diagnosis.Of(visitor);
-            medic.Speak(text, identifier: $"ntcslogistics.diagnosis.{visitor.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            medic.Report(text, identifier: $"ntcslogistics.diagnosis.{visitor.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
             print($"{medic.Name}: {text}", Color.LightBlue);
         }
     }

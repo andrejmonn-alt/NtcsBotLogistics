@@ -59,7 +59,7 @@ internal static class Captain
             if (!warned && docked >= StopSeconds - 30)
             {
                 warned = true;
-                captain.Speak("Через 30 секунд отходим. Всем на борт!", identifier: "ntcslogistics.depart30".ToIdentifier(), minDurationBetweenSimilar: 20);
+                captain.Report("Через 30 секунд отстыковка. Экипажу — на борт.", channel: Channel.Emergency, identifier: "ntcslogistics.depart30".ToIdentifier(), minDurationBetweenSimilar: 20);
             }
             if (docked >= StopSeconds) TryDepart(campaign, sub, captain, deltaTime, "стоянка окончена", print);
             return;
@@ -87,12 +87,12 @@ internal static class Captain
             waitTalk -= deltaTime;
             if (waitTalk > 0) return;
             waitTalk = 60;
-            captain.Speak("Пункт назначения не выбран — отойти не могу.", identifier: "ntcslogistics.nodest".ToIdentifier(), minDurationBetweenSimilar: 50);
+            captain.Report("Пункт назначения не утверждён — отстыковка отложена.", identifier: "ntcslogistics.nodest".ToIdentifier(), minDurationBetweenSimilar: 50);
             print("капитан: отход невозможен — на карте не выбран пункт назначения", Color.Orange);
             return;
         }
         departing = true;
-        captain.Speak("Отходим!", identifier: "ntcslogistics.depart".ToIdentifier(), minDurationBetweenSimilar: 10);
+        captain.Report("Отстыковку разрешаю. Отходим. Уровень — «Боевая готовность».", channel: Channel.Emergency, identifier: "ntcslogistics.depart".ToIdentifier(), minDurationBetweenSimilar: 10);
         print($"капитан: {why} — отходим", Color.LightGreen);
         campaign.LoadNewLevel();
     }
@@ -122,7 +122,7 @@ internal static class Captain
             }
             if (!campaign.Bank.TryDeduct(price)) continue;
             if (!campaign.TryHireCharacter(location, info, takeMoney: false)) { campaign.Bank.Give(price); continue; }
-            captain.Speak($"Нанял: {info.Job!.Name.Value} {info.Name}.", identifier: $"ntcslogistics.hire.{info.Job.Prefab.Identifier}".ToIdentifier(), minDurationBetweenSimilar: 10);
+            captain.Report($"В экипаж принят: {info.Job!.Name.Value} {info.Name} — Доброволец, под наставничество блока.", identifier: $"ntcslogistics.hire.{info.Job.Prefab.Identifier}".ToIdentifier(), minDurationBetweenSimilar: 10);
             yield return $"капитан, найм: {info.Job!.Name.Value} {info.Name} за {price} мк (появится в начале следующего раунда)";
         }
         (campaign as MultiPlayerCampaign)?.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.Misc);
@@ -167,7 +167,7 @@ internal static class Captain
             yield break;
         }
         (campaign as MultiPlayerCampaign)?.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.UpgradeManager);
-        captain.Speak($"Заказал улучшения подлодки: {bought.Count} шт. на {spent} мк.", identifier: "ntcslogistics.upgrades".ToIdentifier(), minDurationBetweenSimilar: 10);
+        captain.Report($"Улучшения подлодки утверждены: {bought.Count} поз. на {spent} мк, статья «ремонт». Основание — устойчивость систем.", identifier: "ntcslogistics.upgrades".ToIdentifier(), minDurationBetweenSimilar: 10);
         yield return $"капитан, улучшения на {spent} мк (поставят в начале следующего раунда): {string.Join("; ", bought)}";
     }
 
@@ -206,7 +206,7 @@ internal static class Captain
         (campaign as MultiPlayerCampaign)?.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
 
         var others = string.Join(", ", choices.Skip(1).Select(c => $"{c.Dest.DisplayName.Value} {c.Reward}"));
-        captain.Speak($"Курс на {best.Dest.DisplayName.Value}: заданий {best.Missions.Count} на {best.Reward} мк.", identifier: "ntcslogistics.route".ToIdentifier(), minDurationBetweenSimilar: 10);
+        captain.Report($"Оперативный план миссии: курс на {best.Dest.DisplayName.Value}, заданий {best.Missions.Count}, средства миссии {best.Reward} мк.", identifier: "ntcslogistics.route".ToIdentifier(), minDurationBetweenSimilar: 10);
         return $"капитан, маршрут: {best.Dest.DisplayName.Value} — {string.Join("; ", best.Missions.Select(m => $"{m.Name.Value} {m.GetReward(sub)} мк"))} (другие: {(others.Length > 0 ? others : "нет")})";
     }
 
@@ -215,6 +215,6 @@ internal static class Captain
         var captain = Bot();
         if (captain is null) return "в экипаже нет бота-капитана (капитан — игрок, всё решает он)";
         var stop = docked >= 0 && Outpost.Docked() ? $", на стоянке {(int)docked} с из {(int)StopSeconds}" : "";
-        return $"капитан {captain.Name}{stop}; банк {GameMain.GameSession?.Campaign?.Bank.Balance ?? 0} мк, запас {Budget.BankReserve}";
+        return $"Командарм {captain.Name}{stop}; банк {GameMain.GameSession?.Campaign?.Bank.Balance ?? 0} мк, запас {Budget.BankReserve}; {Readiness.Describe()}";
     }
 }

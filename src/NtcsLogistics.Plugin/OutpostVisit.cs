@@ -75,7 +75,7 @@ internal sealed class OutpostVisit
         // One line in chat, so the players see it (in multiplayer the console is the server's).
         if (Security.Bought.Count > 0 && (Security.Bots().FirstOrDefault() ?? Captain.Bot()
                 ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOnPlayerTeam && c.IsHuman)) is { } herald)
-            herald.Speak("Закупка: " + string.Join(", ", Security.Bought) + ".", identifier: "ntcslogistics.arms".ToIdentifier(), minDurationBetweenSimilar: 30);
+            herald.Report("Заявки проведены по ведомости: " + string.Join("; ", Security.Bought) + ".", identifier: "ntcslogistics.arms".ToIdentifier(), minDurationBetweenSimilar: 30);
     }
 
     private void Finish()
@@ -100,7 +100,7 @@ internal sealed class OutpostVisit
                 print(sold.Count > 0
                     ? $"стоянка, продажа: {Outpost.Format(sold)} — всего {sold.Sum(l => l.Total)} мк: половина в общий банк, половина в медфонд ({Ledger.Fund} мк)"
                     : "стоянка, продажа: излишков нет", sold.Count > 0 ? Color.LightGreen : null);
-                if (sold.Count > 0) medic.Speak("Продал излишки медикаментов: половина в общий банк, половина в медфонд.", identifier: "ntcslogistics.sell".ToIdentifier(), minDurationBetweenSimilar: 30);
+                if (sold.Count > 0) medic.Report("Продал излишки медикаментов: половина в общий банк, половина в медфонд.", identifier: "ntcslogistics.sell".ToIdentifier(), minDurationBetweenSimilar: 30);
                 break;
 
             case OutpostSchedule.Step.PayDonors:
@@ -119,9 +119,9 @@ internal sealed class OutpostVisit
                 print(bought.Count > 0
                     ? $"стоянка, покупка: {Outpost.Format(bought)} — из медфонда {fromFund} мк, из общего банка {fromBank} мк"
                     : "стоянка, покупка: нечего или не на что", bought.Count > 0 ? Color.LightGreen : null);
-                if (bought.Count > 0) medic.Speak("Заказал по телефону, всё в медшкафу.", identifier: "ntcslogistics.buy".ToIdentifier(), minDurationBetweenSimilar: 30);
+                if (bought.Count > 0) medic.Report("Медицинские заявки проведены, поступление — в медшкаф.", identifier: "ntcslogistics.buy".ToIdentifier(), minDurationBetweenSimilar: 30);
                 // The last word of the stop: the fund, in chat, so every player sees it (the console command works only on the host).
-                medic.Speak($"Медфонд: {Ledger.Fund} мк.", delay: 3, identifier: "ntcslogistics.fund".ToIdentifier(), minDurationBetweenSimilar: 30);
+                medic.Report($"Доклад: медфонд — {Ledger.Fund} мк.", delay: 3, identifier: "ntcslogistics.fund".ToIdentifier(), minDurationBetweenSimilar: 30);
                 break;
         }
     }
@@ -157,7 +157,7 @@ internal sealed class OutpostVisit
             }
             Ledger.Fund += taken.Value;
             print($"стоянка, штраф {fine.Payer}: {taken} из {fine.Amount} мк за {why} → медфонд ({Ledger.Fund} мк)", Color.Orange);
-            medic.Speak($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            medic.Report($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);
         }
         Ledger.NewTrip();
         CollectDeathFines(campaign);

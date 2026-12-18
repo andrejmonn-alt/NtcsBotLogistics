@@ -147,7 +147,7 @@ internal sealed class FabricateObjective : AIObjective
             return;
         }
         if (runsDone == 0)
-            character.Speak($"Делаю: {Census.DisplayName(Job.Recipe.OutputId)} ×{Job.Produced}", identifier: "ntcslogistics.craft".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report($"Делаю: {Census.DisplayName(Job.Recipe.OutputId)} ×{Job.Produced}", identifier: "ntcslogistics.craft".ToIdentifier(), minDurationBetweenSimilar: 30);
         waited = 0;
         phase = Phase.Wait;
     }

@@ -100,7 +100,7 @@ internal static class Security
         {
             var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."
                                             : $"{attacker.Name}, прекратить драку! Предупреждение.";
-            officer.Speak(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            officer.Report(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
             log($"СБ: {attacker.Name} ударил {victim.Name} — предупреждение {count}/{Strikes - 1}", Color.Orange);
             return;
         }
@@ -108,7 +108,7 @@ internal static class Security
         if (officer.AIController is HumanAIController { ObjectiveManager: var manager })
         {
             manager.AddObjective(new ConfiscateObjective(officer, manager, attacker, log));
-            officer.Speak($"{attacker.Name}, стоять! Изымаю карточку.", identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            officer.Report($"{attacker.Name}, стоять! Задержание по ст. 6 Устава — насилие против экипажа. Карточка изымается для разбора.", identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
             log($"СБ: {attacker.Name} — {(killed ? "убил " + victim.Name : $"{count}-е нападение на экипаж")}; {officer.Name} идёт изымать ID-карту", Color.Orange);
         }
     }
@@ -166,7 +166,7 @@ internal static class Security
                 .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, mad.WorldPosition)).FirstOrDefault();
             if (officer?.AIController is not HumanAIController ai) return;
             ai.ObjectiveManager.AddObjective(new DisarmObjective(officer, ai.ObjectiveManager, mad, print));
-            officer.Speak($"{mad.Name} не в себе и с оружием — разоружаю!", identifier: $"ntcslogistics.disarmgo.{mad.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            officer.Report($"{mad.Name} невменяем и вооружён — разоружение, ст. 6 Устава.", identifier: $"ntcslogistics.disarmgo.{mad.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
             print($"СБ: {officer.Name} идёт разоружать {mad.Name} (психоз {(int)Psychosis.Strength(mad)})", Color.Orange);
         }
     }
@@ -192,7 +192,7 @@ internal static class Security
             if (rescuer?.AIController is not HumanAIController ai) return;
             ai.ObjectiveManager.Objectives.RemoveAll(o => o is EscortObjective e && e.Target == victim);
             ai.ObjectiveManager.AddObjective(new RescueObjective(rescuer, ai.ObjectiveManager, victim, Logistics.FindMedbay(rescuer), print));
-            rescuer.Speak(victim.IsDead ? $"Забираю тело {victim.Name} на борт." : $"{victim.Name} без сознания снаружи — иду за ним!",
+            rescuer.Report(victim.IsDead ? $"Забираю тело {victim.Name} на борт." : $"{victim.Name} без сознания снаружи — иду за ним!",
                 identifier: $"ntcslogistics.rescue.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
             print($"СБ: {rescuer.Name} вытаскивает {victim.Name} ({(victim.IsDead ? "погиб" : "без сознания")}) с забортья в медотсек", Color.Orange);
         }
@@ -211,7 +211,7 @@ internal static class Security
             var guard = bots.Skip(1).FirstOrDefault(b => !Busy(b));
             if (guard?.AIController is not HumanAIController ai) return;
             ai.ObjectiveManager.AddObjective(new EscortObjective(guard, ai.ObjectiveManager, diver));
-            guard.Speak($"{diver.Name}, иду с тобой, прикрою.", identifier: $"ntcslogistics.escort.{diver.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            guard.Report($"{diver.Name}, сопровождение за бортом обеспечиваю.", identifier: $"ntcslogistics.escort.{diver.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             print($"СБ: {guard.Name} сопровождает {diver.Name} снаружи", Color.LightBlue);
         }
     }
@@ -260,7 +260,7 @@ internal static class Security
                 isNewOrder: true, speak: false, force: true);
             var diff = threat.WorldPosition - sub.WorldPosition;
             var side = (Math.Abs(diff.X) > Math.Abs(diff.Y)) ? (diff.X > 0 ? "справа" : "слева") : (diff.Y > 0 ? "сверху" : "снизу");
-            bot.Speak(current is null ? $"Цель {side} — занимаю {best.Name}." : $"Цель {side} — перехожу на {best.Name}.",
+            bot.Report(current is null ? $"Цель {side} — занимаю {best.Name}." : $"Цель {side} — перехожу на {best.Name}.",
                 identifier: $"ntcslogistics.turret.{bot.ID}".ToIdentifier(), minDurationBetweenSimilar: 8);
         }
     }
@@ -295,7 +295,7 @@ internal static class Security
             else if (bought.Value.Count == 0) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» нужно ещё {want - have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
             else
             {
-                Bought.Add($"{bought.Value.Name} ×{bought.Value.Count}");
+                Bought.Add($"{bought.Value.Name} — {bought.Value.Count} — оборона — {(have == 0 ? "критично" : "важно")}");
                 yield return $"стоянка, боеприпасы: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк (для «{loader.Item.Name}», было {have} из {want}) — лежат у заряжателя";
             }
         }
@@ -326,7 +326,7 @@ internal static class Security
             }
             var rounds = Shop.Buy(campaign, p => p.Identifier == "revolverround", 6 * HandLoads, urgent: true,
                 p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
-            Bought.Add($"револьвер для {person.Name}");
+            Bought.Add($"револьвер — 1 — личное оружие ({person.Name}) — важно");
             yield return $"стоянка, оружие: {person.Name} был без оружия — выдан револьвер и патронов: {rounds?.Count ?? 0} ({gun.Value.Paid + (rounds?.Paid ?? 0)} мк)";
         }
 
@@ -343,7 +343,7 @@ internal static class Security
                     p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
                 if (bought is { Count: > 0 } b)
                 {
-                    Bought.Add($"патроны для {person.Name}");
+                    Bought.Add($"{b.Name} — {b.Count} — личное оружие ({person.Name}) — {(have == 0 ? "критично" : "важно")}");
                     yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» куплено {b.Name} ×{b.Count} за {b.Paid} мк (было {have} из {want})";
                 }
                 else if (bought is { Count: 0 })
@@ -403,7 +403,7 @@ internal sealed class ConfiscateObjective : AIObjective
         if (subObjectives.Any()) return;
         if (elapsed > 300)
         {
-            character.Speak($"{Offender.Name} ушёл от меня. Карточку не изъял.", identifier: "ntcslogistics.arrestfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report($"Задержание {Offender.Name} не выполнено. Командарму — доклад для разбора.", identifier: "ntcslogistics.arrestfail".ToIdentifier(), minDurationBetweenSimilar: 30);
             log($"СБ: {character.Name} не смог изъять карту у {Offender.Name} за 5 минут", Color.Orange);
             Abandon = true;
             return;
@@ -423,7 +423,7 @@ internal sealed class ConfiscateObjective : AIObjective
                 ?? Offender.Inventory?.FindItem(i => i.GetComponent<IdCard>() is not null, recursive: true);
             if (card is null)
             {
-                character.Speak($"{Offender.Name}, где твоя карточка? Без неё отвечать придётся всё равно.", identifier: "ntcslogistics.nocard".ToIdentifier(), minDurationBetweenSimilar: 30);
+                character.Report($"{Offender.Name}, ID-карты при себе нет. Нарушение фиксирую для разбора.", identifier: "ntcslogistics.nocard".ToIdentifier(), minDurationBetweenSimilar: 30);
                 log($"СБ: у {Offender.Name} нет ID-карты — изымать нечего", Color.Orange);
                 IsCompleted = true;
                 return;
@@ -434,7 +434,7 @@ internal sealed class ConfiscateObjective : AIObjective
                 Abandon = true;
                 return;
             }
-            character.Speak($"{Offender.Name}, карточка изъята за буйство. Пойдёт врачу.", identifier: "ntcslogistics.cardtaken".ToIdentifier(), minDurationBetweenSimilar: 10);
+            character.Report($"ID-карта {Offender.Name} изъята. Передаю Медблоку по решению о взыскании.", identifier: "ntcslogistics.cardtaken".ToIdentifier(), minDurationBetweenSimilar: 10);
             log($"СБ: {character.Name} изъял ID-карту у {Offender.Name}", Color.Orange);
             return;
         }
@@ -442,7 +442,7 @@ internal sealed class ConfiscateObjective : AIObjective
         var medic = Logistics.Medics().OrderBy(m => Vector2.DistanceSquared(m.WorldPosition, character.WorldPosition)).FirstOrDefault();
         if (medic is null)
         {
-            character.Speak("Бота-врача на борту нет, карточку оставляю у себя.", identifier: "ntcslogistics.nomedic".ToIdentifier(), minDurationBetweenSimilar: 60);
+            character.Report("Медблок не на связи. ID-карта на хранении у Гвардии до разбора.", identifier: "ntcslogistics.nomedic".ToIdentifier(), minDurationBetweenSimilar: 60);
             IsCompleted = true;
             return;
         }
@@ -578,7 +578,7 @@ internal sealed class RescueObjective : AIObjective
         if (Target.CurrentHull == destination || (medbay is null && Target.Submarine == home))
         {
             Release();
-            character.Speak($"{Target.Name} на борту.", identifier: $"ntcslogistics.rescued.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report($"{Target.Name} эвакуирован на борт. Медблоку — принять.", identifier: $"ntcslogistics.rescued.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
             log($"СБ: {character.Name} доставил {Target.Name} {(medbay is null ? "на борт" : "в медотсек")}", Color.LightGreen);
             IsCompleted = true;
             return;

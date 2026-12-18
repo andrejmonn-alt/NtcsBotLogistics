@@ -141,7 +141,7 @@ internal static class Navigator
             "destination" => mode is "point-hold" or "point-go" ? "Точек заданий больше нет — идём к пункту назначения." : "Идём к пункту назначения.",
             _ => $"Стоим: {label}.",
         };
-        nav.Speak(line, identifier: "ntcslogistics.nav".ToIdentifier(), minDurationBetweenSimilar: 1);
+        nav.Report(line, identifier: "ntcslogistics.nav".ToIdentifier(), minDurationBetweenSimilar: 1);
         print($"{nav.Name}, штурман: {line}", Color.LightBlue);
         mode = wanted;
         target = point;
@@ -160,7 +160,7 @@ internal static class Navigator
             if (dist > ContactRange || (reported.TryGetValue(c, out var at) && now - at < 90)) continue;
             reported[c] = now;
             var side = (diff.X >= 0 ? "справа" : "слева") + (Math.Abs(diff.Y) > 500 ? (diff.Y > 0 ? ", сверху" : ", снизу") : "");
-            nav.Speak($"Контакт на сонаре: {c.DisplayName}, {(int)(dist / 100)} м, {side}.", identifier: $"ntcslogistics.contact.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            nav.Report($"Контакт на сонаре: {c.DisplayName}, {(int)(dist / 100)} м, {side}.", identifier: $"ntcslogistics.contact.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
         }
         foreach (var gone in reported.Keys.Where(c => c.Removed || c.IsDead).ToList()) reported.Remove(gone);
     }

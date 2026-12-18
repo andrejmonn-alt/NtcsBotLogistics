@@ -111,7 +111,7 @@ internal static class Engineer
             urgent: have == 0, p => Entity.Spawner?.AddItemToSpawnQueue(p, engineer.WorldPosition, onSpawned: Census.MarkOwned));
         if (bought is null) return $"стоянка, инженер: стержней {have}, но на станции их не продают";
         if (bought.Value.Count == 0) return $"стоянка, инженер: стержней {have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
-        engineer.Speak($"Купил топливных стержней: {bought.Value.Count}.", identifier: "ntcslogistics.fuel".ToIdentifier(), minDurationBetweenSimilar: 30);
+        engineer.Report($"Заявка: топливный стержень — {bought.Value.Count} — энергетика — {(have == 0 ? "критично" : "важно")}. Проведена.", identifier: "ntcslogistics.fuel".ToIdentifier(), minDurationBetweenSimilar: 30);
         return $"стоянка, инженер: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк из общего банка (было {have})";
     }
 }

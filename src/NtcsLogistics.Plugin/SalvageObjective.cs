@@ -94,7 +94,7 @@ internal sealed class SalvageObjective : AIObjective
         }
 
         if (started == 0)
-            character.Speak($"Разбираю: {Census.DisplayName(Job.Source.InputId)} ×{Job.Count}", identifier: "ntcslogistics.salvage".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report($"Разбираю: {Census.DisplayName(Job.Source.InputId)} ×{Job.Count}", identifier: "ntcslogistics.salvage".ToIdentifier(), minDurationBetweenSimilar: 30);
 
         TryAddSubObjective(ref moveObjective,
             constructor: () => new AIObjectiveMoveItem(character, unit, objectiveManager,

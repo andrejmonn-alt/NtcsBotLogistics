@@ -143,7 +143,7 @@ internal sealed class CorpseObjective : MedicChore
             Entity.Spawner?.AddItemToSpawnQueue(bagPrefab, Corpse.Inventory, slot: InvSlotType.OuterClothes);
             bagged = true;
             Bagged.Add(Corpse);
-            character.Speak($"{Corpse.Name}… покойся с миром.", identifier: "ntcslogistics.bodybag".ToIdentifier(), minDurationBetweenSimilar: 10);
+            character.Report($"{Corpse.Name}… покойся с миром.", identifier: "ntcslogistics.bodybag".ToIdentifier(), minDurationBetweenSimilar: 10);
         }
         report($"{character.Name}: тело {Corpse.Name} в медотсеке{(bagged ? ", мешок надет" : HasBag(Corpse) ? "" : ", мешка нет")}");
         IsCompleted = true;
@@ -179,7 +179,7 @@ internal sealed class BloodTestObjective : MedicChore
         }
         Blood.Known[Patient.Name] = type;
         Blood.AddAffliction(Patient, "bloodloss", 1, character); // a drop of blood, as the analyzer takes
-        character.Speak($"{Patient.Name}: группа крови {Blood.Label(type)}", identifier: $"ntcslogistics.bloodtype.{Patient.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        character.Report($"{Patient.Name}: группа крови {Blood.Label(type)}", identifier: $"ntcslogistics.bloodtype.{Patient.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
         report($"{character.Name}: {Patient.Name} — группа крови {Blood.Label(type)}");
         IsCompleted = true;
     }
@@ -246,7 +246,7 @@ internal sealed class BloodDonationObjective : MedicChore
 
         var price = bloodPack.DefaultPrice?.Price ?? 0;
         pay(Donor, price);
-        character.Speak($"Спасибо, {Donor.Name}! Пакет O− — в банк крови.", identifier: "ntcslogistics.donation".ToIdentifier(), minDurationBetweenSimilar: 60);
+        character.Report($"Спасибо, {Donor.Name}! Пакет O− — в банк крови.", identifier: "ntcslogistics.donation".ToIdentifier(), minDurationBetweenSimilar: 60);
         report($"{character.Name}: {Donor.Name} сдал(а) 1 пакет крови O−, цена {price} мк");
         IsCompleted = true;
     }
@@ -447,7 +447,7 @@ internal sealed class HarvestObjective : MedicChore
                     Blood.AddAffliction(Donor, "anesthesia", 100, character);
                     report($"{character.Name}: дал {Donor.Name} наркоз, жду, пока уснёт");
                 }
-                character.Speak($"{Donor.Name}, спокойно. Скоро уснёте.", identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                character.Report($"{Donor.Name}, спокойно. Скоро уснёте.", identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
                 waited = 0;
                 phase = Phase.WaitAsleep;
                 return;
@@ -485,7 +485,7 @@ internal sealed class HarvestObjective : MedicChore
 
             case Phase.Harvest:
                 if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
-                character.Speak($"{Donor.Name}… Медицина этого не забудет.", identifier: $"ntcslogistics.harvested.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                character.Report($"{Donor.Name}… Медицина этого не забудет.", identifier: $"ntcslogistics.harvested.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
                 report($"{character.Name}: {Justice.Carry(character, Donor)}");
                 IsCompleted = true;
                 return;

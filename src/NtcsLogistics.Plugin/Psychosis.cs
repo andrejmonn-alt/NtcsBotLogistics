@@ -252,7 +252,7 @@ internal sealed class DisarmObjective : AIObjective
             if (!character.Inventory.TryPutItem(weapon, character, CharacterInventory.AnySlot)) weapon.Drop(character);
             taken.Add(weapon.Name);
         }
-        character.Speak($"{Target.Name}, спокойно. Оружие у меня.", identifier: $"ntcslogistics.disarm.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        character.Report($"{Target.Name}, спокойно. Оружие изъято до разбора (ст. 6 Устава).", identifier: $"ntcslogistics.disarm.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
         log($"СБ: {character.Name} обезоружил {Target.Name} (психоз): {string.Join(", ", taken)}", Color.Orange);
         IsCompleted = true;
     }
