@@ -71,9 +71,8 @@ internal static class Engineer
     /// Fuel rods aboard that still have fuel: in the reactor, in cabinets and in the crew's pockets alike (unlike the medicine count,
     /// a rod in the reactor is not "taken" — it is exactly the stock that matters).
     /// </summary>
-    internal static int CountFuelRods(Submarine sub) => Item.ItemList.Count(i => !i.Removed && i.Condition > 0
-        && FuelRods.Contains(i.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase)
-        && (i.Submarine ?? i.GetRootInventoryOwner()?.Submarine) is { } where && (where == sub || sub.IsConnectedTo(where)) && where.Info is { IsPlayer: true });
+    internal static int CountFuelRods(Submarine sub) => Item.ItemList.Count(i => i.Condition > 0
+        && FuelRods.Contains(i.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase) && Shop.Aboard(i, sub));
 
     /// <summary>
     /// The standing order to operate the reactor, given whenever the engineer has no order at all (or was dismissed). An order a
@@ -94,31 +93,15 @@ internal static class Engineer
     /// </summary>
     internal static string? BuyFuel(CampaignMode campaign)
     {
-        if (Bots().FirstOrDefault() is not { } engineer) return null;
-        if (Submarine.MainSub is not { } sub) return null;
+        if (Bots().FirstOrDefault() is not { } engineer || Submarine.MainSub is not { } sub) return null;
         var have = CountFuelRods(sub);
         if (have >= MinFuelRods) return $"стоянка, инженер: топливных стержней {have} — хватает";
-
-        var budget = Budget.Spendable(campaign, urgent: have == 0);
-        var offer = campaign.Map.CurrentLocation.Stores.Values
-            .SelectMany(store => FuelRods
-                .Select(id => ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p) ? p : null)
-                .Where(p => p is not null)
-                .Select(p => (Store: store, Prefab: p!, Stock: store.Stock.FirstOrDefault(s => s.ItemPrefab == p), Price: store.GetAdjustedItemBuyPrice(p!))))
-            .Where(o => o.Stock is { Quantity: > 0 } && o.Price > 0)
-            .OrderBy(o => o.Price)
-            .FirstOrDefault();
-        if (offer.Store is null) return $"стоянка, инженер: стержней {have}, но на станции их не продают";
-
-        var count = Math.Min(Math.Min(MinFuelRods - have, offer.Stock!.Quantity), budget / offer.Price);
-        if (count <= 0 || !campaign.Bank.TryDeduct(count * offer.Price))
-            return $"стоянка, инженер: стержней {have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
-        offer.Store.Balance += count * offer.Price;
-        offer.Store.RemoveStock([new PurchasedItem(offer.Prefab, count, 0)]);
-        for (var i = 0; i < count; i++)
-            Entity.Spawner?.AddItemToSpawnQueue(offer.Prefab, engineer.WorldPosition, onSpawned: Census.MarkOwned);
-        engineer.Speak($"Купил топливных стержней: {count}.", identifier: "ntcslogistics.fuel".ToIdentifier(), minDurationBetweenSimilar: 30);
-        return $"стоянка, инженер: куплено {offer.Prefab.Name.Value} ×{count} за {count * offer.Price} мк из общего банка (было {have})";
+        var bought = Shop.Buy(campaign, p => FuelRods.Contains(p.Identifier.Value, StringComparer.OrdinalIgnoreCase), MinFuelRods - have,
+            urgent: have == 0, p => Entity.Spawner?.AddItemToSpawnQueue(p, engineer.WorldPosition, onSpawned: Census.MarkOwned));
+        if (bought is null) return $"стоянка, инженер: стержней {have}, но на станции их не продают";
+        if (bought.Value.Count == 0) return $"стоянка, инженер: стержней {have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
+        engineer.Speak($"Купил топливных стержней: {bought.Value.Count}.", identifier: "ntcslogistics.fuel".ToIdentifier(), minDurationBetweenSimilar: 30);
+        return $"стоянка, инженер: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк из общего банка (было {have})";
     }
 }
 

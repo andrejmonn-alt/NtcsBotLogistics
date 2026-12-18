@@ -108,6 +108,7 @@ internal static class Ledger
                 var category = DeathFines.Classify(cause?.Type.ToString() ?? "Unknown", cause?.Affliction?.Identifier.Value);
                 var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
                 Deaths.Add((character.Name, category.Fine, what));
+                if (cause?.Killer is { } killer && killer != character && killer.IsHuman && killer.IsOnPlayerTeam) Security.OnKilled(character, killer);
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
@@ -175,6 +176,7 @@ internal static class Ledger
         if (attacker is null || attacker == victim || result.Damage <= 0) return;
         if (!attacker.IsHuman || !attacker.IsOnPlayerTeam || !victim.IsOnPlayerTeam) return;
         AttackerOf[victim.Name] = attacker.Name;
+        Security.OnAttacked(victim, attacker);
     }
 
     /// <summary>At the end of a round: 5% of the completed missions' rewards go from the crew's bank to the medical fund.</summary>

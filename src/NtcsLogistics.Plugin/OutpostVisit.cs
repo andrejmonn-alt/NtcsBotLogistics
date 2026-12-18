@@ -56,15 +56,21 @@ internal sealed class OutpostVisit
         elapsed += deltaTime;
         foreach (var step in OutpostSchedule.Due(before, elapsed, speed))
         {
-            if (context() is not { } c)
-            {
-                print("стоянка: нет бота-медика, дела у аванпоста пропущены", Color.Orange);
-                Finish();
-                return;
-            }
-            Run(step, c.Medic, c.Policy, c.Stock, c.Plans);
+            // The other roles buy at the same moment, with or without a medic.
+            if (step == OutpostSchedule.Step.Buy) RolePurchases();
+            if (context() is { } c) Run(step, c.Medic, c.Policy, c.Stock, c.Plans);
+            else if (step == OutpostSchedule.Step.Fines) print("стоянка: нет бота-медика — медицинские дела пропущены", Color.Orange);
             if (step == OutpostSchedule.Step.DrawBlood) Finish();
         }
+    }
+
+    /// <summary>Engineer: fuel rods; security: turret ammunition and revolvers for the unarmed. All from the crew's bank, above its reserve.</summary>
+    private void RolePurchases()
+    {
+        if (GameMain.GameSession?.Campaign is not { } campaign || !HasStores(campaign)) return;
+        if (Engineer.BuyFuel(campaign) is { } fuel) print(fuel, null);
+        foreach (var line in Security.BuyAmmo(campaign)) print(line, null);
+        foreach (var line in Security.BuyArms(campaign)) print(line, null);
     }
 
     private void Finish()
@@ -108,7 +114,6 @@ internal sealed class OutpostVisit
                 print(bought.Count > 0
                     ? $"стоянка, покупка: {Outpost.Format(bought)} — из медфонда {fromFund} мк, из общего банка {fromBank} мк"
                     : "стоянка, покупка: нечего или не на что", bought.Count > 0 ? Color.LightGreen : null);
-                if (Engineer.BuyFuel(campaign) is { } fuelLine) print(fuelLine, null);
                 if (bought.Count > 0) medic.Speak("Заказал по телефону, всё в медшкафу.", identifier: "ntcslogistics.buy".ToIdentifier(), minDurationBetweenSimilar: 30);
                 // The last word of the stop: the fund, in chat, so every player sees it (the console command works only on the host).
                 medic.Speak($"Медфонд: {Ledger.Fund} мк.", delay: 3, identifier: "ntcslogistics.fund".ToIdentifier(), minDurationBetweenSimilar: 30);

@@ -27,8 +27,12 @@ internal sealed class Logistics
     internal const double CrewSaleShare = 0.25;
     private readonly Dictionary<string, double> examinedAt = new();
 
+    /// <summary>The running instance (for the other roles: security hands confiscated ID cards to the medic through it).</summary>
+    internal static Logistics? Instance { get; private set; }
+
     internal Logistics(Action<string, Color?> print)
     {
+        Instance = this;
         this.print = print;
         Visit = new OutpostVisit(print, DrawBlood);
         Ledger.Handover = OnHandover;
@@ -48,6 +52,8 @@ internal sealed class Logistics
         MedicChore.Bagged.RemoveWhere(c => c.Removed);
         timer = Interval;
         Visit.OnRoundStarted();
+        Navigator.Reset();
+        Security.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -63,6 +69,8 @@ internal sealed class Logistics
         if (!Enabled) return;
         Mechanic.Update(deltaTime, print);
         Engineer.Update(deltaTime, print);
+        Navigator.Update(deltaTime, print);
+        Security.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 
@@ -335,6 +343,43 @@ internal sealed class Logistics
         if (!any) yield return "  тел нет";
     }
 
+
+    /// <summary>
+    /// An ID card handed to the medic — by its owner, by another player, or by security confiscating it: its owner goes to medicine
+    /// (no consent asked): propofol, carried to the medical bay asleep, body parts taken there. False when the item is no ID card.
+    /// </summary>
+    internal bool SentenceByCard(Character giver, Character medic, Item item)
+    {
+        if (item.GetComponent<IdCard>() is not { } card || string.IsNullOrEmpty(card.OwnerName)) return false;
+        item.Drop(medic);
+        var owner = card.OwnerName.Trim();
+        var own = string.Equals(owner, giver.Name.Trim(), StringComparison.OrdinalIgnoreCase);
+        var person = own ? giver : Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.Removed && c.IsOnPlayerTeam
+            && (string.Equals(c.Name.Trim(), owner, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Info?.Name?.Trim(), owner, StringComparison.OrdinalIgnoreCase)));
+        if (person is null || person.IsDead)
+        {
+            medic.Speak($"{card.OwnerName}? Его нет среди живых.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            print($"{medic.Name}: ID-карта «{card.OwnerName}» — такого живого члена экипажа не нашёл", Color.Orange);
+            return true;
+        }
+        if (Justice.CannotDonate(person.Name) is { } why)
+        {
+            medic.Speak($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            print($"{medic.Name}: ID-карта {person.Name} — {why}", Color.Orange);
+            return true;
+        }
+        // A failure earlier this round must not block a fresh hand-over.
+        MedicChore.GivenUp.Remove(person);
+        if (medic.AIController is HumanAIController { ObjectiveManager: var manager })
+        {
+            manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
+            manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
+            print(own ? $"{medic.Name}: {giver.Name} отдал себя медицине (ID-карта)"
+                      : $"{medic.Name}: {giver.Name} сдал медицине {person.Name} (его ID-карта)", Color.LightBlue);
+        }
+        return true;
+    }
+
     /// <summary>
     /// A player put an item into the medic's inventory: the medic buys what he needs (and any blood pack, which he resells) for
     /// 25% of its price, from the medical fund, quietly; anything else goes back on the floor.
@@ -343,36 +388,7 @@ internal sealed class Logistics
     {
         // An ID card: its owner goes to medicine, his own or someone else's (no consent asked): propofol, carried to the medical
         // bay asleep, body parts taken there.
-        if (item.GetComponent<IdCard>() is { } card && !string.IsNullOrEmpty(card.OwnerName))
-        {
-            item.Drop(medic);
-            var owner = card.OwnerName.Trim();
-            var own = string.Equals(owner, giver.Name.Trim(), StringComparison.OrdinalIgnoreCase);
-            var person = own ? giver : Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.Removed && c.IsOnPlayerTeam
-                && (string.Equals(c.Name.Trim(), owner, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Info?.Name?.Trim(), owner, StringComparison.OrdinalIgnoreCase)));
-            if (person is null || person.IsDead)
-            {
-                medic.Speak($"{card.OwnerName}? Его нет среди живых.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
-                print($"{medic.Name}: ID-карта «{card.OwnerName}» — такого живого члена экипажа не нашёл", Color.Orange);
-                return;
-            }
-            if (Justice.CannotDonate(person.Name) is { } why)
-            {
-                medic.Speak($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
-                print($"{medic.Name}: ID-карта {person.Name} — {why}", Color.Orange);
-                return;
-            }
-            // A failure earlier this round must not block a fresh hand-over.
-            MedicChore.GivenUp.Remove(person);
-            if (medic.AIController is HumanAIController { ObjectiveManager: var manager })
-            {
-                manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
-                manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
-                print(own ? $"{medic.Name}: {giver.Name} отдал себя медицине (ID-карта)"
-                          : $"{medic.Name}: {giver.Name} сдал медицине {person.Name} (его ID-карта)", Color.LightBlue);
-            }
-            return;
-        }
+        if (SentenceByCard(giver, medic, item)) return;
 
         // Taken from the crew's own stock and brought back: no money, it goes back to the cabinet.
         if (item.HasTag(Census.OwnedTag))
@@ -416,7 +432,7 @@ internal sealed class Logistics
         medic.Speak("Принял.", identifier: $"ntcslogistics.accept.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
     }
 
-    private static List<Character> Medics() => Character.CharacterList
+    internal static List<Character> Medics() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(MedicJob))
         .ToList();
 

@@ -1,0 +1,363 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// Security officer bots: man the turrets when monsters come close (the game's own operator reloads them), a second officer
+/// escorts whoever goes outside, and players who keep attacking the crew are warned twice and then lose their ID card: the
+/// officer takes it and hands it to the medic, who takes them apart (<see cref="Logistics.SentenceByCard"/>). At an outpost:
+/// ammunition for every loader and a revolver with 8 rounds for anyone aboard without a weapon, paid from the crew's bank.
+/// </summary>
+internal static class Security
+{
+    private const string Job = "securityofficer";
+    private const float Interval = 2;
+    /// <summary>Monsters within 50 m: man the guns.</summary>
+    private const float BattleRange = 5000;
+    /// <summary>Hits less than 10 s apart are one incident (a fight, not ten).</summary>
+    private const double IncidentGap = 10;
+    /// <summary>Hitting back someone who hit you within 30 s is self-defence.</summary>
+    private const double SelfDefence = 30;
+    /// <summary>Incidents in a round before the card is taken: the first two are warnings.</summary>
+    internal const int Strikes = 3;
+    internal const int RoundsPerTurret = 3;
+
+    private static float timer;
+    private static readonly Dictionary<Character, int> incidents = new();
+    private static readonly Dictionary<(Character Attacker, Character Victim), double> lastHit = new();
+    private static readonly Dictionary<Character, double> lastIncident = new();
+    private static readonly HashSet<Character> sentenced = new();
+    private static Action<string, Color?> log = (_, _) => { };
+
+    internal static List<Character> Bots() => Character.CharacterList
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job))
+        .OrderBy(c => c.ID).ToList();
+
+    internal static void Reset()
+    {
+        incidents.Clear();
+        lastHit.Clear();
+        lastIncident.Clear();
+        sentenced.Clear();
+    }
+
+    /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
+    internal static void OnAttacked(Character victim, Character attacker)
+    {
+        if (attacker.IsBot || attacker.HasJob(Job) || sentenced.Contains(attacker)) return;
+        var now = Timing.TotalTime;
+        var selfDefence = lastHit.TryGetValue((victim, attacker), out var hitBack) && now - hitBack < SelfDefence;
+        lastHit[(attacker, victim)] = now;
+        if (selfDefence) return;
+
+        if (lastIncident.TryGetValue(attacker, out var last) && now - last < IncidentGap) return;
+        lastIncident[attacker] = now;
+        Strike(attacker, victim, killed: false);
+    }
+
+    /// <summary>A crew member killed by a player (from the death record): the card is taken at once, no warnings.</summary>
+    internal static void OnKilled(Character victim, Character killer)
+    {
+        if (killer.IsBot || killer.HasJob(Job) || sentenced.Contains(killer)) return;
+        if (lastHit.TryGetValue((victim, killer), out var hitBack) && Timing.TotalTime - hitBack < SelfDefence) return;
+        Strike(killer, victim, killed: true);
+    }
+
+    private static void Strike(Character attacker, Character victim, bool killed)
+    {
+        var count = incidents[attacker] = incidents.GetValueOrDefault(attacker) + 1;
+
+        var officer = Bots().OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
+        if (officer is null) return;
+        if (!killed && count < Strikes)
+        {
+            var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."
+                                            : $"{attacker.Name}, прекратить драку! Предупреждение.";
+            officer.Speak(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            log($"СБ: {attacker.Name} ударил {victim.Name} — предупреждение {count}/{Strikes - 1}", Color.Orange);
+            return;
+        }
+        sentenced.Add(attacker);
+        if (officer.AIController is HumanAIController { ObjectiveManager: var manager })
+        {
+            manager.AddObjective(new ConfiscateObjective(officer, manager, attacker, log));
+            officer.Speak($"{attacker.Name}, стоять! Изымаю карточку.", identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            log($"СБ: {attacker.Name} — {(killed ? "убил " + victim.Name : $"{count}-е нападение на экипаж")}; {officer.Name} идёт изымать ID-карту", Color.Orange);
+        }
+    }
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        log = print;
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = Interval;
+        if (Submarine.MainSub is not { } sub) return;
+        var bots = Bots();
+        if (bots.Count == 0) return;
+
+        Escort(bots, sub, print);
+        ManTurrets(bots, sub);
+    }
+
+    private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
+        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective);
+
+    /// <summary>The second officer (and any after him) follows a crew member who is outside.</summary>
+    private static void Escort(List<Character> bots, Submarine sub, Action<string, Color?> print)
+    {
+        if (bots.Count < 2) return;
+        var escorted = bots.SelectMany(b => b.AIController is HumanAIController ai
+            ? ai.ObjectiveManager.Objectives.OfType<EscortObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
+        var divers = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && !c.HasJob(Job)
+            && c.Submarine is null && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000 && !escorted.Contains(c));
+        foreach (var diver in divers)
+        {
+            var guard = bots.Skip(1).FirstOrDefault(b => !Busy(b));
+            if (guard?.AIController is not HumanAIController ai) return;
+            ai.ObjectiveManager.AddObjective(new EscortObjective(guard, ai.ObjectiveManager, diver));
+            guard.Speak($"{diver.Name}, иду с тобой, прикрою.", identifier: $"ntcslogistics.escort.{diver.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            print($"СБ: {guard.Name} сопровождает {diver.Name} снаружи", Color.LightBlue);
+        }
+    }
+
+    /// <summary>Monsters close: each free officer without a player's order takes a turret nobody operates.</summary>
+    private static void ManTurrets(List<Character> bots, Submarine sub)
+    {
+        var battle = Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
+            && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f);
+        if (!battle || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
+
+        var manned = Character.CharacterList.Where(c => !c.IsDead)
+            .SelectMany(c => c.CurrentOrders ?? new List<Order>())
+            .Where(o => o.Identifier == "operateweapons" && o.TargetItemComponent is not null)
+            .Select(o => o.TargetItemComponent!.Item).ToHashSet();
+        var free = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null && !manned.Contains(i) && !i.IgnoreByAI(bots[0]))
+            .OrderBy(i => i.ConditionPercentage <= 0 ? 1 : 0).ToList();
+        foreach (var bot in bots.Where(b => !Busy(b)))
+        {
+            if (bot.CurrentOrders is { } orders && orders.Any(o => o.Identifier != "dismissed")) continue;
+            var turret = free.OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, bot.WorldPosition)).FirstOrDefault();
+            if (turret is null) return;
+            free.Remove(turret);
+            bot.SetOrder(new Order(prefab, turret, turret.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+                isNewOrder: true, speak: false, force: true);
+            bot.Speak($"Занимаю {turret.Name}.", identifier: "ntcslogistics.turret".ToIdentifier(), minDurationBetweenSimilar: 20);
+        }
+    }
+
+    /// <summary>
+    /// At an outpost: ammunition so that every kind of loader aboard has at least 3 units (2 per loader of that kind), the
+    /// cheapest kind that fits. Paid from the bank above its reserve.
+    /// </summary>
+    internal static IEnumerable<string> BuyAmmo(CampaignMode campaign)
+    {
+        if (Bots().FirstOrDefault() is not { } officer || Submarine.MainSub is not { } sub) yield break;
+        var loaders = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null)
+            .SelectMany(t => t.linkedTo.OfType<Item>()).Distinct()
+            .Select(i => i.GetComponent<ItemContainer>()).Where(c => c is not null).Select(c => c!)
+            .GroupBy(c => c.Item.Prefab.Identifier);
+        foreach (var kind in loaders)
+        {
+            var loader = kind.First();
+            var want = Math.Max(RoundsPerTurret, 2 * kind.Count());
+            var loaderItems = kind.Select(k => k.Item).ToHashSet();
+            var have = Item.ItemList.Count(i => i.Condition > 1 && !loaderItems.Contains(i) && loader.CanBeContained(i.Prefab) && Shop.Aboard(i, sub));
+            if (have >= want) continue;
+            var bought = Shop.Buy(campaign, p => loader.CanBeContained(p), want - have, urgent: false,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, officer.WorldPosition, onSpawned: Census.MarkOwned));
+            if (bought is null) yield return $"стоянка, СБ: боеприпасов для «{loader.Item.Name}» ({have} из {want}) на станции нет";
+            else if (bought.Value.Count == 0) yield return $"стоянка, СБ: для «{loader.Item.Name}» нужно ещё {want - have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
+            else
+            {
+                officer.Speak($"Купил боеприпасы: {bought.Value.Name} ×{bought.Value.Count}.", identifier: $"ntcslogistics.ammo.{kind.Key}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                yield return $"стоянка, СБ: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк (для «{loader.Item.Name}», было {have} из {want})";
+            }
+        }
+    }
+
+    /// <summary>At an outpost: a revolver and 8 rounds, into the pockets of everyone aboard who carries no weapon.</summary>
+    internal static IEnumerable<string> BuyArms(CampaignMode campaign)
+    {
+        if (Bots().Count == 0 || Submarine.MainSub is not { } sub) yield break;
+        var weapon = "weapon".ToIdentifier();
+        var unarmed = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam && c.Inventory is not null
+            && c.Submarine is { } where && (where == sub || sub.IsConnectedTo(where))
+            && c.Inventory.FindItem(i => i.HasTag(weapon), recursive: true) is null).ToList();
+        foreach (var person in unarmed)
+        {
+            var gun = Shop.Buy(campaign, p => p.Identifier == "revolver", 1, urgent: false,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
+            if (gun is not { Count: > 0 })
+            {
+                yield return gun is null ? "стоянка, СБ: револьверов на станции нет" : $"стоянка, СБ: на револьвер нет денег сверх запаса {Budget.BankReserve} мк";
+                yield break;
+            }
+            var rounds = Shop.Buy(campaign, p => p.Identifier == "revolverround", 8, urgent: false,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
+            yield return $"стоянка, СБ: {person.Name} был без оружия — выдан револьвер и патронов: {rounds?.Count ?? 0} ({gun.Value.Paid + (rounds?.Paid ?? 0)} мк из общего банка)";
+        }
+    }
+
+    internal static IEnumerable<string> Describe()
+    {
+        var bots = Bots();
+        yield return bots.Count == 0 ? "в экипаже нет бота-СБ" : "СБ: " + string.Join(", ", bots.Select(b => b.Name));
+        if (incidents.Count == 0) yield return "нарушений нет";
+        foreach (var (who, n) in incidents)
+            yield return $"  {who.Name}: нападений {n} из {Strikes}{(sentenced.Contains(who) ? " — карточка изымается/изъята" : "")}";
+    }
+}
+
+/// <summary>Takes the offender's ID card and hands it to the medic bot.</summary>
+internal sealed class ConfiscateObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics confiscate".ToIdentifier();
+    internal Character Offender { get; }
+
+    private readonly Action<string, Color?> log;
+    private AIObjectiveGoTo? gotoObjective;
+    private Item? card;
+    private float elapsed;
+
+    internal ConfiscateObjective(Character character, AIObjectiveManager manager, Character offender, Action<string, Color?> log)
+        : base(character, manager, priorityModifier: 1)
+    {
+        Offender = offender;
+        this.log = log;
+    }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        // Above orders, below emergencies (fire, flooding, monsters inside).
+        Priority = Abandon || IsCompleted ? 0 : 85;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (subObjectives.Any()) return;
+        if (elapsed > 300)
+        {
+            character.Speak($"{Offender.Name} ушёл от меня. Карточку не изъял.", identifier: "ntcslogistics.arrestfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+            log($"СБ: {character.Name} не смог изъять карту у {Offender.Name} за 5 минут", Color.Orange);
+            Abandon = true;
+            return;
+        }
+
+        if (card is null)
+        {
+            if (Offender.Removed || Offender.IsDead) { IsCompleted = true; return; }
+            if (Vector2.Distance(character.WorldPosition, Offender.WorldPosition) > 150)
+            {
+                if (Offender.Submarine is null) return;  // outside: wait for him to come back
+                Follow(Offender);
+                return;
+            }
+            var name = Offender.Name.Trim();
+            card = Offender.Inventory?.FindItem(i => i.GetComponent<IdCard>() is { } c && string.Equals(c.OwnerName?.Trim(), name, StringComparison.OrdinalIgnoreCase), recursive: true)
+                ?? Offender.Inventory?.FindItem(i => i.GetComponent<IdCard>() is not null, recursive: true);
+            if (card is null)
+            {
+                character.Speak($"{Offender.Name}, где твоя карточка? Без неё отвечать придётся всё равно.", identifier: "ntcslogistics.nocard".ToIdentifier(), minDurationBetweenSimilar: 30);
+                log($"СБ: у {Offender.Name} нет ID-карты — изымать нечего", Color.Orange);
+                IsCompleted = true;
+                return;
+            }
+            if (!character.Inventory.TryPutItem(card, character, CharacterInventory.AnySlot))
+            {
+                card = null;
+                Abandon = true;
+                return;
+            }
+            character.Speak($"{Offender.Name}, карточка изъята за буйство. Пойдёт врачу.", identifier: "ntcslogistics.cardtaken".ToIdentifier(), minDurationBetweenSimilar: 10);
+            log($"СБ: {character.Name} изъял ID-карту у {Offender.Name}", Color.Orange);
+            return;
+        }
+
+        var medic = Logistics.Medics().OrderBy(m => Vector2.DistanceSquared(m.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (medic is null)
+        {
+            character.Speak("Бота-врача на борту нет, карточку оставляю у себя.", identifier: "ntcslogistics.nomedic".ToIdentifier(), minDurationBetweenSimilar: 60);
+            IsCompleted = true;
+            return;
+        }
+        if (Vector2.Distance(character.WorldPosition, medic.WorldPosition) > 150)
+        {
+            Follow(medic);
+            return;
+        }
+        if (card.ParentInventory != character.Inventory) { IsCompleted = true; return; } // lost on the way
+        Logistics.Instance?.SentenceByCard(character, medic, card);
+        IsCompleted = true;
+    }
+
+    private void Follow(Character who) => TryAddSubObjective(ref gotoObjective,
+        constructor: () => new AIObjectiveGoTo(who, character, objectiveManager) { CloseEnough = 100 },
+        onCompleted: () => RemoveSubObjective(ref gotoObjective),
+        onAbandon: () => RemoveSubObjective(ref gotoObjective));
+
+    public override void Reset()
+    {
+        base.Reset();
+        gotoObjective = null;
+    }
+}
+
+/// <summary>Follows a crew member while he is outside; done once he is back aboard (or dead).</summary>
+internal sealed class EscortObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics escort".ToIdentifier();
+    protected override bool AllowOutsideSubmarine => true;
+    protected override bool AllowInAnySub => true;
+    internal Character Target { get; }
+
+    private AIObjectiveGoTo? follow;
+    private float inside;
+
+    internal EscortObjective(Character character, AIObjectiveManager manager, Character target)
+        : base(character, manager, priorityModifier: 1) => Target = target;
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 76;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState()
+    {
+        if (Target.Removed || Target.IsDead) IsCompleted = true;
+        return IsCompleted;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        inside = Target.Submarine is not null ? inside + deltaTime : 0;
+        if (inside > 5) { IsCompleted = true; return; }
+        TryAddSubObjective(ref follow,
+            constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager, repeat: true) { AllowGoingOutside = true, CloseEnough = 200 },
+            onCompleted: () => RemoveSubObjective(ref follow),
+            onAbandon: () => { RemoveSubObjective(ref follow); Abandon = true; });
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        follow = null;
+    }
+}
