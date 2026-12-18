@@ -66,7 +66,6 @@ internal static class Ledger
 
     internal static void Update(float deltaTime)
     {
-        Justice.Update(deltaTime);
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 0.25f;
@@ -122,7 +121,6 @@ internal static class Ledger
         if (attacker is null || attacker == victim || result.Damage <= 0) return;
         if (!attacker.IsHuman || !attacker.IsOnPlayerTeam || !victim.IsOnPlayerTeam) return;
         AttackerOf[victim.Name] = attacker.Name;
-        Justice.OnHit(victim.Name, attacker.Name);
     }
 
     /// <summary>At the end of a round: 5% of the completed missions' rewards go from the crew's bank to the medical fund.</summary>

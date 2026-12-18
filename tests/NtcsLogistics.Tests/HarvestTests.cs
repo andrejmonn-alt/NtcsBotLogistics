@@ -14,9 +14,7 @@ public class HarvestTests
             ["larm"] = 50, ["rarm"] = 50, ["lleg"] = 50, ["rleg"] = 50,
         };
 
-        var total = Harvest.Parts.Sum(p => Harvest.Worth(prices[p.ItemId], p.Count, 0));
-
-        Assert.Equal(8000, total);
+        Assert.Equal(8000, Harvest.Parts.Sum(p => Harvest.Worth(prices[p.ItemId], p.Count, 0)));
     }
 
     [Fact]
@@ -27,36 +25,25 @@ public class HarvestTests
     }
 
     [Fact]
-    public void Sentence_splits_in_thirds_and_rest_to_bank()
+    public void A_payment_is_half_to_the_donor_and_a_quarter_each()
     {
-        var shares = Harvest.Split(8000, Harvest.Mode.Sentence);
+        var shares = Harvest.Split(241);
 
-        Assert.Equal(2640, shares.Fund);
-        Assert.Equal(2640, shares.Person);
-        Assert.Equal(2720, shares.Bank); // 2640 + the 80 left over
+        Assert.Equal(120, shares.Donor);
+        Assert.Equal(60, shares.Fund);
+        Assert.Equal(61, shares.Bank);
     }
 
     [Fact]
-    public void Voluntary_gives_half_to_the_donor_and_a_quarter_each()
+    public void Ten_rounds_of_ten_percent_pay_out_the_whole_value()
     {
-        var shares = Harvest.Split(2401, Harvest.Mode.Voluntary);
-
-        Assert.Equal(1200, shares.Person);
-        Assert.Equal(600, shares.Fund);
-        Assert.Equal(601, shares.Bank);
-        Assert.Equal(2401, shares.Bank + shares.Fund + shares.Person);
-    }
-
-    [Fact]
-    public void Donor_is_paid_ten_percent_a_round_until_his_half_is_paid()
-    {
-        var left = 1200;
+        var left = 2405;
         var rounds = 0;
         while (left > 0)
         {
-            left -= Harvest.Installment(2400, left);
+            left -= Harvest.Installment(2405, left);
             rounds++;
         }
-        Assert.Equal(5, rounds);
+        Assert.Equal(10, rounds);
     }
 }

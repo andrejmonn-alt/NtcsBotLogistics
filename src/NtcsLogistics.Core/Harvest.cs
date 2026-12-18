@@ -8,7 +8,10 @@ namespace NtcsLogistics.Core;
 /// <param name="Limb">For a limb: which one (LeftArm, RightArm, LeftLeg, RightLeg), amputated.</param>
 public sealed record BodyPart(string ItemId, int Count, string? RemovedAffliction, string? DamageAffliction, string? Limb);
 
-/// <summary>How a body is valued and how the money is shared.</summary>
+/// <summary>
+/// A crewmate who gives himself to medicine: how the body is valued and how the money is paid out. The money does not come from
+/// anyone: each round, for ten rounds, 10% of the body's value appears and is shared by the donor, the fund and the bank.
+/// </summary>
 public static class Harvest
 {
     public static readonly IReadOnlyList<BodyPart> Parts =
@@ -30,47 +33,34 @@ public static class Harvest
     public static int Worth(int salePrice, int count, float damage) =>
         (int)Math.Round(salePrice * count * Math.Clamp(1 - damage / 100.0, 0, 1));
 
-    public enum Mode
-    {
-        /// <summary>Highest measure (murder, debt): a third each to the bank, the fund and the victims; the rest to the bank. Paid at once.</summary>
-        Sentence,
-        /// <summary>Gave himself to medicine: half to the donor (paid 10% of the value per round), the other half shared by the fund and the bank.</summary>
-        Voluntary,
-    }
-
-    /// <summary>A share of the money.</summary>
-    public sealed record Shares(int Bank, int Fund, int Person);
+    /// <summary>A round's payment, shared.</summary>
+    public sealed record Shares(int Bank, int Fund, int Donor);
 
     /// <summary>
-    /// Splits a body's value. <c>Person</c> is the victims' third (sentence) or the donor's half (voluntary).
-    /// Whatever rounding leaves over goes to the bank, so the shares always add up to <paramref name="value"/>.
+    /// Shares a round's payment: half to the donor, a quarter each to the medical fund and the crew's bank.
+    /// Whatever rounding leaves over goes to the bank, so the shares always add up to <paramref name="payment"/>.
     /// </summary>
-    public static Shares Split(int value, Mode mode)
+    public static Shares Split(int payment)
     {
-        if (value <= 0) return new Shares(0, 0, 0);
-        if (mode == Mode.Sentence)
-        {
-            var third = (int)Math.Floor(value * 0.33);
-            return new Shares(value - 2 * third, third, third);
-        }
-        var person = value / 2;
-        var fund = (value - person) / 2;
-        return new Shares(value - person - fund, fund, person);
+        if (payment <= 0) return new Shares(0, 0, 0);
+        var donor = payment / 2;
+        var fund = (payment - donor) / 2;
+        return new Shares(payment - donor - fund, fund, donor);
     }
 
     /// <summary>Voluntary donors wait this many rounds before they may give themselves again.</summary>
     public const int DonationCooldownRounds = 10;
 
-    /// <summary>Of the body's value, paid to the donor each round.</summary>
+    /// <summary>Of the body's value, paid out each round (then shared by <see cref="Split"/>): ten rounds in all.</summary>
     public const double InstallmentShare = 0.10;
 
-    /// <summary>This round's payment to a donor: 10% of the body's value, but no more than is left.</summary>
-    public static int Installment(int bodyValue, int left) =>
-        Math.Max(0, Math.Min(left, (int)Math.Round(bodyValue * InstallmentShare)));
+    /// <summary>This round's payment: 10% of the body's value, but no more than is left (the last one takes the remainder).</summary>
+    public static int Installment(int bodyValue, int left)
+    {
+        if (left <= 0) return 0;
+        var step = Math.Max(1, (int)Math.Round(bodyValue * InstallmentShare));
+        // Less than a full step would be left over: pay it with this one, so it is ten payments, not eleven.
+        return left - step < step ? left : step;
+    }
 
-    /// <summary>Unpaid fines above this make the medic pass the highest measure.</summary>
-    public const int DebtLimit = 2000;
-
-    /// <summary>A crewmate dying within this many seconds of being hurt by another counts as murdered by him.</summary>
-    public const float MurderWindowSeconds = 60;
 }

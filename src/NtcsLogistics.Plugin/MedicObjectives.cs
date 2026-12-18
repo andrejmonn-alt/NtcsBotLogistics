@@ -348,25 +348,16 @@ internal sealed class StashObjective : MedicChore
     }
 }
 
-/// <summary>The highest measure, or a voluntary donor: the medic goes to the person and takes the body parts (<see cref="Justice.Carry"/>).</summary>
+/// <summary>A crewmate who gave himself to medicine: the medic goes to him and takes the body parts (<see cref="Justice.Carry"/>).</summary>
 internal sealed class HarvestObjective : MedicChore
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics harvest".ToIdentifier();
-    internal override string About => Mode == NtcsLogistics.Core.Harvest.Mode.Sentence ? $"приговор: {Person.Name}" : $"донор: {Person.Name}";
-    internal override Character Target => Person;
-    internal Character Person { get; }
-    internal NtcsLogistics.Core.Harvest.Mode Mode { get; }
+    internal override string About => $"донор: {Donor.Name}";
+    internal override Character Target => Donor;
+    internal Character Donor { get; }
 
-    private readonly IReadOnlyList<string> victims;
-
-    internal HarvestObjective(Character character, AIObjectiveManager manager, Character person, NtcsLogistics.Core.Harvest.Mode mode,
-        IReadOnlyList<string> victims, Action<string> report)
-        : base(character, manager, report)
-    {
-        Person = person;
-        Mode = mode;
-        this.victims = victims;
-    }
+    internal HarvestObjective(Character character, AIObjectiveManager manager, Character donor, Action<string> report)
+        : base(character, manager, report) => Donor = donor;
 
     /// <summary>Above every other chore of the medic, like the blood draw.</summary>
     protected override float GetPriority()
@@ -383,18 +374,16 @@ internal sealed class HarvestObjective : MedicChore
     protected override void Act(float deltaTime)
     {
         if (subObjectives.Any()) return;
-        if (Person.Removed || Person.IsDead)
+        if (Donor.Removed || Donor.IsDead)
         {
-            Fail($"{Person.Name} уже мёртв — органы погибли");
+            Fail($"{Donor.Name} уже мёртв — органы погибли");
             return;
         }
-        if (!Reach(Person, () => character.CanInteractWith(Person), $"не могу подойти к {Person.Name}")) return;
+        if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
 
-        character.Speak(Mode == NtcsLogistics.Core.Harvest.Mode.Sentence
-                ? $"Приговор в отношении {Person.Name} приводится в исполнение."
-                : $"{Person.Name}, спасибо. Медицина этого не забудет.",
-            identifier: $"ntcslogistics.harvest.{Person.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
-        report($"{character.Name}: {Justice.Carry(character, Person, Mode, victims)}");
+        character.Speak($"{Donor.Name}, спасибо. Медицина этого не забудет.",
+            identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        report($"{character.Name}: {Justice.Carry(character, Donor)}");
         IsCompleted = true;
     }
 }

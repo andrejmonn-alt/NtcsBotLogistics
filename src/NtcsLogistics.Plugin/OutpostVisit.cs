@@ -94,6 +94,7 @@ internal sealed class OutpostVisit
 
             case OutpostSchedule.Step.PayDonors:
                 PayDonors(campaign);
+                foreach (var line in Justice.PayStop()) print("стоянка, " + line, Color.LightGreen);
                 break;
 
             case OutpostSchedule.Step.DrawBlood:
@@ -137,7 +138,6 @@ internal sealed class OutpostVisit
                 print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — личного счёта нет (одиночная игра или бот), не списано", Color.Orange);
                 continue;
             }
-            Justice.AddDebt(fine.Payer, fine.Amount - taken.Value);
             if (taken.Value == 0)
             {
                 print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — на личном счёте пусто, взять нечего", Color.Orange);

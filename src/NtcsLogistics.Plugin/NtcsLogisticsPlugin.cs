@@ -36,7 +36,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | pardon | outpost | auto on/off | stop — логистика бота-медика",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | auto on/off | stop — логистика бота-медика",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -105,7 +105,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             PrintStock();
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "pardon" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -128,11 +128,6 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         {
             foreach (var line in logistics.DescribeBodies()) Print(line, null);
         }
-        else if (verb == "pardon" && args.Length > 1)
-        {
-            var name = string.Join(" ", args.Skip(1));
-            Print(Justice.Pardon(name) ? $"{name}: приговор отменён" : $"{name}: приговора нет", null);
-        }
         else if (verb == "outpost" && logistics is not null)
             Print(logistics.Visit.StartTest(), Color.LightBlue);
         else if (verb == "fund")
@@ -145,7 +140,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         else if (verb == "stop" && logistics is not null)
             Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | pardon "Имя" (отменить приговор) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | auto on/off | stop", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>
