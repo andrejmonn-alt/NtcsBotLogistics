@@ -7,8 +7,7 @@ namespace NtcsLogistics;
 /// <summary>
 /// The captain bot runs the campaign. At an outpost, after the medic's business: hires one of each profession the crew lacks,
 /// buys submarine upgrades (up to 30% of the money above the bank's reserve per stop), picks the most profitable destination on
-/// the campaign map and takes every mission to it the game allows. After 10 minutes at the outpost he leaves — once the whole
-/// crew is aboard. On the way he docks at the destination's outpost, or leaves an empty location once its missions are done.
+/// the campaign map and takes every mission to it the game allows. After 10 minutes at the outpost he leaves. On the way he docks at the destination's outpost, or leaves an empty location once its missions are done.
 /// Never spends below the bank's 3000 mk reserve. Only when the captain is a bot.
 /// </summary>
 internal static class Captain
@@ -87,7 +86,7 @@ internal static class Captain
         if (!missionsLeft) TryDepart(campaign, sub, captain, 2, "задания здесь выполнены", print);
     }
 
-    /// <summary>Leaves once everyone alive is aboard the sub; until then calls the missing ones once a minute.</summary>
+    /// <summary>Leaves as soon as a destination is chosen (whoever is not aboard by then stays behind: the 30 s warning is the only call).</summary>
     private static void TryDepart(CampaignMode campaign, Submarine sub, Character captain, float deltaTime, string why, Action<string, Color?> print)
     {
         if (departing) return;
@@ -100,20 +99,8 @@ internal static class Captain
             print("капитан: отход невозможен — на карте не выбран пункт назначения", Color.Orange);
             return;
         }
-        var missing = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOnPlayerTeam
-            && c.Submarine is not { Info.IsPlayer: true } && !(c.Submarine is { } s && sub.DockedTo.Contains(s) && s.Info?.IsPlayer == true)).ToList();
-        if (missing.Count > 0)
-        {
-            waitTalk -= deltaTime;
-            if (waitTalk > 0) return;
-            waitTalk = 60;
-            var names = string.Join(", ", missing.Select(c => c.Name));
-            captain.Speak($"Ждём на борт: {names}.", identifier: "ntcslogistics.waitcrew".ToIdentifier(), minDurationBetweenSimilar: 50);
-            print($"капитан: {why}, но не на борту: {names}", Color.Orange);
-            return;
-        }
         departing = true;
-        captain.Speak("Все на борту. Отходим!", identifier: "ntcslogistics.depart".ToIdentifier(), minDurationBetweenSimilar: 10);
+        captain.Speak("Отходим!", identifier: "ntcslogistics.depart".ToIdentifier(), minDurationBetweenSimilar: 10);
         print($"капитан: {why} — отходим", Color.LightGreen);
         campaign.LoadNewLevel();
     }
