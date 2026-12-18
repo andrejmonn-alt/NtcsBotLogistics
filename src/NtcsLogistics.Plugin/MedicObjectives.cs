@@ -32,9 +32,16 @@ internal abstract class MedicChore : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, FabricateObjective.JobPriority);
+        Priority = Abandon || IsCompleted ? 0 : Committed ? CommittedPriority : FabricateObjective.Sticky(this, objectiveManager, FabricateObjective.JobPriority);
         return Priority;
     }
+
+    /// <summary>
+    /// Once the medic has taken hold of a body he finishes the job: above the treatment the other medical mod gives patients (as the
+    /// harvest does), so he does not drop it halfway and come back for it later.
+    /// </summary>
+    protected virtual bool Committed => false;
+    protected const float CommittedPriority = 92;
 
     protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
 
@@ -84,6 +91,10 @@ internal sealed class CorpseObjective : MedicChore
         this.medbay = medbay;
     }
 
+    /// <summary>Set the first time he picks the body up; stays until it is in the medical bay (and bagged).</summary>
+    private bool carrying;
+    protected override bool Committed => carrying;
+
     /// <summary>Is this body still work for the medic: not in the medical bay yet, or without a bag while a bag is on board?</summary>
     internal static bool NeedsCare(Character corpse, Hull medbay, bool bagAvailable) =>
         corpse.CurrentHull != medbay || (bagAvailable && !HasBag(corpse) && !Bagged.Contains(corpse));
@@ -105,7 +116,10 @@ internal sealed class CorpseObjective : MedicChore
             if (character.SelectedCharacter != Corpse)
             {
                 if (Reach(Corpse, () => character.CanInteractWith(Corpse), "не могу подойти к телу"))
+                {
                     character.SelectCharacter(Corpse);
+                    carrying = true;
+                }
                 return;
             }
             // Dragging: walk to the medical bay with the body selected.
