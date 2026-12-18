@@ -14,12 +14,14 @@ public class FinesTests
     }
 
     [Fact]
-    public void Attacker_pays_everything_even_for_a_drunk_victim()
+    public void Drunk_victim_and_attacker_both_pay()
     {
         var fines = Fines.Compute(new Dictionary<string, int> { ["Ivan"] = 80 }, new HashSet<string> { "Ivan" },
             new Dictionary<string, string> { ["Ivan"] = "Petr" });
 
-        Assert.Equal(new Fine("Petr", "Ivan", 80, FineReason.Assault), Assert.Single(fines));
+        Assert.Equal(2, fines.Count);
+        Assert.Contains(new Fine("Petr", "Ivan", 80, FineReason.Assault), fines);
+        Assert.Contains(new Fine("Ivan", "Ivan", 40, FineReason.Drunk), fines);
     }
 
     [Fact]

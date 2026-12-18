@@ -26,9 +26,10 @@ public static class Fines
         foreach (var (patient, cost) in treatmentCost.OrderBy(c => c.Key, StringComparer.Ordinal))
         {
             if (cost <= 0) continue;
+            // Both rules apply on their own: a drunk who got beaten pays his half, and the one who beat him pays it all.
             if (attackerOf.TryGetValue(patient, out var attacker) && attacker != patient)
                 fines.Add(new Fine(attacker, patient, cost, FineReason.Assault));
-            else if (drunk.Contains(patient))
+            if (drunk.Contains(patient))
                 fines.Add(new Fine(patient, patient, (int)Math.Ceiling(cost * DrunkShare), FineReason.Drunk));
         }
         return fines;
