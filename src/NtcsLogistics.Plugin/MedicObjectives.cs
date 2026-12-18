@@ -361,6 +361,12 @@ internal sealed class HarvestObjective : MedicChore
 
     private enum Phase { GetPropofol, Inject, WaitAsleep, Carry, Harvest }
 
+    /// <summary>
+    /// Asleep: unconscious, or knocked down — Neurotrauma puts a sedated person to sleep with a stun (anesthesia above 15),
+    /// which the game does not count as "incapacitated".
+    /// </summary>
+    private static bool Asleep(Character c) => c.IsIncapacitated || c.IsKnockedDown || Blood.Strength(c, "anesthesia") > 15;
+
     private readonly Hull? medbay;
     private Phase phase = Phase.GetPropofol;
     private Item? propofol;
@@ -403,7 +409,7 @@ internal sealed class HarvestObjective : MedicChore
         {
             case Phase.GetPropofol:
                 // Out of nowhere, as agreed: the syringe appears in the medic's inventory.
-                if (Donor.IsIncapacitated) { phase = Phase.Carry; return; }
+                if (Asleep(Donor)) { phase = Phase.Carry; return; }
                 if (!spawnRequested)
                 {
                     if (!ItemPrefab.Prefabs.TryGet("propofol".ToIdentifier(), out var prefab)) { phase = Phase.Inject; return; }
@@ -435,7 +441,7 @@ internal sealed class HarvestObjective : MedicChore
             case Phase.WaitAsleep:
                 // Propofol takes its time; the donor may walk around meanwhile. The medic waits and goes for him once he sleeps.
                 waited += deltaTime;
-                if (Donor.IsIncapacitated)
+                if (Asleep(Donor))
                 {
                     report($"{character.Name}: {Donor.Name} уснул — несу в медотсек");
                     phase = Phase.Carry;
