@@ -15,8 +15,8 @@ internal static class Mechanic
     private const string Job = "mechanic";
     private const float Interval = 5;
 
-    /// <summary>How far from the submarine's hull (its outer edge, not its centre) minerals are collected: 30 m.</summary>
-    internal const float Range = 3000;
+    /// <summary>How far from the submarine's hull (its outer edge, not its centre) minerals are collected: 200 m.</summary>
+    internal const float Range = 20000;
     /// <summary>No mining while a hostile creature is this close to the submarine.</summary>
     internal const float DangerRange = 2500;
 
@@ -98,7 +98,8 @@ internal static class Mechanic
 internal sealed class MiningObjective : AIObjective
 {
     internal const int MaxPerTrip = 6;
-    private const float MaxSeconds = 240;
+    /// <summary>A long trip at 200 m: up to 8 minutes, but the oxygen check below usually decides first.</summary>
+    private const float MaxSeconds = 480;
 
     public override Identifier Identifier { get; set; } = "ntcs logistics mining".ToIdentifier();
     protected override bool AllowOutsideSubmarine => true;
@@ -139,7 +140,7 @@ internal sealed class MiningObjective : AIObjective
         if (subObjectives.Any()) return;
 
         // Back when done, out of time, in danger, or when the submarine starts to leave (a little drift from the airlock water is fine).
-        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear() || home.Velocity.Length() > 3f))
+        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear() || home.Velocity.Length() > 3f || OxygenLow()))
             returning = true;
 
         if (returning)
@@ -181,6 +182,15 @@ internal sealed class MiningObjective : AIObjective
         if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot)) haul.Add(target);
         else returning = true; // pockets full
         targets.Dequeue();
+    }
+
+    /// <summary>The suit's oxygen tank below 40%: time to head back (200 m takes a while to swim).</summary>
+    private bool OxygenLow()
+    {
+        if (character.Submarine is not null) return false;
+        var suit = character.Inventory.GetItemInLimbSlot(InvSlotType.OuterClothes) ?? character.Inventory.GetItemInLimbSlot(InvSlotType.Head);
+        var tank = suit?.OwnInventory?.AllItems.FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier()));
+        return tank is not null && tank.ConditionPercentage < 40;
     }
 
     private bool DangerNear() => Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
