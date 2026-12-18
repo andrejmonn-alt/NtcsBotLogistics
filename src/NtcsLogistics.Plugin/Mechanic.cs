@@ -25,8 +25,12 @@ internal static class Mechanic
     internal static IEnumerable<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job));
 
+    /// <summary>The console output, for the mining trip's messages (set on every update).</summary>
+    internal static Action<string, Color?> Log { get; private set; } = (_, _) => { };
+
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        Log = print;
         timer -= deltaTime;
         if (timer > 0) return;
         timer = Interval;
@@ -259,7 +263,7 @@ internal sealed class MiningObjective : AIObjective
             exitPoint = exit.Out;
             outward = exit.Out.WorldPosition - exit.Door.WorldPosition;
             outward = outward.LengthSquared() > 1 ? Vector2.Normalize(outward) : Vector2.UnitY;
-            DebugConsole.NewMessage($"{character.Name}: выхожу через {exit.Door.ConnectedDoor?.Item.Name ?? "проём"} у ({(int)exit.Door.Position.X}, {(int)exit.Door.Position.Y})", Color.LightBlue);
+            Mechanic.Log($"{character.Name}: выхожу через {exit.Door.ConnectedDoor?.Item.Name ?? "проём"} у ({(int)exit.Door.Position.X}, {(int)exit.Door.Position.Y})", Color.LightBlue);
         }
 
         if (character.CurrentHull is not null)
