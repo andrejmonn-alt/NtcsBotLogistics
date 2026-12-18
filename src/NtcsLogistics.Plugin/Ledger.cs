@@ -51,7 +51,7 @@ internal static class Ledger
     /// <summary>Raised once per item the NTCS medic asked for (for a console line).</summary>
     internal static Action<string>? RequestHeard;
 
-    private static Dictionary<Item, Character> held = new();
+    private static Dictionary<Item, (Character Holder, Character? Patient)> held = new();
     private static readonly Dictionary<string, float> heardAt = new();
     private static readonly HashSet<Character> watched = new();
     private static float timer;
@@ -71,15 +71,16 @@ internal static class Ledger
         timer = 0.25f;
 
         // Medicines used up: in someone's inventory a moment ago, removed now.
-        foreach (var (item, holder) in held)
+        foreach (var (item, (holder, patientThen)) in held)
         {
             if (!item.Removed || !item.Prefab.Category.HasFlag(MapEntityCategory.Medical)) continue;
-            var patient = holder.SelectedCharacter is { IsHuman: true } selected ? selected : holder;
+            // Whom the holder had selected a moment ago, while the item was still there (a bot may let go right after applying it).
+            var patient = patientThen ?? (holder.SelectedCharacter is { IsHuman: true } selected ? selected : holder);
             var price = item.Prefab.DefaultPrice?.Price ?? 0;
             if (price > 0) TreatmentCost[patient.Name] = TreatmentCost.GetValueOrDefault(patient.Name) + price;
         }
 
-        var now = new Dictionary<Item, Character>();
+        var now = new Dictionary<Item, (Character Holder, Character? Patient)>();
         foreach (var character in Character.CharacterList)
         {
             if (!character.IsHuman || !character.IsOnPlayerTeam || character.Removed) continue;
@@ -105,9 +106,9 @@ internal static class Ledger
             if (character.Inventory is null) continue;
             foreach (var item in character.Inventory.AllItems)
             {
-                now[item] = character;
+                now[item] = (character, character.SelectedCharacter is { IsHuman: true } patient ? patient : null);
                 // In a player's hands a moment ago, in a medic bot's inventory now: handed over.
-                if (character.IsBot && held.TryGetValue(item, out var before) && before != character && !before.IsBot && !before.IsDead
+                if (character.IsBot && held.TryGetValue(item, out var was) && was.Holder is var before && before != character && !before.IsBot && !before.IsDead
                     && character.HasJob("medicaldoctor"))
                     Handover?.Invoke(before, character, item);
             }

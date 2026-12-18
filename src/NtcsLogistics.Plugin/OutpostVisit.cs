@@ -95,6 +95,7 @@ internal sealed class OutpostVisit
             case OutpostSchedule.Step.PayDonors:
                 PayDonors(campaign);
                 foreach (var line in Justice.PayStop()) print("стоянка, " + line, Color.LightGreen);
+                PaySalaries(campaign);
                 break;
 
             case OutpostSchedule.Step.DrawBlood:
@@ -174,6 +175,39 @@ internal sealed class OutpostVisit
             print($"стоянка, донору {donor.Name}: {amount} мк из общего банка за пакет крови O−", Color.LightGreen);
         }
         Ledger.DonorsToPay.Clear();
+    }
+
+    /// <summary>Share of the medical fund paid out each stop as salary, split equally among the players who are medics.</summary>
+    internal const double SalaryShare = 0.10;
+
+    /// <summary>10% of the fund, equally to every player (not bot) whose job is medic. Only players have wallets.</summary>
+    private void PaySalaries(CampaignMode campaign)
+    {
+        var medics = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.Removed && c.IsOnPlayerTeam && c.HasJob("medicaldoctor")).ToList();
+        if (medics.Count == 0 || Ledger.Fund <= 0) return;
+        var each = (int)Math.Floor(Ledger.Fund * SalaryShare / medics.Count);
+        if (each <= 0) return;
+        foreach (var medic in medics)
+        {
+            if (!GiveFromFund(campaign, medic, each))
+            {
+                print($"стоянка, зарплата медику {medic.Name}: {each} мк — личного счёта нет (одиночная игра)", null);
+                continue;
+            }
+            print($"стоянка, зарплата медику {medic.Name}: {each} мк из медфонда (осталось {Ledger.Fund} мк)", Color.LightGreen);
+        }
+    }
+
+    private static bool GiveFromFund(CampaignMode campaign, Character to, int amount)
+    {
+#if SERVER
+        if (GameMain.Server?.ConnectedClients.FirstOrDefault(c => c.Character == to) is not { } client || amount > Ledger.Fund) return false;
+        Ledger.Fund -= amount;
+        campaign.GetWallet(client).Give(amount);
+        return true;
+#else
+        return false;
+#endif
     }
 
     /// <summary>Takes up to <paramref name="amount"/> from a player's own wallet. Null when the payer has none (single player, bots).</summary>
