@@ -16,9 +16,9 @@ internal static class Budget
 }
 
 /// <summary>
-/// The engineer bot: stands at the reactor (the game's "operate reactor" order), and repairs whatever breaks — pumps first — with the
-/// game's own repair behaviour, which for that time comes before the reactor order. At an outpost he buys fuel rods when fewer than 5
-/// are aboard. Bots only; runs where the game runs the bots' AI.
+/// The engineer bot: repairs what has broken (condition 0) — pumps first — one item at a time, to full condition, with the game's
+/// own repair behaviour. He does not stand at the reactor. At an outpost he buys fuel rods when fewer than 5 are aboard. Bots only;
+/// runs where the game runs the bots' AI.
 /// </summary>
 internal static class Engineer
 {
@@ -44,7 +44,7 @@ internal static class Engineer
         foreach (var engineer in Bots())
         {
             if (engineer.AIController is not HumanAIController ai) continue;
-            KeepReactorOrder(engineer, sub);
+            DropReactorOrder(engineer);
             if (ai.ObjectiveManager.Objectives.Any(o => o is EngineerRepairObjective)) continue;
 
             var broken = Broken(sub, engineer).FirstOrDefault(i => !taken.Contains(i));
@@ -62,12 +62,12 @@ internal static class Engineer
 
     /// <summary>Items of the crew's own sub below their repair threshold: pumps first, then the most damaged.</summary>
     /// <summary>
-    /// Items of the crew's own sub below their repair threshold that the game itself would let this bot repair and that his skills
+    /// Broken items of the crew's own sub (condition 0 — not merely worn below a percentage) that the game itself would let this bot repair and that his skills
     /// can actually fix (not one he would fail at), minus those he just gave up on: pumps first, then the most damaged.
     /// </summary>
     internal static IEnumerable<Item> Broken(Submarine sub, Character engineer) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine is { } where && (where == sub || sub.IsConnectedTo(where)) && where.Info is { IsPlayer: true }
-            && i.Repairables.Any(r => r.IsBelowRepairThreshold) && !i.IgnoreByAI(engineer) && i.HasAccess(engineer)
+            && i.Condition <= 0 && !i.IgnoreByAI(engineer) && i.HasAccess(engineer)
             && AIObjectiveRepairItems.IsValidTarget(i, engineer)
             && i.Repairables.Average(r => r.DegreeOfSuccess(engineer)) > 0.4f
             && !(gaveUp.TryGetValue(i, out var until) && Timing.TotalTime < until))
@@ -86,16 +86,13 @@ internal static class Engineer
         && FuelRods.Contains(i.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase) && Shop.Aboard(i, sub));
 
     /// <summary>
-    /// The standing order to operate the reactor, given whenever the engineer has no order at all (or was dismissed). An order a
-    /// player gives him is left alone.
+    /// The engineer no longer stands at the reactor: a reactor order the mod gave earlier (no player gave it) is withdrawn, also
+    /// from older saves. An order a player gives him stays.
     /// </summary>
-    private static void KeepReactorOrder(Character engineer, Submarine sub)
+    private static void DropReactorOrder(Character engineer)
     {
-        if (engineer.CurrentOrders is not { } orders || orders.Any(o => o.Identifier != "dismissed")) return;
-        var reactor = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Reactor>()).FirstOrDefault(r => r is not null);
-        if (reactor is null || !OrderPrefab.Prefabs.TryGet("operatereactor".ToIdentifier(), out var prefab)) return;
-        engineer.SetOrder(new Order(prefab, "powerup".ToIdentifier(), reactor.Item, reactor).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
-            isNewOrder: true, speak: false, force: true);
+        if (engineer.CurrentOrders?.FirstOrDefault(o => o.Identifier == "operatereactor" && o.OrderGiver is null) is not { } order) return;
+        engineer.SetOrder(order.GetDismissal(), isNewOrder: true, speak: false, force: true);
     }
 
     /// <summary>
@@ -117,7 +114,7 @@ internal static class Engineer
 }
 
 /// <summary>
-/// Repairs one item with the game's own repair behaviour, at a priority above orders (so the engineer leaves the reactor for it)
+/// Repairs one item with the game's own repair behaviour, at a priority above orders
 /// but below emergencies. Done when the item is above its repair threshold again.
 /// </summary>
 internal sealed class EngineerRepairObjective : AIObjective
