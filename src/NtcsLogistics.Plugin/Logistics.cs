@@ -339,8 +339,8 @@ internal sealed class Logistics
     /// </summary>
     private void OnHandover(Character giver, Character medic, Item item)
     {
-        // An ID card: its owner goes to medicine. His own card — he gives himself. Someone else's — only if that person is
-        // handcuffed or unconscious (cannot refuse), so it cannot be used on a crewmate walking around.
+        // An ID card: its owner goes to medicine, his own or someone else's (no consent asked): propofol, carried to the medical
+        // bay asleep, body parts taken there.
         if (item.GetComponent<IdCard>() is { } card && !string.IsNullOrEmpty(card.OwnerName))
         {
             item.Drop(medic);
@@ -351,11 +351,6 @@ internal sealed class Logistics
                 medic.Speak($"{card.OwnerName}? Его нет среди живых.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
                 return;
             }
-            if (!own && !person.LockHands && !person.IsIncapacitated)
-            {
-                medic.Speak($"Без согласия {person.Name} — только если он связан или без сознания.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
-                return;
-            }
             if (Justice.CannotDonate(person.Name) is { } why)
             {
                 medic.Speak($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
@@ -364,9 +359,9 @@ internal sealed class Logistics
             if (medic.AIController is HumanAIController { ObjectiveManager: var manager })
             {
                 manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
-                manager.AddObjective(new HarvestObjective(medic, manager, person, m => print(m, Color.LightBlue)));
+                manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
                 print(own ? $"{medic.Name}: {giver.Name} отдал себя медицине (ID-карта)"
-                          : $"{medic.Name}: {giver.Name} сдал медицине {person.Name} (его ID-карта; тот связан или без сознания)", Color.LightBlue);
+                          : $"{medic.Name}: {giver.Name} сдал медицине {person.Name} (его ID-карта)", Color.LightBlue);
             }
             return;
         }

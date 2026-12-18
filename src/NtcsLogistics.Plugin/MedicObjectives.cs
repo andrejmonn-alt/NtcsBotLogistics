@@ -348,7 +348,10 @@ internal sealed class StashObjective : MedicChore
     }
 }
 
-/// <summary>A crewmate who gave himself to medicine: the medic goes to him and takes the body parts (<see cref="Justice.Carry"/>).</summary>
+/// <summary>
+/// A crewmate handed over to medicine (his ID card): a syringe of propofol appears in the medic's hands, he injects it, carries the
+/// sleeping body to the medical bay and takes the body parts there (<see cref="Justice.Carry"/>).
+/// </summary>
 internal sealed class HarvestObjective : MedicChore
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics harvest".ToIdentifier();
@@ -356,8 +359,20 @@ internal sealed class HarvestObjective : MedicChore
     internal override Character Target => Donor;
     internal Character Donor { get; }
 
-    internal HarvestObjective(Character character, AIObjectiveManager manager, Character donor, Action<string> report)
-        : base(character, manager, report) => Donor = donor;
+    private enum Phase { GetPropofol, Inject, WaitAsleep, Carry, Harvest }
+
+    private readonly Hull? medbay;
+    private Phase phase = Phase.GetPropofol;
+    private Item? propofol;
+    private bool spawnRequested;
+    private float waited;
+
+    internal HarvestObjective(Character character, AIObjectiveManager manager, Character donor, Hull? medbay, Action<string> report)
+        : base(character, manager, report)
+    {
+        Donor = donor;
+        this.medbay = medbay;
+    }
 
     /// <summary>Above every other chore of the medic, like the blood draw.</summary>
     protected override float GetPriority()
@@ -376,14 +391,69 @@ internal sealed class HarvestObjective : MedicChore
         if (subObjectives.Any()) return;
         if (Donor.Removed || Donor.IsDead)
         {
-            Fail($"{Donor.Name} уже мёртв — органы погибли");
+            if (character.SelectedCharacter == Donor) character.DeselectCharacter();
+            Fail($"{Donor.Name} умер раньше времени — органы погибли");
             return;
         }
-        if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
 
-        character.Speak($"{Donor.Name}, спасибо. Медицина этого не забудет.",
-            identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
-        report($"{character.Name}: {Justice.Carry(character, Donor)}");
-        IsCompleted = true;
+        switch (phase)
+        {
+            case Phase.GetPropofol:
+                // Out of nowhere, as agreed: the syringe appears in the medic's inventory.
+                if (Donor.IsIncapacitated) { phase = Phase.Carry; return; }
+                if (!spawnRequested)
+                {
+                    if (!ItemPrefab.Prefabs.TryGet("propofol".ToIdentifier(), out var prefab)) { phase = Phase.Inject; return; }
+                    spawnRequested = true;
+                    Entity.Spawner?.AddItemToSpawnQueue(prefab, character.Inventory, onSpawned: item => propofol = item);
+                    return;
+                }
+                if (propofol is not null) phase = Phase.Inject;
+                return;
+
+            case Phase.Inject:
+                if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
+                if (propofol is { Removed: false })
+                    propofol.ApplyTreatment(character, Donor, Donor.AnimController.MainLimb);
+                character.Speak($"{Donor.Name}, спокойно. Сейчас уснёте.", identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                waited = 0;
+                phase = Phase.WaitAsleep;
+                return;
+
+            case Phase.WaitAsleep:
+                waited += deltaTime;
+                // Without Neurotrauma's propofol (or if it did not take), anesthesia is given directly after a few seconds.
+                if (!Donor.IsIncapacitated && waited > 8) Blood.AddAffliction(Donor, "anesthesia", 100, character);
+                if (propofol is { Removed: false } && waited > 8) Entity.Spawner?.AddItemToRemoveQueue(propofol);
+                if (Donor.IsIncapacitated) phase = Phase.Carry;
+                else if (waited > 20) Fail($"{Donor.Name} не засыпает");
+                return;
+
+            case Phase.Carry:
+                if (medbay is null || Donor.CurrentHull == medbay)
+                {
+                    if (character.SelectedCharacter == Donor) character.DeselectCharacter();
+                    phase = Phase.Harvest;
+                    return;
+                }
+                if (character.SelectedCharacter != Donor)
+                {
+                    if (Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}"))
+                        character.SelectCharacter(Donor);
+                    return;
+                }
+                TryAddSubObjective(ref gotoObjective,
+                    constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager),
+                    onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                    onAbandon: () => Fail("не могу донести до медотсека"));
+                return;
+
+            case Phase.Harvest:
+                if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
+                character.Speak($"{Donor.Name}… Медицина этого не забудет.", identifier: $"ntcslogistics.harvested.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                report($"{character.Name}: {Justice.Carry(character, Donor)}");
+                IsCompleted = true;
+                return;
+        }
     }
 }
