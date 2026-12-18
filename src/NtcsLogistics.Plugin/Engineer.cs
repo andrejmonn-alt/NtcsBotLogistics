@@ -61,11 +61,22 @@ internal static class Engineer
             : Enumerable.Empty<Item>();
 
     /// <summary>Items of the crew's own sub below their repair threshold: pumps first, then the most damaged.</summary>
+    /// <summary>
+    /// Items of the crew's own sub below their repair threshold that the game itself would let this bot repair and that his skills
+    /// can actually fix (not one he would fail at), minus those he just gave up on: pumps first, then the most damaged.
+    /// </summary>
     internal static IEnumerable<Item> Broken(Submarine sub, Character engineer) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine is { } where && (where == sub || sub.IsConnectedTo(where)) && where.Info is { IsPlayer: true }
-            && i.Repairables.Any(r => r.IsBelowRepairThreshold) && !i.IgnoreByAI(engineer) && i.HasAccess(engineer))
+            && i.Repairables.Any(r => r.IsBelowRepairThreshold) && !i.IgnoreByAI(engineer) && i.HasAccess(engineer)
+            && AIObjectiveRepairItems.IsValidTarget(i, engineer)
+            && i.Repairables.Average(r => r.DegreeOfSuccess(engineer)) > 0.4f
+            && !(gaveUp.TryGetValue(i, out var until) && Timing.TotalTime < until))
         .OrderBy(i => i.GetComponent<Pump>() is not null ? 0 : 1)
         .ThenBy(i => i.ConditionPercentage);
+
+    /// <summary>Items a repair was abandoned on (out of reach, breaking faster than he repairs, someone better at it): left for 2 minutes.</summary>
+    private static readonly Dictionary<Item, double> gaveUp = new();
+    internal static void GaveUp(Item item) => gaveUp[item] = Timing.TotalTime + 120;
 
     /// <summary>
     /// Fuel rods aboard that still have fuel: in the reactor, in cabinets and in the crew's pockets alike (unlike the medicine count,
@@ -132,9 +143,11 @@ internal sealed class EngineerRepairObjective : AIObjective
         return Priority;
     }
 
+    // Done when the game's repair is done — to full condition, not merely back above the threshold: stopping there left the item
+    // to sink below it again a minute later and the engineer running back and forth without ever finishing.
     protected override bool CheckObjectiveState()
     {
-        if (Target.Removed || !Target.Repairables.Any(r => r.IsBelowRepairThreshold)) IsCompleted = true;
+        if (Target.Removed || Target.IsFullCondition) IsCompleted = true;
         return IsCompleted;
     }
 
@@ -144,7 +157,7 @@ internal sealed class EngineerRepairObjective : AIObjective
         TryAddSubObjective(ref repair,
             constructor: () => new AIObjectiveRepairItem(character, Target, objectiveManager, isPriority: true),
             onCompleted: () => { RemoveSubObjective(ref repair); IsCompleted = true; },
-            onAbandon: () => { RemoveSubObjective(ref repair); Abandon = true; });
+            onAbandon: () => { RemoveSubObjective(ref repair); Engineer.GaveUp(Target); Abandon = true; });
     }
 
     public override void Reset()
