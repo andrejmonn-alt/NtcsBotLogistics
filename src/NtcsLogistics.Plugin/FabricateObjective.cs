@@ -19,11 +19,11 @@ internal sealed class FabricateObjective : AIObjective
     internal const float JobPriority = 25;
 
     /// <summary>Extra while the job is what the bot is doing, so small chores do not keep pulling him away mid-task.</summary>
-    internal const float Devotion = 10;
+    internal const float StickyBonus = 10;
 
-    /// <summary>The priority of a running medic job: base, plus <see cref="Devotion"/> while it is the current objective.</summary>
+    /// <summary>The priority of a running medic job: base, plus <see cref="StickyBonus"/> while it is the current objective.</summary>
     internal static float Sticky(AIObjective objective, AIObjectiveManager manager, float basePriority) =>
-        manager.CurrentObjective == objective ? basePriority + Devotion : basePriority;
+        manager.CurrentObjective == objective ? basePriority + StickyBonus : basePriority;
 
     private static readonly MethodInfo? StartFabricating =
         typeof(Fabricator).GetMethod("StartFabricating", BindingFlags.Instance | BindingFlags.NonPublic);
