@@ -7,8 +7,8 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// The mechanic bot: always has the order to fix leaks (the game's own "fix leaks" behaviour; with no leaks it costs him nothing),
-/// and, when the submarine stands still with no monsters around, swims out to collect minerals from the level walls and brings
-/// them aboard. He does not process them. Bots only; runs where the game runs the bots' AI.
+/// and, when the submarine stands still with no monsters around, swims out with a plasma cutter, cuts minerals off the level walls
+/// (30 s each) and brings them aboard. He does not process them. Bots only; runs where the game runs the bots' AI.
 /// </summary>
 internal static class Mechanic
 {
@@ -65,6 +65,10 @@ internal static class Mechanic
                 && DistanceToHull(sub, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
 
+        if (mechanic.Inventory.FindItemByIdentifier(MiningObjective.Cutter, recursive: true) is null
+            && !Census.FindOwnUnits([MiningObjective.Cutter.Value], mechanic).Any())
+        { line = "на борту нет плазменного резака — добывать нечем"; return false; }
+
         var minerals = Minerals(sub).Take(MiningObjective.MaxPerTrip).ToList();
         if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет"; return false; }
 
@@ -94,10 +98,16 @@ internal static class Mechanic
     }
 }
 
-/// <summary>Swims to each mineral, pulls it off the wall into the inventory, then returns aboard and leaves the haul on the floor.</summary>
+/// <summary>
+/// Takes a plasma cutter, swims to each mineral, cuts it off the wall for 30 seconds, puts it in a pocket, then returns aboard and
+/// leaves the haul on the floor.
+/// </summary>
 internal sealed class MiningObjective : AIObjective
 {
     internal const int MaxPerTrip = 6;
+    internal static readonly Identifier Cutter = "plasmacutter".ToIdentifier();
+    /// <summary>Seconds of cutting with the plasma cutter to free one mineral.</summary>
+    internal const float CutSeconds = 30;
     /// <summary>A long trip at 200 m: up to 8 minutes, but the oxygen check below usually decides first.</summary>
     private const float MaxSeconds = 480;
 
@@ -109,6 +119,8 @@ internal sealed class MiningObjective : AIObjective
     private readonly Submarine home;
     private readonly List<Item> haul = new();
     private AIObjectiveGoTo? gotoObjective;
+    private AIObjectiveGetItem? getCutter;
+    private float cut;
     private float elapsed;
     private bool returning;
 
@@ -162,21 +174,56 @@ internal sealed class MiningObjective : AIObjective
             return;
         }
 
+        // The plasma cutter first, from the submarine's stock (the game's own "get item" behaviour).
+        var cutter = character.Inventory.FindItemByIdentifier(Cutter, recursive: true);
+        if (cutter is null)
+        {
+            TryAddSubObjective(ref getCutter,
+                constructor: () => new AIObjectiveGetItem(character, Cutter, objectiveManager, equip: false),
+                onCompleted: () => RemoveSubObjective(ref getCutter),
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref getCutter);
+                    character.Speak("Не нашёл плазменный резак.", identifier: "ntcslogistics.nocutter".ToIdentifier(), minDurationBetweenSimilar: 60);
+                    Abandon = true;
+                });
+            return;
+        }
+
         var target = targets.Peek();
         if (target.Removed || target.ParentInventory is not null)
         {
             targets.Dequeue();
+            cut = 0;
             return;
         }
-        if (Vector2.Distance(character.WorldPosition, target.WorldPosition) > 120)
+        if (Vector2.Distance(character.WorldPosition, target.WorldPosition) > 150)
         {
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); targets.Dequeue(); });
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); targets.Dequeue(); cut = 0; });
             return;
         }
 
+        // Cutting: the cutter in both hands, aimed at the mineral, fired for 30 seconds (it burns its own fuel).
+        if (!character.HeldItems.Contains(cutter)
+            && !character.Inventory.TryPutItem(cutter, character, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand }))
+            character.Inventory.TryPutItem(cutter, character, new List<InvSlotType> { InvSlotType.RightHand });
+        if (!(cutter.OwnInventory?.AllItems.Any(i => i.Condition > 0) ?? false))
+        {
+            character.Speak("Резак пуст, возвращаюсь.", identifier: "ntcslogistics.cutterempty".ToIdentifier(), minDurationBetweenSimilar: 60);
+            returning = true;
+            return;
+        }
+        character.CursorPosition = target.WorldPosition;
+        if (character.Submarine is not null) character.CursorPosition -= character.Submarine.Position;
+        character.SetInput(InputType.Aim, false, true);
+        character.SetInput(InputType.Shoot, false, true);
+        cut += deltaTime;
+        if (cut < CutSeconds) return;
+
+        cut = 0;
         var holdable = target.GetComponent<Holdable>();
         if (holdable is { Attached: true }) holdable.DeattachFromWall();
         if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot)) haul.Add(target);
@@ -200,5 +247,6 @@ internal sealed class MiningObjective : AIObjective
     {
         base.Reset();
         gotoObjective = null;
+        getCutter = null;
     }
 }
