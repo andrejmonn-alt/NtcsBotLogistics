@@ -12,7 +12,7 @@
     <IconSmall name="RkkfIconSmall" texture="Content/Map/MapAtlas.png" sourcerect="58,837,50,50" color="200,30,30,255"/>
     <Portrait name="RkkfPortrait" texture="Content/UI/Server/PlaystyleCasual.png" sourcerect="0,0,1920,768" color="200,30,30,255"/>
     <!-- Every route level carries ONE RKKF sub, picked at random among the missions tagged "rkkfencounter" (same commonness =
-         same chance), hidden above the level until the plugin brings it in (and again after each visit, every 10 minutes). -->
+         same chance), hidden above the level until the plugin brings it in after 10 minutes away from an outpost — one visit per level. -->
     <AutomaticMission leveltype="LocationConnection" missiontag="rkkfencounter" minreputation="-100" maxreputation="100" probability="1"/>
   </Faction>
 </Factions>

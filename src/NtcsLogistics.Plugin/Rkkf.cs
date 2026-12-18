@@ -9,8 +9,7 @@ namespace NtcsLogistics;
 /// <summary>
 /// The RKKF faction's submarines. Every route level carries one of them, picked at random, hidden above the level (missions
 /// tagged "rkkfsub", see content/Rkkf) — the way the game keeps the multiplayer respawn shuttle. Every 10 minutes spent away
-/// from an outpost, if it is not in play, it is brought into the level and run by its behaviour; after the visit it is hidden
-/// again and can come back 10 minutes later. Relations decide what they do: from the reputation with
+/// from an outpost it is brought into the level and run by its behaviour — once per level: after the visit it stays hidden. Relations decide what they do: from the reputation with
 /// the separatists (their allies) against the Coalition (their enemy), worsened one step by every attack on them; once at war,
 /// they stay at war. A step of grudge is forgiven after each round without attacks.
 /// </summary>
@@ -24,6 +23,8 @@ internal static class Rkkf
 
     private static float clock;
     private static RkkfVisit? active;
+    /// <summary>One visit per route level: after it, the sub stays hidden until the level ends.</summary>
+    private static bool visitedThisRound;
     private static readonly Random random = new();
 
     /// <summary>Steps the relations dropped through attacks (kept with the campaign).</summary>
@@ -40,6 +41,7 @@ internal static class Rkkf
     {
         clock = 0;
         active = null;
+        visitedThisRound = false;
     }
 
     internal static void OnRoundEnded()
@@ -97,7 +99,7 @@ internal static class Rkkf
             if (active.Done) active = null;
             return;
         }
-        if (Outpost.Docked()) return;
+        if (visitedThisRound || Outpost.Docked()) return;
         clock += deltaTime;
         if (clock < SpawnInterval) return;
         clock = 0;
@@ -128,6 +130,7 @@ internal static class Rkkf
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
         if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень";
         active = visit;
+        visitedThisRound = true;
         var line = $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
         print(line, Color.LightBlue);
         return line;
@@ -136,9 +139,9 @@ internal static class Rkkf
     internal static IEnumerable<string> Describe()
     {
         yield return $"РККФ: отношения — {StanceNames[(int)Current]} (обида {Grudge}{(AtWar ? ", война закреплена" : "")})";
-        yield return active is null
-            ? $"в игре никого; следующая подлодка через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста"
-            : $"в игре: «{active.Name}» — {active.State}";
+        yield return active is not null ? $"в игре: «{active.Name}» — {active.State}"
+            : visitedThisRound ? "на этом уровне РККФ уже был (один визит за уровень; ntcslog rkkf spawn — вызвать ещё раз для проверки)"
+            : $"в игре никого; подлодка выйдет через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста";
         var waiting = Waiting().Select(m => m.MissionSub?.Info?.Name ?? m.Prefab.Identifier.Value).ToList();
         yield return waiting.Count == 0 ? "скрытых подлодок РККФ на уровне нет" : "ждут на уровне: " + string.Join(", ", waiting);
     }
