@@ -62,6 +62,7 @@ internal sealed class Logistics
         Ledger.Update(deltaTime);
         if (!Enabled) return;
         Mechanic.Update(deltaTime, print);
+        Engineer.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

@@ -89,7 +89,7 @@ internal static class Outpost
                 if (!ItemPrefab.Prefabs.TryGet(line.ItemId.ToIdentifier(), out var prefab)) continue;
                 var fund = Math.Min(Ledger.Fund, line.Total);
                 var bank = line.Total - fund;
-                if (bank > 0 && (fundOnly || !campaign.Bank.TryDeduct(bank))) continue;
+                if (bank > 0 && (fundOnly || bank > Budget.Spendable(campaign, urgent: false) || !campaign.Bank.TryDeduct(bank))) continue;
                 Ledger.Fund -= fund;
                 fromFund += fund;
                 fromBank += bank;

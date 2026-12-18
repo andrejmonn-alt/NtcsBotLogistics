@@ -36,7 +36,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console = PluginServiceProvider.GetService<IDebugConsole>();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine | auto on/off | stop — логистика бота-медика",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine | eng | auto on/off | stop — логистика ботов",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -57,6 +57,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             // The medical fund: 5% of mission rewards at the end of a round; kept in the campaign save.
             onRoundEnded = _ => Safe("round end", () =>
             {
+                Airlocks.Reset();
                 if (Logistics.RunsAi && Ledger.OnRoundEnded() is { } line) Print(line, Color.LightGreen);
             });
             hooks.RegisterHook(onRoundEnded);
@@ -82,6 +83,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         {
             if (onRoundStarted is not null) hooks?.DeregisterHook(onRoundStarted);
             if (onPostUpdate is not null) hooks?.DeregisterHook(onPostUpdate);
+            Airlocks.Reset();
             if (onRoundEnded is not null) hooks?.DeregisterHook(onRoundEnded);
             if (onCampaignSave is not null) hooks?.DeregisterHook(onCampaignSave);
             if (onCampaignLoad is not null) hooks?.DeregisterHook(onCampaignLoad);
@@ -105,7 +107,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             PrintStock();
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -127,6 +129,19 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         else if (verb == "bodies" && logistics is not null)
         {
             foreach (var line in logistics.DescribeBodies()) Print(line, null);
+        }
+        else if (verb == "eng")
+        {
+            if (Submarine.MainSub is not { } sub) Print("нет подлодки", Color.Orange);
+            else
+            {
+                var bots = Engineer.Bots().ToList();
+                Print(bots.Count == 0 ? "в экипаже нет бота-инженера" : "инженеры: " + string.Join(", ", bots.Select(b => b.Name)), null);
+                Print($"топливных стержней на борту: {Engineer.CountFuelRods(sub)} (покупка, если меньше {Engineer.MinFuelRods}); "
+                    + $"банк: {(GameMain.GameSession?.Campaign?.Bank.Balance.ToString() ?? "—")} мк, неприкосновенный запас {Budget.BankReserve}", null);
+                var broken = bots.Count > 0 ? Engineer.Broken(sub, bots[0]).Take(8).ToList() : [];
+                Print(broken.Count == 0 ? "сломанного нет" : "сломано: " + string.Join(", ", broken.Select(i => $"{i.Name} {(int)i.ConditionPercentage}%")), null);
+            }
         }
         else if (verb == "mine")
         {
@@ -150,7 +165,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         else if (verb == "stop" && logistics is not null)
             Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | mine (механик идёт за минералами сейчас) | auto on/off | stop", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | mine (механик идёт за минералами сейчас) | eng (инженер: стержни, поломки) | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>
