@@ -125,6 +125,7 @@ internal static class Rkkf
         RkkfVisit? visit = mission.Prefab.Identifier.Value switch
         {
             "rkkfkomarik" => new KomarikVisit(mission, print),
+            "rkkfzhuchara" => new ZhucharaVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
@@ -165,6 +166,12 @@ internal static class Rkkf
     internal static List<Vector2> MainPath() => WayPoint.WayPointList
         .Where(w => w.Submarine is null && w.Tunnel is { Type: Level.TunnelType.MainPath })
         .Select(w => w.WorldPosition).OrderBy(p => p.X).ToList();
+
+    /// <summary>The main-passage waypoint nearest to a point (the point itself if the level has none).</summary>
+    internal static Vector2 OnPath(Vector2 point) => MainPath().DefaultIfEmpty(point).OrderBy(p => Vector2.DistanceSquared(p, point)).First();
+
+    /// <summary>A wreck with a living Thalamus in this level, if any.</summary>
+    internal static Submarine? Thalamus() => Submarine.Loaded.FirstOrDefault(s => s.WreckAI is { IsAlive: true });
 
     /// <summary>The road from one point to another along the main passage (as many waypoints as lie between them, then the target).</summary>
     internal static Queue<Vector2> Road(Vector2 from, Vector2 to)
@@ -281,6 +288,163 @@ internal abstract class RkkfVisit
     }
 
     protected static Character? OurCommander => Captain.Bot();
+
+    /// <summary>
+    /// The RKKF's own enemies near their sub (monsters, pirates and other hostile NPCs): each of their guards — or anyone free when
+    /// there are no guards — takes a turret aimed that way, by the game's own order (the gunner reloads it himself).
+    /// </summary>
+    protected void ArmTurrets()
+    {
+        var foe = Character.CharacterList.FirstOrDefault(c => !c.IsDead && !c.Removed && c.TeamID != CharacterTeamType.FriendlyNPC
+            && (c.AIController is EnemyAIController { PetBehavior: null } || (c.IsHuman && c.TeamID is CharacterTeamType.Team2 or CharacterTeamType.None))
+            && Mechanic.DistanceToHull(Sub, c.WorldPosition) < 5000);
+        if (foe is null || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
+        var turrets = Item.ItemList.Where(i => i.Submarine == Sub && i.GetComponent<Turret>() is not null && i.Condition > 0).ToList();
+        var manned = Crew.SelectMany(c => c.CurrentOrders ?? new List<Order>()).Where(o => o.Identifier == "operateweapons")
+            .Select(o => o.TargetItemComponent?.Item).ToHashSet();
+        var gunners = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c.HasJob("securityofficer")).ToList();
+        if (gunners.Count == 0) gunners = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && !c.HasJob("captain")).Take(1).ToList();
+        foreach (var gunner in gunners)
+        {
+            if (gunner.CurrentOrders?.Any(o => o.Identifier == "operateweapons") == true) continue;
+            var turret = turrets.Where(t => !manned.Contains(t))
+                .OrderBy(t => t.GetComponent<Turret>()!.IsWithinAimingRadius(foe.WorldPosition) ? 0 : 1)
+                .ThenBy(t => Vector2.DistanceSquared(t.WorldPosition, foe.WorldPosition)).FirstOrDefault();
+            if (turret is null) return;
+            manned.Add(turret);
+            gunner.SetOrder(new Order(prefab, turret, turret.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+                isNewOrder: true, speak: false, force: true);
+        }
+    }
+
+    /// <summary>At war the sub turns on us the moment it appears.</summary>
+    protected bool StartWar()
+    {
+        if (Rkkf.Current != Rkkf.Stance.War) return false;
+        Say("Подлодка противника, вы объявлены врагом РККФ. Открываем огонь!");
+        TurnHostile();
+        return true;
+    }
+}
+
+/// <summary>
+/// Жучара-К2, the RKKF research sub: passes by. With a living Thalamus in the level it goes to that wreck and studies it for three
+/// minutes, then goes on; without one it crosses the whole map. Hails the crew once when it passes within 60 m; its guard takes
+/// the turrets against monsters and pirates. At war it attacks instead.
+/// </summary>
+internal sealed class ZhucharaVisit : RkkfVisit
+{
+    private enum Phase { ToTarget, Study, Exit, Attack }
+    private Phase phase;
+    private double phaseStart;
+    private Vector2 exitPoint;
+    private Submarine? thalamus;
+    private bool hailed;
+
+    internal ZhucharaVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
+
+    internal override string State => phase switch
+    {
+        Phase.ToTarget => thalamus is null ? "идёт транзитом через карту" : "идёт к таламусу",
+        Phase.Study => "изучает таламус",
+        Phase.Exit => "уходит к краю карты",
+        _ => "атакует",
+    };
+    internal override bool HoldsUs => false;
+
+    private double Elapsed => Timing.TotalTime - phaseStart;
+    private void Go(Phase next) { phase = next; phaseStart = Timing.TotalTime; }
+
+    protected override bool Place()
+    {
+        if (Submarine.MainSub is not { } us) return false;
+        var path = Rkkf.MainPath();
+        if (path.Count < 2) return false;
+        thalamus = Rkkf.Thalamus();
+        Vector2 start, end;
+        if (thalamus is not null)
+        {
+            // Come from the end farther from the wreck, so it passes the wreck on the way.
+            var west = path[0]; var east = path[^1];
+            (start, end) = Vector2.Distance(west, thalamus.WorldPosition) > Vector2.Distance(east, thalamus.WorldPosition) ? (west, east) : (east, west);
+        }
+        else (start, end) = new Random().Next(2) == 0 ? (path[0], path[^1]) : (path[^1], path[0]);
+        // Never appear right on top of our sub.
+        if (Vector2.Distance(start, us.WorldPosition) < 3000) (start, end) = (end, start);
+        exitPoint = end;
+        Sub.SetPosition(start);
+        CrewOrdersOff();
+        if (StartWar()) { Go(Phase.Attack); return true; }
+        var firstStop = thalamus is not null ? Rkkf.OnPath(thalamus.WorldPosition) : end;
+        Travel(Rkkf.Road(start, firstStop));
+        Go(Phase.ToTarget);
+        return true;
+    }
+
+    internal override void OnOffended()
+    {
+        if (Rkkf.Current != Rkkf.Stance.War || phase == Phase.Attack) return;
+        Say("Нападение на экипаж РККФ! Отвечаем огнём.");
+        TurnHostile();
+        Go(Phase.Attack);
+    }
+
+    internal override void Update(float deltaTime)
+    {
+        if (Submarine.MainSub is not { } us) { Hide(); return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
+        if (phase == Phase.Attack) return;
+        CrewOrdersOff();
+        ArmTurrets();
+        Hail(us);
+
+        switch (phase)
+        {
+            case Phase.ToTarget:
+                if (Travel() || Elapsed > 900)
+                {
+                    if (thalamus is not null && Elapsed <= 900)
+                    {
+                        HoldAt(Sub.WorldPosition);
+                        Say("Прибыли к объекту «таламус». Начинаем исследование, дистанция — безопасная.");
+                        Print($"РККФ: «{Name}» изучает таламус", Color.LightBlue);
+                        Go(Phase.Study);
+                    }
+                    else ExitNow();
+                }
+                break;
+            case Phase.Study:
+                HoldAt(Sub.WorldPosition);
+                if (Elapsed > 180 || thalamus?.WreckAI is not { IsAlive: true })
+                {
+                    Say("Исследование завершено. Продолжаем движение.");
+                    ExitNow();
+                }
+                break;
+            case Phase.Exit:
+                if (Travel() || Elapsed > 900) Hide();
+                break;
+        }
+    }
+
+    private void ExitNow()
+    {
+        Travel(Rkkf.Road(Sub.WorldPosition, exitPoint));
+        Go(Phase.Exit);
+    }
+
+    /// <summary>Art. 26 in passing: identification and course, no docking.</summary>
+    private void Hail(Submarine us)
+    {
+        if (hailed || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > 6000) return;
+        hailed = true;
+        Say($"Подлодка «{Ustav.CallSign(us)}», я исследовательская подлодка РККФ «{Name}», код {Ustav.Code(Sub)}. "
+            + (thalamus is not null ? "Следуем к объекту «таламус» для исследования." : "Следуем транзитом.") + " Стыковка не требуется.");
+        if (OurCommander is { } cmd)
+            cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Проход разрешаю.", delay: 5,
+                identifier: "ntcslogistics.rkkfpass".ToIdentifier(), minDurationBetweenSimilar: 30);
+        Print($"РККФ: «{Name}» вышел на связь — {State}", Color.LightBlue);
+    }
 }
 
 /// <summary>
@@ -321,13 +485,9 @@ internal sealed class KomarikVisit : RkkfVisit
         Sub.SetPosition(spawn);
         stance = Rkkf.Current;
         CrewOrdersOff();
-        Go(stance == Rkkf.Stance.War ? Phase.Attack : Phase.Approach);
-        if (phase == Phase.Attack)
-        {
-            Say("Подлодка противника, вы объявлены врагом РККФ. Открываем огонь!");
-            TurnHostile();
-        }
-        else Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition));
+        if (StartWar()) { Go(Phase.Attack); return true; }
+        Go(Phase.Approach);
+        Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition));
         return true;
     }
 
@@ -345,7 +505,11 @@ internal sealed class KomarikVisit : RkkfVisit
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
         if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
-        if (phase != Phase.Attack) CrewOrdersOff();
+        if (phase != Phase.Attack)
+        {
+            CrewOrdersOff();
+            ArmTurrets();
+        }
 
         switch (phase)
         {

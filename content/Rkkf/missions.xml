@@ -54,4 +54,57 @@
     <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
+  <!--
+    Жучара-К2 — исследовательская подлодка РККФ. Passes by: if the level has a living Thalamus it goes to that wreck and studies it
+    for a while, then goes on; otherwise it just crosses the whole map along the main passage and disappears at the far end.
+    Hails when it passes the crew; fights monsters and pirates with its own turrets. Needs the "ЖУЧАРА-K2" package.
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="rkkfzhuchara"
+    tags="rkkf,rkkfsub,rkkfencounter,rkkfzhuchara"
+    faction="rkkf"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Transport"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir:ЖУЧАРА-K2%/ЖУЧАРА-K2.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="rkkfcaptain">
+        <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfguard">
+        <Character identifier="separatistsecuritygunner" from="combatmissionseparatistnpcs" preferreddifficulty="60"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmechanic">
+        <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfengineer">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
 </Missions>
