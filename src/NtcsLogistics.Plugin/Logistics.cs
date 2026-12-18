@@ -61,6 +61,7 @@ internal sealed class Logistics
         clock += deltaTime;
         Ledger.Update(deltaTime);
         if (!Enabled) return;
+        Mechanic.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

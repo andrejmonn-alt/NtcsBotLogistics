@@ -1,0 +1,181 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+using NtcsLogistics.Core;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The mechanic bot: always has the order to fix leaks (the game's own "fix leaks" behaviour; with no leaks it costs him nothing),
+/// and, when the submarine stands still with no monsters around, swims out to collect minerals from the level walls and brings
+/// them aboard. He does not process them. Bots only; runs where the game runs the bots' AI.
+/// </summary>
+internal static class Mechanic
+{
+    private const string Job = "mechanic";
+    private const float Interval = 5;
+
+    /// <summary>How far from the submarine minerals are collected.</summary>
+    internal const float Range = 3000;
+    /// <summary>No mining while a hostile creature is this close to the submarine.</summary>
+    internal const float DangerRange = 2500;
+
+    private static float timer;
+
+    internal static IEnumerable<Character> Bots() => Character.CharacterList
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOnPlayerTeam && c.HasJob(Job));
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = Interval;
+        foreach (var mechanic in Bots())
+        {
+            KeepFixLeaksOrder(mechanic);
+            if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
+        }
+    }
+
+    /// <summary>The standing order to fix leaks, given again if it was dismissed or replaced.</summary>
+    private static void KeepFixLeaksOrder(Character mechanic)
+    {
+        if (mechanic.CurrentOrders?.Any(o => o.Identifier == "fixleaks") ?? true) return;
+        if (!OrderPrefab.Prefabs.TryGet("fixleaks".ToIdentifier(), out var prefab)) return;
+        mechanic.SetOrder(new Order(prefab, (Entity?)null, (ItemComponent?)null, null).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+            isNewOrder: true, speak: false, force: true);
+    }
+
+    /// <summary>
+    /// Sends the mechanic out for minerals when it makes sense. With <paramref name="force"/> (the console command) the
+    /// "submarine stands still" and "mechanic is idle" checks are skipped. <paramref name="line"/> says what happened or why not.
+    /// </summary>
+    internal static bool TryStartMining(Character mechanic, bool force, out string line)
+    {
+        line = "";
+        if (mechanic.AIController is not HumanAIController ai) { line = "механик не бот"; return false; }
+        var manager = ai.ObjectiveManager;
+        if (manager.Objectives.Any(o => o is MiningObjective)) { line = $"{mechanic.Name} уже добывает"; return false; }
+        if (Submarine.MainSub is not { } sub) { line = "нет подлодки"; return false; }
+        if (!force && manager.CurrentObjective is not (null or AIObjectiveIdle)) { line = $"{mechanic.Name} занят"; return false; }
+        if (Outpost.Docked()) { line = "у аванпоста минералов нет"; return false; }
+        if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
+        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub)) { line = "есть пробоины — сначала их"; return false; }
+        if (Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
+                && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < DangerRange))
+        { line = "рядом монстры — наружу не выходим"; return false; }
+
+        var minerals = Minerals(sub.WorldPosition).Take(MiningObjective.MaxPerTrip).ToList();
+        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет"; return false; }
+
+        manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
+        mechanic.Speak("Выхожу за минералами.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
+        line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count})";
+        return true;
+    }
+
+    /// <summary>Minerals lying in the level (not in a submarine, not carried), nearest first.</summary>
+    internal static IEnumerable<Item> Minerals(Vector2 from) => Item.ItemList
+        .Where(i => !i.Removed && i.Submarine is null && i.ParentInventory is null
+            && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value)
+            && Vector2.Distance(i.WorldPosition, from) < Range)
+        .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, from));
+}
+
+/// <summary>Swims to each mineral, pulls it off the wall into the inventory, then returns aboard and leaves the haul on the floor.</summary>
+internal sealed class MiningObjective : AIObjective
+{
+    internal const int MaxPerTrip = 6;
+    private const float MaxSeconds = 240;
+
+    public override Identifier Identifier { get; set; } = "ntcs logistics mining".ToIdentifier();
+    protected override bool AllowOutsideSubmarine => true;
+    protected override bool AllowInAnySub => true;
+
+    private readonly Queue<Item> targets;
+    private readonly Submarine home;
+    private readonly List<Item> haul = new();
+    private AIObjectiveGoTo? gotoObjective;
+    private float elapsed;
+    private bool returning;
+
+    internal MiningObjective(Character character, AIObjectiveManager manager, IEnumerable<Item> minerals, Submarine home)
+        : base(character, manager, priorityModifier: 1)
+    {
+        targets = new Queue<Item>(minerals);
+        this.home = home;
+    }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        // Outside, a little higher: a diver should not drift off to small chores in open water.
+        var basePriority = character.Submarine is null ? 30 : FabricateObjective.JobPriority;
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, basePriority);
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (subObjectives.Any()) return;
+
+        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear()))
+            returning = true;
+
+        if (returning)
+        {
+            if (character.Submarine == home)
+            {
+                // Aboard: the haul goes on the floor, where the census counts it and the crew can store it.
+                foreach (var item in haul.Where(i => !i.Removed && i.GetRootInventoryOwner() == character)) item.Drop(character);
+                character.Speak($"Вернулся, принёс минералов: {haul.Count}.", identifier: "ntcslogistics.mined".ToIdentifier(), minDurationBetweenSimilar: 30);
+                IsCompleted = true;
+                return;
+            }
+            var hull = Hull.HullList.Where(h => h.Submarine == home).OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
+            if (hull is null) { Abandon = true; return; }
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager) { AllowGoingOutside = true },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
+            return;
+        }
+
+        var target = targets.Peek();
+        if (target.Removed || target.ParentInventory is not null)
+        {
+            targets.Dequeue();
+            return;
+        }
+        if (Vector2.Distance(character.WorldPosition, target.WorldPosition) > 120)
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); targets.Dequeue(); });
+            return;
+        }
+
+        var holdable = target.GetComponent<Holdable>();
+        if (holdable is { Attached: true }) holdable.DeattachFromWall();
+        if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot)) haul.Add(target);
+        else returning = true; // pockets full
+        targets.Dequeue();
+    }
+
+    private bool DangerNear() => Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
+        && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 1500);
+
+    public override void Reset()
+    {
+        base.Reset();
+        gotoObjective = null;
+    }
+}

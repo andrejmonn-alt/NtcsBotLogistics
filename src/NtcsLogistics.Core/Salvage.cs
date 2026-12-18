@@ -73,6 +73,15 @@ public static class SalvageRules
         "scrap",
     };
 
+    /// <summary>Ores and minerals found on level walls (what the mechanic collects).</summary>
+    public static readonly IReadOnlySet<string> Minerals = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "titanite", "brockite", "thorianite", "amblygonite", "sphalerite", "pyromorphite", "quartz", "diamond",
+        "hydroxyapatite", "uraniumore", "ilmenite", "stannite", "chalcopyrite", "esperite", "galena", "triphylite",
+        "langbeinite", "chamosite", "ironore", "polyhalite", "graphite", "sylvite", "lazulite", "bornite",
+        "cassiterite", "cryolite", "aragonite", "chrysoprase",
+    };
+
     /// <summary>Sources whose products are medical (plants, creature loot): their outputs count as semi-finished goods to use up.</summary>
     public static readonly IReadOnlySet<string> MedicalInputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
