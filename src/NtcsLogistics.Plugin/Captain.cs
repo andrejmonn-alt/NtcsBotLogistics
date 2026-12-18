@@ -74,7 +74,8 @@ internal static class Captain
         // is left once its missions are done.
         if (level.EndOutpost is not null) return;
         if (!sub.AtEndExit) return;
-        var missionsLeft = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Any(m => !m.Completed && m.SonarLabels.Any());
+        var missionsLeft = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
+            .Any(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed && m.SonarLabels.Any());
         if (!missionsLeft) TryDepart(campaign, sub, captain, 2, "задания здесь выполнены", print);
     }
 

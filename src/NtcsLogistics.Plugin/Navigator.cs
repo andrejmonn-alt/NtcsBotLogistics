@@ -74,7 +74,10 @@ internal static class Navigator
     {
         if (CrewOutside(sub) is { } diver) return ("hold", null, $"{diver.Name} снаружи");
 
+        // Only the missions the crew took: not the automatic side objectives the game adds by itself (passing civilian or
+        // faction subs, encounters) — their sonar markers are not our task.
         var points = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
+            .Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed)
             .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value)))
             .Where(p => Hull.FindHull(p.Pos, null, useWorldCoordinates: true)?.Submarine is not { } on || on != sub) // a cargo carried aboard
             .ToList();
