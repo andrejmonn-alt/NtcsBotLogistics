@@ -43,6 +43,7 @@ internal static class Security
         lastIncident.Clear();
         sentenced.Clear();
         lastSwitch.Clear();
+        fightStart.Clear();
     }
 
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
@@ -50,8 +51,8 @@ internal static class Security
     {
         if (attacker.IsBot || attacker.HasJob(Job) || sentenced.Contains(attacker)) return;
         var now = Timing.TotalTime;
-        var selfDefence = lastHit.TryGetValue((victim, attacker), out var hitBack) && now - hitBack < SelfDefence;
-        lastHit[(attacker, victim)] = now;
+        var selfDefence = StruckFirst(victim, attacker, now);
+        Hit(attacker, victim, now);
         if (selfDefence) return;
 
         if (lastIncident.TryGetValue(attacker, out var last) && now - last < IncidentGap) return;
@@ -63,8 +64,30 @@ internal static class Security
     internal static void OnKilled(Character victim, Character killer)
     {
         if (killer.IsBot || killer.HasJob(Job) || sentenced.Contains(killer)) return;
-        if (lastHit.TryGetValue((victim, killer), out var hitBack) && Timing.TotalTime - hitBack < SelfDefence) return;
+        if (StruckFirst(victim, killer, Timing.TotalTime)) return;
         Strike(killer, victim, killed: true);
+    }
+
+    /// <summary>
+    /// A fight between two people starts with the first blow and lasts while blows keep coming (30 s of quiet ends it). Hitting
+    /// back is self-defence only for the one who was struck first: a bot that hits back must not make the attacker's next blows
+    /// look like self-defence.
+    /// </summary>
+    private static readonly Dictionary<(Character From, Character To), double> fightStart = new();
+
+    private static void Hit(Character from, Character to, double now)
+    {
+        if (!lastHit.TryGetValue((from, to), out var last) || now - last > SelfDefence) fightStart[(from, to)] = now;
+        lastHit[(from, to)] = now;
+    }
+
+    /// <summary>Did <paramref name="other"/> start hitting <paramref name="me"/> before I started hitting him (in the current fight)?</summary>
+    private static bool StruckFirst(Character other, Character me, double now)
+    {
+        if (!lastHit.TryGetValue((other, me), out var theirLast) || now - theirLast > SelfDefence) return false;
+        var theirStart = fightStart.GetValueOrDefault((other, me), theirLast);
+        return !lastHit.TryGetValue((me, other), out var myLast) || now - myLast > SelfDefence
+            || theirStart < fightStart.GetValueOrDefault((me, other), myLast);
     }
 
     private static void Strike(Character attacker, Character victim, bool killed)
@@ -100,6 +123,7 @@ internal static class Security
         var bots = Bots();
         if (bots.Count == 0) return;
 
+        NonLethal(bots);
         Disarm(bots, print);
         Rescue(bots, sub, print);
         Escort(bots, sub, print);
@@ -108,6 +132,27 @@ internal static class Security
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
         && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective);
+
+    /// <summary>
+    /// Against their own crew — a player on a rampage, a bot in psychosis — officers arrest (stun, handcuffs) instead of the game's
+    /// lethal "offensive" mode: the punishment is the ID card and the medic, not a bullet.
+    /// </summary>
+    private static void NonLethal(List<Character> bots)
+    {
+        foreach (var bot in bots)
+        {
+            if (bot.AIController is not HumanAIController { ObjectiveManager: var manager }) continue;
+            foreach (var combat in manager.Objectives.OfType<AIObjectiveCombat>()
+                         .Where(c => c.Mode is AIObjectiveCombat.CombatMode.Offensive or AIObjectiveCombat.CombatMode.Defensive
+                             && c.Enemy is { IsHuman: true, IsDead: false, IsOnPlayerTeam: true })
+                         .ToList())
+            {
+                manager.Objectives.Remove(combat);
+                manager.AddObjective(new AIObjectiveCombat(bot, combat.Enemy, AIObjectiveCombat.CombatMode.Arrest, manager));
+                log($"СБ: {bot.Name} не стреляет в {combat.Enemy.Name} — арест", Color.Orange);
+            }
+        }
+    }
 
     /// <summary>A bot in deep psychosis with a gun: the nearest free officer takes his weapons away.</summary>
     private static void Disarm(List<Character> bots, Action<string, Color?> print)
