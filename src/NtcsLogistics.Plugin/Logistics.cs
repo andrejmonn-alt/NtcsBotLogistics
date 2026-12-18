@@ -344,18 +344,24 @@ internal sealed class Logistics
         if (item.GetComponent<IdCard>() is { } card && !string.IsNullOrEmpty(card.OwnerName))
         {
             item.Drop(medic);
-            var own = card.OwnerName == giver.Name;
-            var person = own ? giver : Character.CharacterList.FirstOrDefault(c => c.Name == card.OwnerName && c.IsHuman && !c.Removed && c.IsOnPlayerTeam);
+            var owner = card.OwnerName.Trim();
+            var own = string.Equals(owner, giver.Name.Trim(), StringComparison.OrdinalIgnoreCase);
+            var person = own ? giver : Character.CharacterList.FirstOrDefault(c => c.IsHuman && !c.Removed && c.IsOnPlayerTeam
+                && (string.Equals(c.Name.Trim(), owner, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Info?.Name?.Trim(), owner, StringComparison.OrdinalIgnoreCase)));
             if (person is null || person.IsDead)
             {
                 medic.Speak($"{card.OwnerName}? Его нет среди живых.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                print($"{medic.Name}: ID-карта «{card.OwnerName}» — такого живого члена экипажа не нашёл", Color.Orange);
                 return;
             }
             if (Justice.CannotDonate(person.Name) is { } why)
             {
                 medic.Speak($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                print($"{medic.Name}: ID-карта {person.Name} — {why}", Color.Orange);
                 return;
             }
+            // A failure earlier this round must not block a fresh hand-over.
+            MedicChore.GivenUp.Remove(person);
             if (medic.AIController is HumanAIController { ObjectiveManager: var manager })
             {
                 manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);

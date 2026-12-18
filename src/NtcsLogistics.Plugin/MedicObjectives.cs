@@ -382,7 +382,10 @@ internal sealed class HarvestObjective : MedicChore
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, 40);
+        // Once the donor sleeps, above NTCS too (its top cases are 90): otherwise the medic starts "treating" the sedated patient
+        // and never carries him. Dangers to the medic himself (fire, water, enemies) still come first.
+        var basePriority = phase is Phase.Carry or Phase.Harvest ? 92 : 40;
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, basePriority);
         return Priority;
     }
 
@@ -414,25 +417,37 @@ internal sealed class HarvestObjective : MedicChore
             case Phase.Inject:
                 if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
                 if (propofol is { Removed: false })
+                {
                     propofol.ApplyTreatment(character, Donor, Donor.AnimController.MainLimb);
-                character.Speak($"{Donor.Name}, спокойно. Сейчас уснёте.", identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                    report($"{character.Name}: уколол {Donor.Name} пропофол, жду, пока уснёт");
+                }
+                else
+                {
+                    // No propofol in this game (vanilla): anesthesia directly.
+                    Blood.AddAffliction(Donor, "anesthesia", 100, character);
+                    report($"{character.Name}: дал {Donor.Name} наркоз, жду, пока уснёт");
+                }
+                character.Speak($"{Donor.Name}, спокойно. Скоро уснёте.", identifier: $"ntcslogistics.harvest.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
                 waited = 0;
                 phase = Phase.WaitAsleep;
                 return;
 
             case Phase.WaitAsleep:
+                // Propofol takes its time; the donor may walk around meanwhile. The medic waits and goes for him once he sleeps.
                 waited += deltaTime;
-                // Without Neurotrauma's propofol (or if it did not take), anesthesia is given directly after a few seconds.
-                if (!Donor.IsIncapacitated && waited > 8) Blood.AddAffliction(Donor, "anesthesia", 100, character);
-                if (propofol is { Removed: false } && waited > 8) Entity.Spawner?.AddItemToRemoveQueue(propofol);
-                if (Donor.IsIncapacitated) phase = Phase.Carry;
-                else if (waited > 20) Fail($"{Donor.Name} не засыпает");
+                if (Donor.IsIncapacitated)
+                {
+                    report($"{character.Name}: {Donor.Name} уснул — несу в медотсек");
+                    phase = Phase.Carry;
+                }
+                else if (waited > 180) Fail($"{Donor.Name} так и не уснул за 3 минуты");
                 return;
 
             case Phase.Carry:
                 if (medbay is null || Donor.CurrentHull == medbay)
                 {
                     if (character.SelectedCharacter == Donor) character.DeselectCharacter();
+                    report($"{character.Name}: {Donor.Name} в медотсеке — инвентаризация");
                     phase = Phase.Harvest;
                     return;
                 }
