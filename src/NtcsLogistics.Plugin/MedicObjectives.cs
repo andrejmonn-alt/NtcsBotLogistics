@@ -347,3 +347,54 @@ internal sealed class StashObjective : MedicChore
         moveObjective = null;
     }
 }
+
+/// <summary>The highest measure, or a voluntary donor: the medic goes to the person and takes the body parts (<see cref="Justice.Carry"/>).</summary>
+internal sealed class HarvestObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics harvest".ToIdentifier();
+    internal override string About => Mode == NtcsLogistics.Core.Harvest.Mode.Sentence ? $"приговор: {Person.Name}" : $"донор: {Person.Name}";
+    internal override Character Target => Person;
+    internal Character Person { get; }
+    internal NtcsLogistics.Core.Harvest.Mode Mode { get; }
+
+    private readonly IReadOnlyList<string> victims;
+
+    internal HarvestObjective(Character character, AIObjectiveManager manager, Character person, NtcsLogistics.Core.Harvest.Mode mode,
+        IReadOnlyList<string> victims, Action<string> report)
+        : base(character, manager, report)
+    {
+        Person = person;
+        Mode = mode;
+        this.victims = victims;
+    }
+
+    /// <summary>Above every other chore of the medic, like the blood draw.</summary>
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, 40);
+        return Priority;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (Person.Removed || Person.IsDead)
+        {
+            Fail($"{Person.Name} уже мёртв — органы погибли");
+            return;
+        }
+        if (!Reach(Person, () => character.CanInteractWith(Person), $"не могу подойти к {Person.Name}")) return;
+
+        character.Speak(Mode == NtcsLogistics.Core.Harvest.Mode.Sentence
+                ? $"Приговор в отношении {Person.Name} приводится в исполнение."
+                : $"{Person.Name}, спасибо. Медицина этого не забудет.",
+            identifier: $"ntcslogistics.harvest.{Person.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        report($"{character.Name}: {Justice.Carry(character, Person, Mode, victims)}");
+        IsCompleted = true;
+    }
+}

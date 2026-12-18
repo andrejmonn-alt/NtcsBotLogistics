@@ -24,7 +24,7 @@
    ```
    powershell -ExecutionPolicy Bypass -File tools\deploy.ps1
    ```
-3. В игре включи **NTCS Bot Logistics** в списке модов (место в списке не важно). В консоли (F3) должна появиться зелёная строка `[NtcsLogistics] v0.9.1 (Client) loaded`.
+3. В игре включи **NTCS Bot Logistics** в списке модов (место в списке не важно). В консоли (F3) должна появиться зелёная строка `[NtcsLogistics] v0.10.0 (Client) loaded`.
 
 ## Проверка
 

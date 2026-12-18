@@ -66,6 +66,7 @@ internal static class Ledger
 
     internal static void Update(float deltaTime)
     {
+        Justice.Update(deltaTime);
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 0.25f;
@@ -121,6 +122,7 @@ internal static class Ledger
         if (attacker is null || attacker == victim || result.Damage <= 0) return;
         if (!attacker.IsHuman || !attacker.IsOnPlayerTeam || !victim.IsOnPlayerTeam) return;
         AttackerOf[victim.Name] = attacker.Name;
+        Justice.OnHit(victim.Name, attacker.Name);
     }
 
     /// <summary>At the end of a round: 5% of the completed missions' rewards go from the crew's bank to the medical fund.</summary>
@@ -154,7 +156,12 @@ internal static class Ledger
 #endif
     }
 
-    internal static void Save(XElement save) => save.Add(new XElement(SaveElement, new XAttribute("fund", Fund)));
+    internal static void Save(XElement save)
+    {
+        var element = new XElement(SaveElement, new XAttribute("fund", Fund));
+        Justice.Save(element);
+        save.Add(element);
+    }
 
     internal static void Load(XElement? loaded)
     {
@@ -163,6 +170,7 @@ internal static class Ledger
         DonorsToPay.Clear();
         var element = loaded?.DescendantsAndSelf(SaveElement).FirstOrDefault();
         if (element is not null && int.TryParse(element.Attribute("fund")?.Value, out var fund)) Fund = fund;
+        Justice.Load(element);
     }
 
     internal static IEnumerable<string> Describe()

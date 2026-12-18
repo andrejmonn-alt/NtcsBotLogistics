@@ -32,6 +32,12 @@ internal sealed class Logistics
         this.print = print;
         Visit = new OutpostVisit(print, DrawBlood);
         Ledger.Handover = OnHandover;
+        Justice.Passed = sentence =>
+        {
+            var text = $"{sentence.Convict} приговорён к высшей мере: {sentence.Reason}. Доставьте его в медотсек связанным.";
+            Medics().FirstOrDefault()?.Speak(text, identifier: $"ntcslogistics.sentence.{sentence.Convict}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            print("ПРИГОВОР: " + text, Color.Red);
+        };
         Ledger.RequestHeard = id => print($"медик просит: {Census.DisplayName(id)} — куплю первым на ближайшей стоянке", Color.LightBlue);
     }
 
@@ -50,6 +56,8 @@ internal sealed class Logistics
         Visit.OnRoundStarted();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
+        if (RunsAi)
+            foreach (var line in Justice.OnRoundStarted()) print(line, Color.LightGreen);
     }
 
     /// <summary>False on a multiplayer client: there the server moves the bots.</summary>
@@ -101,6 +109,17 @@ internal sealed class Logistics
             var manager = ai.ObjectiveManager;
             // On duty in the medical bay counts as free: the duty is dropped when a job turns up.
             var onDuty = manager.Objectives.OfType<StayInMedbayObjective>().ToList();
+
+            // A sentence ready to be carried out comes first of all the medic's own business.
+            if (!manager.Objectives.Any(o => o is HarvestObjective)
+                && manager.CurrentObjective is null or AIObjectiveIdle or StayInMedbayObjective or FabricateObjective or SalvageObjective
+                && ReadyConvict(medic) is { } convict)
+            {
+                manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or MedicChore);
+                manager.AddObjective(new HarvestObjective(medic, manager, convict.Character, Harvest.Mode.Sentence, convict.Sentence.Victims,
+                    m => print(m, Color.Red)));
+                return (true, $"{medic.Name}: приговор {convict.Character.Name} — в исполнение");
+            }
 
             // A body comes before crafting and salvage: those are dropped for it (they are picked up again afterwards).
             if (!manager.Objectives.Any(o => o is MedicChore and not StayInMedbayObjective)
@@ -339,6 +358,24 @@ internal sealed class Logistics
     /// </summary>
     private void OnHandover(Character giver, Character medic, Item item)
     {
+        // His own ID card: he gives himself to medicine.
+        if (item.GetComponent<IdCard>() is { } card && card.OwnerName == giver.Name)
+        {
+            item.Drop(medic);
+            if (Justice.CannotDonate(giver.Name) is { } why)
+            {
+                medic.Speak($"{giver.Name}, {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                return;
+            }
+            if (medic.AIController is HumanAIController { ObjectiveManager: var manager })
+            {
+                manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
+                manager.AddObjective(new HarvestObjective(medic, manager, giver, Harvest.Mode.Voluntary, [], m => print(m, Color.LightBlue)));
+                print($"{medic.Name}: {giver.Name} отдал себя медицине (ID-карта)", Color.LightBlue);
+            }
+            return;
+        }
+
         // Taken from the crew's own stock and brought back: no money, it goes back to the cabinet.
         if (item.HasTag(Census.OwnedTag))
         {
@@ -379,6 +416,18 @@ internal sealed class Logistics
         }
         Ledger.ToStash.Add(item);
         medic.Speak("Принял.", identifier: $"ntcslogistics.accept.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+    }
+
+    /// <summary>A sentenced crewmate who lies in the medical bay handcuffed or unconscious.</summary>
+    private static (Character Character, Justice.Sentence Sentence)? ReadyConvict(Character medic)
+    {
+        if (Justice.Sentences.Count == 0 || FindMedbay(medic) is not { } medbay) return null;
+        foreach (var c in Character.CharacterList)
+        {
+            if (c.IsDead || c.Removed || !c.IsHuman || !Justice.Sentences.TryGetValue(c.Name, out var sentence)) continue;
+            if (c.CurrentHull == medbay && (c.LockHands || c.IsIncapacitated)) return (c, sentence);
+        }
+        return null;
     }
 
     private static List<Character> Medics() => Character.CharacterList

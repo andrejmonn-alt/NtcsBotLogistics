@@ -137,6 +137,7 @@ internal sealed class OutpostVisit
                 print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — личного счёта нет (одиночная игра или бот), не списано", Color.Orange);
                 continue;
             }
+            Justice.AddDebt(fine.Payer, fine.Amount - taken.Value);
             if (taken.Value == 0)
             {
                 print($"стоянка, штраф {fine.Payer}: {fine.Amount} мк за {why} — на личном счёте пусто, взять нечего", Color.Orange);
