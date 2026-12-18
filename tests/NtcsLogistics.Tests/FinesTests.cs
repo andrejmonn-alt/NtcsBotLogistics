@@ -47,11 +47,23 @@ public class FinesTests
     }
 
     [Fact]
-    public void Death_fine_is_100_or_50_for_pressure_and_shared_by_medics()
+    public void Death_fines_depend_on_the_cause()
     {
-        Assert.Equal(100, DeathFines.For(pressure: false));
-        Assert.Equal(50, DeathFines.For(pressure: true));
+        Assert.Equal(150, DeathFines.Classify("Affliction", "cardiacarrest").Fine);
+        Assert.Equal(100, DeathFines.Classify("Affliction", "bloodloss").Fine);
+        Assert.Equal(75, DeathFines.Classify("Affliction", "gunshotwound").Fine);
+        Assert.Equal(50, DeathFines.Classify("Pressure", null).Fine);
+        Assert.Equal(50, DeathFines.Classify("Affliction", "barotrauma").Fine);
+        Assert.Equal(0, DeathFines.Classify("Disconnected", null).Fine);
+        Assert.Equal(100, DeathFines.Classify("Affliction", "something_new").Fine);
         Assert.Equal(75, DeathFines.Each(150, 2));
-        Assert.Equal(0, DeathFines.Each(150, 0));
+    }
+
+    [Fact]
+    public void Premium_is_shared_by_the_savers()
+    {
+        Assert.Equal(50, Premiums.Each(1));
+        Assert.Equal(25, Premiums.Each(2));
+        Assert.Equal(0, Premiums.Each(0));
     }
 }

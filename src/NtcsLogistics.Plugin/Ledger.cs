@@ -36,6 +36,15 @@ internal static class Ledger
     internal static readonly List<(string Name, int Fine, string Cause)> Deaths = new();
     private static readonly HashSet<Character> countedDead = new();
 
+    /// <summary>Saves since the last outpost: the patient and the players who treated him while he was in arrest.</summary>
+    internal static readonly List<(string Patient, IReadOnlyList<string> Savers)> Saves = new();
+
+    /// <summary>Patients in arrest now (or just out of it): when it began, who treated them, since when they are stable.</summary>
+    private static readonly Dictionary<Character, (HashSet<string> Savers, double StableSince)> collapse = new();
+    private static double clock;
+
+    private static bool InArrest(Character c) => Blood.Strength(c, "cardiacarrest") > 0 || Blood.Strength(c, "respiratoryarrest") > 0;
+
     /// <summary>
     /// Items the NTCS medic asked for while treating ("We need …!"), bought first at the next stop. Read from the game's record of what
     /// each bot said recently (identifier "ntcsbotai.need.&lt;item&gt;"), since NTCS has no interface of its own.
@@ -70,6 +79,7 @@ internal static class Ledger
 
     internal static void Update(float deltaTime)
     {
+        clock += deltaTime;
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 0.25f;
@@ -80,6 +90,7 @@ internal static class Ledger
             if (!item.Removed || !item.Prefab.Category.HasFlag(MapEntityCategory.Medical)) continue;
             // Whom the holder had selected a moment ago, while the item was still there (a bot may let go right after applying it).
             var patient = patientThen ?? (holder.SelectedCharacter is { IsHuman: true } selected ? selected : holder);
+            if (!holder.IsBot && collapse.TryGetValue(patient, out var episode) && patient != holder) episode.Savers.Add(holder.Name);
             var price = item.Prefab.DefaultPrice?.Price ?? 0;
             if (price > 0) TreatmentCost[patient.Name] = TreatmentCost.GetValueOrDefault(patient.Name) + price;
         }
@@ -90,11 +101,13 @@ internal static class Ledger
             if (!character.IsHuman || !character.IsOnPlayerTeam || character.Removed) continue;
 
             if (watched.Add(character)) character.OnAttacked += (attacker, result) => OnAttacked(character, attacker, result);
+            TrackCollapse(character);
             if (character.IsDead && countedDead.Add(character) && OnBoard(character))
             {
-                var pressure = character.CauseOfDeath is { } cause
-                    && (cause.Type == CauseOfDeathType.Pressure || cause.Affliction?.Identifier.Value == "barotrauma");
-                Deaths.Add((character.Name, DeathFines.For(pressure), pressure ? "давление" : character.CauseOfDeath?.Affliction?.Name.Value ?? character.CauseOfDeath?.Type.ToString() ?? "?"));
+                var cause = character.CauseOfDeath;
+                var category = DeathFines.Classify(cause?.Type.ToString() ?? "Unknown", cause?.Affliction?.Identifier.Value);
+                var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
+                Deaths.Add((character.Name, category.Fine, what));
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
@@ -126,6 +139,29 @@ internal static class Ledger
         held = now;
         watched.RemoveWhere(c => c.Removed);
         countedDead.RemoveWhere(c => c.Removed);
+    }
+
+    /// <summary>Arrest begins an episode; out of arrest and alive for 30 s ends it as a save; death ends it as nothing.</summary>
+    private static void TrackCollapse(Character c)
+    {
+        if (c.IsDead)
+        {
+            collapse.Remove(c);
+            return;
+        }
+        if (InArrest(c))
+        {
+            if (!collapse.TryGetValue(c, out var ep)) collapse[c] = (new HashSet<string>(), -1);
+            else if (ep.StableSince >= 0) collapse[c] = (ep.Savers, -1);
+            return;
+        }
+        if (!collapse.TryGetValue(c, out var episode)) return;
+        if (episode.StableSince < 0) collapse[c] = (episode.Savers, clock);
+        else if (clock - episode.StableSince >= Premiums.StableSeconds)
+        {
+            collapse.Remove(c);
+            Saves.Add((c.Name, episode.Savers.ToList()));
+        }
     }
 
     private static bool OnBoard(Character character) =>
@@ -198,6 +234,8 @@ internal static class Ledger
         }
         foreach (var drunk in Drunk.Where(d => !TreatmentCost.ContainsKey(d))) yield return $"  {drunk}: был пьян (лечения не было)";
         foreach (var (donor, amount) in DonorsToPay) yield return $"  к выплате донору {donor.Name}: {amount} мк";
+        foreach (var (patient, savers) in Saves)
+            yield return $"  спасён из коллапса {patient}: премия {Premiums.PerSave} мк — {(savers.Count > 0 ? string.Join(", ", savers) : "спас бот, премии нет")}";
         foreach (var (name, fine, cause) in Deaths) yield return $"  погиб на борту {name} ({cause}): штраф медикам {fine} мк";
         if (Requested.Count > 0) yield return $"  медик просил (купить первым): {string.Join(", ", Requested.Select(Census.DisplayName))}";
     }

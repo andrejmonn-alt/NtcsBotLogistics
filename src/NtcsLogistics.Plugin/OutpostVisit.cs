@@ -150,6 +150,32 @@ internal sealed class OutpostVisit
         }
         Ledger.NewTrip();
         CollectDeathFines(campaign);
+        PayPremiums(campaign);
+    }
+
+    /// <summary>50 mk from the fund for each save from collapse, shared by the players who treated the patient.</summary>
+    private void PayPremiums(CampaignMode campaign)
+    {
+        foreach (var (patient, savers) in Ledger.Saves)
+        {
+            var each = Premiums.Each(savers.Count);
+            if (each <= 0)
+            {
+                print($"стоянка, премия: {patient} спасён из коллапса ботом — премии нет", null);
+                continue;
+            }
+            foreach (var saver in savers)
+            {
+                var person = Character.CharacterList.FirstOrDefault(c => c.Name == saver && !c.Removed);
+                if (person is null || !GiveFromFund(campaign, person, each))
+                {
+                    print($"стоянка, премия {saver} за {patient}: {each} мк — не выплачено (нет счёта или в фонде пусто)", null);
+                    continue;
+                }
+                print($"стоянка, премия {saver}: {each} мк за спасение {patient} из коллапса (медфонд {Ledger.Fund} мк)", Color.LightGreen);
+            }
+        }
+        Ledger.Saves.Clear();
     }
 
     /// <summary>Each death on board since the last stop: the player medics pay 100 mk (50 for pressure) into the fund; no debt.</summary>

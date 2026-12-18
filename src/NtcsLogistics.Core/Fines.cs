@@ -39,19 +39,59 @@ public static class Fines
     public static int Collectable(int fine, int balance) => Math.Max(0, Math.Min(fine, balance));
 }
 
-/// <summary>A crewmate died on board: the player medics pay a fixed fine into the medical fund, whatever the cause.</summary>
+/// <summary>
+/// A crewmate died on board: the player medics pay a fine into the medical fund, by what killed him (Neurotrauma and vanilla causes).
+/// What the medic could have caught costs more; what he could do nothing about costs less.
+/// </summary>
 public static class DeathFines
 {
-    public const int Default = 100;
-    /// <summary>Death from pressure (barotrauma, implosion): the medic could do little about it.</summary>
-    public const int Pressure = 50;
+    public sealed record Category(string Name, int Fine);
 
-    public static int For(bool pressure) => pressure ? Pressure : Default;
+    public static readonly Category OrganFailure = new("отказ органа", 150);
+    public static readonly Category BloodLoss = new("кровопотеря и шок", 100);
+    public static readonly Category Poisoning = new("отравление, передозировка", 100);
+    public static readonly Category Trauma = new("травма, ожог, взрыв", 75);
+    public static readonly Category Environment = new("давление, удушье, утопление", 50);
+    public static readonly Category Disconnected = new("вышел из игры", 0);
+    public static readonly Category Other = new("прочее", 100);
 
-    /// <summary>
-    /// Shares the stop's death fines among the player medics, equally; each pays what he has, no debt. Returns what each owes.
-    /// </summary>
+    private static readonly Dictionary<string, Category> ByAffliction = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["heartdamage"] = OrganFailure, ["lungdamage"] = OrganFailure, ["liverdamage"] = OrganFailure, ["kidneydamage"] = OrganFailure,
+        ["organdamage"] = OrganFailure, ["cardiacarrest"] = OrganFailure, ["respiratoryarrest"] = OrganFailure, ["heartattack"] = OrganFailure,
+        ["fibrillation"] = OrganFailure, ["sepsis"] = OrganFailure, ["neurotrauma"] = OrganFailure, ["hypoxemia"] = OrganFailure,
+        ["pneumothorax"] = OrganFailure,
+        ["bloodloss"] = BloodLoss, ["internalbleeding"] = BloodLoss, ["traumaticshock"] = BloodLoss, ["arterialcutbleeding"] = BloodLoss,
+        ["bleeding"] = BloodLoss,
+        ["cyanidepoisoning"] = Poisoning, ["morbusinepoisoning"] = Poisoning, ["sufforinpoisoning"] = Poisoning, ["opiateoverdose"] = Poisoning,
+        ["radiationsickness"] = Poisoning, ["deliriuminepoisoning"] = Poisoning, ["paralysis"] = Poisoning,
+        ["blunttrauma"] = Trauma, ["lacerations"] = Trauma, ["gunshotwound"] = Trauma, ["bitewounds"] = Trauma, ["explosiondamage"] = Trauma,
+        ["burn"] = Trauma, ["internaldamage"] = Trauma, ["fracturedskull"] = Trauma, ["spinalcordinjury"] = Trauma,
+        ["barotrauma"] = Environment, ["oxygenlow"] = Environment,
+    };
+
+    /// <param name="causeType">The game's cause of death type (Pressure, Suffocation, Drowning, Affliction, Disconnected…).</param>
+    /// <param name="afflictionId">The affliction that killed, when there was one.</param>
+    public static Category Classify(string causeType, string? afflictionId) => causeType switch
+    {
+        "Pressure" or "Suffocation" or "Drowning" => Environment,
+        "Disconnected" => Disconnected,
+        _ => afflictionId is not null && ByAffliction.TryGetValue(afflictionId, out var category) ? category : Other,
+    };
+
+    /// <summary>Shares the stop's death fines among the player medics, equally; each pays what he has, no debt.</summary>
     public static int Each(int total, int medics) => medics <= 0 ? 0 : (int)Math.Ceiling(total / (double)medics);
+}
+
+/// <summary>A crewmate pulled back from collapse (cardiac or respiratory arrest) and alive: a small bonus from the fund to the players who treated him.</summary>
+public static class Premiums
+{
+    public const int PerSave = 50;
+
+    /// <summary>Seconds a patient must stay alive and out of arrest for it to count as a save.</summary>
+    public const float StableSeconds = 30;
+
+    public static int Each(int savers) => savers <= 0 ? 0 : PerSave / savers;
 }
 
 /// <summary>Order of business at an outpost, seconds after docking.</summary>
