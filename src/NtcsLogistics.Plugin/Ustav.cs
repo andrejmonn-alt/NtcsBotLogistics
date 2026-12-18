@@ -65,7 +65,9 @@ internal static class Ustav
         float minDurationBetweenSimilar = 0)
     {
         var ch = channel ?? ChannelOf(c);
-        c.Speak($"[К{(int)ch}] {Title(c)} {c.Name}: {text}", delay: delay, identifier: identifier, minDurationBetweenSimilar: minDurationBetweenSimilar);
+        // Someone not of our crew (an RKKF sub's mechanic on a mining trip): marked as such, so nobody takes him for one of ours.
+        var who = c.IsOurCrew() ? $"{Title(c)} {c.Name}" : $"РККФ, {Title(c).ToLowerInvariant()} {c.Name}";
+        c.Speak($"[К{(int)ch}] {who}: {text}", delay: delay, identifier: identifier, minDurationBetweenSimilar: minDurationBetweenSimilar);
     }
 
     /// <summary>The sub's identification code for the radio exchange before docking (art. 26): stable for a sub's name.</summary>

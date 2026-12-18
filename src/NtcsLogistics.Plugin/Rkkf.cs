@@ -126,6 +126,7 @@ internal static class Rkkf
         {
             "rkkfkomarik" => new KomarikVisit(mission, print),
             "rkkfzhuchara" => new ZhucharaVisit(mission, print),
+            "rkkfseimanus" => new SeimanusVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
@@ -199,7 +200,7 @@ internal abstract class RkkfVisit
     internal string Name => Sub.Info?.Name ?? Mission.Prefab.Identifier.Value;
     internal abstract string State { get; }
     internal abstract bool HoldsUs { get; }
-    internal bool Done { get; protected set; }
+    internal bool Done { get; private protected set; }
 
     protected RkkfVisit(SubmarineEncounterMission mission, Action<string, Color?> print)
     {
@@ -345,7 +346,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
 
     internal override string State => phase switch
     {
-        Phase.ToTarget => thalamus is null ? "идёт транзитом через карту" : "идёт к таламусу",
+        Phase.ToTarget => thalamus is null ? "идёт транзитом через карту" : "идёт к таламусу (в эфире не называет)",
         Phase.Study => "изучает таламус",
         Phase.Exit => "уходит к краю карты",
         _ => "атакует",
@@ -406,7 +407,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
                     if (thalamus is not null && Elapsed <= 900)
                     {
                         HoldAt(Sub.WorldPosition);
-                        Say("Прибыли к объекту «таламус». Начинаем исследование, дистанция — безопасная.");
+                        Say("Прибыли в район исследований. Работаем, дистанция — безопасная.");
                         Print($"РККФ: «{Name}» изучает таламус", Color.LightBlue);
                         Go(Phase.Study);
                     }
@@ -439,7 +440,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
         if (hailed || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > 6000) return;
         hailed = true;
         Say($"Подлодка «{Ustav.CallSign(us)}», я исследовательская подлодка РККФ «{Name}», код {Ustav.Code(Sub)}. "
-            + (thalamus is not null ? "Следуем к объекту «таламус» для исследования." : "Следуем транзитом.") + " Стыковка не требуется.");
+            + "Следуем по исследовательскому заданию. Стыковка не требуется.");
         if (OurCommander is { } cmd)
             cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Проход разрешаю.", delay: 5,
                 identifier: "ntcslogistics.rkkfpass".ToIdentifier(), minDurationBetweenSimilar: 30);
@@ -461,6 +462,9 @@ internal sealed class KomarikVisit : RkkfVisit
     private double phaseStart;
     private DockingPort? theirs, ours;
     private bool crateDropped, searchStarted;
+    /// <summary>Our sub is damaged and relations are not bad: the shuttle docks to repair it (plus supplies when excellent).</summary>
+    private bool repair, repairStarted, repairDone;
+    private double repairStart;
 
     internal KomarikVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
 
@@ -484,6 +488,7 @@ internal sealed class KomarikVisit : RkkfVisit
         if (spawn == default) spawn = side.Last();
         Sub.SetPosition(spawn);
         stance = Rkkf.Current;
+        repair = stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && Damage(us).Total > 0;
         CrewOrdersOff();
         if (StartWar()) { Go(Phase.Attack); return true; }
         Go(Phase.Approach);
@@ -587,6 +592,8 @@ internal sealed class KomarikVisit : RkkfVisit
     {
         var purpose = stance switch
         {
+            _ when repair && stance == Rkkf.Stance.Excellent => "ремонт подлодки и доставка снабжения",
+            _ when repair => "ремонт подлодки",
             Rkkf.Stance.Excellent => "доставка снабжения",
             Rkkf.Stance.Bad => "досмотр подлодки",
             _ => "плановый контакт и стоянка",
@@ -602,6 +609,12 @@ internal sealed class KomarikVisit : RkkfVisit
 
     private void Docked(Submarine us)
     {
+        if (repair && !repairDone)
+        {
+            Repair(us);
+            if (!repairDone) return;
+            phaseStart = Timing.TotalTime;   // the stance's own business starts after the repair
+        }
         switch (stance)
         {
             case Rkkf.Stance.Excellent:
@@ -615,6 +628,71 @@ internal sealed class KomarikVisit : RkkfVisit
                 Search(us);
                 break;
         }
+    }
+
+    /// <summary>Holes in our hull (not open hatches) and broken items aboard.</summary>
+    private static (List<Gap> Leaks, List<Item> Broken, int Total) Damage(Submarine us)
+    {
+        var leaks = Gap.GapList.Where(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == us && g.ConnectedDoor is null).ToList();
+        var broken = Item.ItemList.Where(i => i.Submarine == us && i.Repairables.Any() && i.Condition <= 0).ToList();
+        return (leaks, broken, leaks.Count + broken.Count);
+    }
+
+    /// <summary>
+    /// The repair crew — their mechanics and engineers — comes aboard: mechanics weld the holes, and each broken item goes to
+    /// whoever of them is better at it. Up to four minutes; then they return aboard their shuttle.
+    /// </summary>
+    private void Repair(Submarine us)
+    {
+        var crew = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && (c.HasJob("mechanic") || c.HasJob("engineer"))).ToList();
+        var (leaks, broken, total) = Damage(us);
+        if (!repairStarted)
+        {
+            repairStarted = true;
+            repairStart = Timing.TotalTime;
+            if (crew.Count == 0 || total == 0) { repairDone = true; return; }
+            // Tools, so nobody turns back for want of a welder.
+            foreach (var (id, who) in new[] { ("weldingtool", "mechanic"), ("weldingfueltank", "mechanic"), ("screwdriver", "engineer"), ("wrench", "mechanic") })
+                if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var tool))
+                    foreach (var c in crew.Where(c => c.HasJob(who) && c.Inventory?.FindItemByIdentifier(tool.Identifier, recursive: true) is null))
+                        Entity.Spawner?.AddItemToSpawnQueue(tool, c.Inventory);
+            Say($"Ремонтная бригада — на борт. Пробоин: {leaks.Count}, неисправностей: {broken.Count}.");
+            Print($"РККФ: «{Name}» ремонтирует подлодку — пробоин {leaks.Count}, поломок {broken.Count}", Color.LightGreen);
+        }
+        // Hand out the work every tick to whoever is free.
+        foreach (var c in crew)
+        {
+            if (c.AIController is not HumanAIController ai) continue;
+            if (ai.ObjectiveManager.Objectives.Any(o => o is AIObjectiveFixLeak or AIObjectiveRepairItem)) continue;
+            if (c.HasJob("mechanic") && leaks.FirstOrDefault(g => !Assigned(g)) is { } leak)
+            {
+                ai.ObjectiveManager.AddObjective(new AIObjectiveFixLeak(leak, c, ai.ObjectiveManager, isPriority: true));
+                continue;
+            }
+            var item = broken.Where(i => !Assigned(i))
+                .OrderByDescending(i => i.Repairables.Average(r => r.DegreeOfSuccess(c))).FirstOrDefault();
+            if (item is not null) ai.ObjectiveManager.AddObjective(new AIObjectiveRepairItem(c, item, ai.ObjectiveManager, isPriority: true));
+        }
+        if (total > 0 && Timing.TotalTime - repairStart < 240) return;
+
+        // Back aboard the shuttle before the rest.
+        var home = Hull.HullList.FirstOrDefault(h => h.Submarine == Sub);
+        var outside = crew.Where(c => c.Submarine != Sub).ToList();
+        if (outside.Count > 0 && Timing.TotalTime - repairStart < 300 && home is not null)
+        {
+            foreach (var c in outside)
+                if (c.AIController is HumanAIController ai && !ai.ObjectiveManager.Objectives.OfType<AIObjectiveGoTo>().Any(o => o.Target == home))
+                {
+                    ai.ObjectiveManager.Objectives.RemoveAll(o => o is AIObjectiveFixLeak or AIObjectiveRepairItem);
+                    ai.ObjectiveManager.AddObjective(new AIObjectiveGoTo(home, c, ai.ObjectiveManager) { CloseEnough = 100 });
+                }
+            return;
+        }
+        Say(total == 0 ? "Ремонт завершён, повреждений не осталось." : $"Ремонт окончен по времени, осталось повреждений: {total}.");
+        repairDone = true;
+
+        bool Assigned(object target) => Crew.Any(c => c.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o =>
+            (o is AIObjectiveFixLeak f && f.Leak == target) || (o is AIObjectiveRepairItem r && r.Item == target)));
     }
 
     /// <summary>Art. 29 search: the guards walk through rooms of our sub for two minutes, then return aboard.</summary>
@@ -721,4 +799,144 @@ internal sealed class KomarikVisit : RkkfVisit
     private static DockingPort? OurTopPort(Submarine us) => DockingPort.List
         .Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y)
         .OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
+}
+
+/// <summary>
+/// Сейманус, the RKKF mining sub: goes along the main passage from one end of the level to the other, stopping every ~200 m.
+/// At a stop with minerals within 200 m of its hull its mechanics go out with plasma cutters (the same mining trip as ours) and
+/// come back; then it moves on, until the route — or the minerals on it — run out, and disappears at the far end.
+/// Hails once when it passes the crew; its guards take the turrets against monsters and pirates.
+/// </summary>
+internal sealed class SeimanusVisit : RkkfVisit
+{
+    private enum Phase { Travel, Mining, Attack }
+    private Phase phase;
+    private double phaseStart, visitStart;
+    private readonly Queue<Vector2> stops = new();
+    private bool hailed;
+    private int trips;
+
+    internal SeimanusVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
+
+    internal override string State => phase switch
+    {
+        Phase.Travel => $"идёт к следующей остановке (осталось {stops.Count}), вылазок {trips}",
+        Phase.Mining => $"добыча на остановке, вылазок {trips}",
+        _ => "атакует",
+    };
+    internal override bool HoldsUs => false;
+
+    private double Elapsed => Timing.TotalTime - phaseStart;
+    private void Go(Phase next) { phase = next; phaseStart = Timing.TotalTime; }
+
+    private IEnumerable<Character> Mechanics => Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c.HasJob("mechanic"));
+
+    protected override bool Place()
+    {
+        if (Submarine.MainSub is not { } us) return false;
+        var path = Rkkf.MainPath();
+        if (path.Count < 2) return false;
+        var fromWest = new Random().Next(2) == 0;
+        var start = fromWest ? path[0] : path[^1];
+        if (Vector2.Distance(start, us.WorldPosition) < 3000) { fromWest = !fromWest; start = fromWest ? path[0] : path[^1]; }
+        // Stops every ~200 m along the passage, ending at the far end.
+        var ordered = fromWest ? path : Enumerable.Reverse(path).ToList();
+        var last = start;
+        foreach (var p in ordered)
+            if (Vector2.Distance(p, last) > 20000) { stops.Enqueue(p); last = p; }
+        stops.Enqueue(ordered[^1]);
+        Sub.SetPosition(start);
+        visitStart = Timing.TotalTime;
+        CrewOrdersOff();
+        if (StartWar()) { Go(Phase.Attack); return true; }
+        // Each mechanic gets a plasma cutter of his own, so no trip fails for want of one.
+        if (ItemPrefab.Prefabs.TryGet(MiningObjective.Cutter, out var cutter))
+            foreach (var m in Mechanics.Where(m => m.Inventory?.FindItemByIdentifier(MiningObjective.Cutter, recursive: true) is null))
+                Entity.Spawner?.AddItemToSpawnQueue(cutter, m.Inventory);
+        NextStop();
+        return true;
+    }
+
+    internal override void OnOffended()
+    {
+        if (Rkkf.Current != Rkkf.Stance.War || phase == Phase.Attack) return;
+        Say("Нападение на экипаж РККФ! Отвечаем огнём.");
+        TurnHostile();
+        Go(Phase.Attack);
+    }
+
+    private void NextStop()
+    {
+        if (stops.Count == 0) { Hide(); return; }
+        var stop = stops.Dequeue();
+        Travel(Rkkf.Road(Sub.WorldPosition, stop));
+        Go(Phase.Travel);
+    }
+
+    internal override void Update(float deltaTime)
+    {
+        if (Submarine.MainSub is not { } us) { Hide(); return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
+        if (phase == Phase.Attack) return;
+        CrewOrdersOff();
+        ArmTurrets();
+        Hail(us);
+        // A whole level's worth of mining at most: 25 minutes, then off it goes.
+        if (Timing.TotalTime - visitStart > 1500 && phase == Phase.Travel && stops.Count > 1)
+        {
+            var end = stops.Last();
+            stops.Clear();
+            stops.Enqueue(end);
+        }
+
+        switch (phase)
+        {
+            case Phase.Travel:
+                if (Travel() || Elapsed > 600)
+                {
+                    HoldAt(Sub.WorldPosition);
+                    var minerals = Mechanic.Minerals(Sub).ToList();
+                    if (minerals.Count == 0) { NextStop(); break; }
+                    var sent = 0;
+                    foreach (var m in Mechanics)
+                    {
+                        if (m.AIController is not HumanAIController ai || ai.ObjectiveManager.Objectives.Any(o => o is MiningObjective)) continue;
+                        var share = minerals.Skip(sent * MiningObjective.MaxPerTrip).Take(MiningObjective.MaxPerTrip).ToList();
+                        if (share.Count == 0) break;
+                        ai.ObjectiveManager.AddObjective(new MiningObjective(m, ai.ObjectiveManager, share, Sub));
+                        sent++;
+                        trips++;
+                    }
+                    if (sent == 0) { NextStop(); break; }
+                    Say($"Остановка для добычи: минералов в радиусе 200 м — {minerals.Count}. Механики — за борт.");
+                    Print($"РККФ: «{Name}» встал на добычу — минералов {minerals.Count}, вышло механиков {sent}", Color.LightBlue);
+                    Go(Phase.Mining);
+                }
+                break;
+
+            case Phase.Mining:
+                HoldAt(Sub.WorldPosition);
+                var busy = Mechanics.Any(m => m.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o => o is MiningObjective));
+                if (!busy || Elapsed > 540)
+                {
+                    // More within reach? Another round; otherwise move on.
+                    if (busy || Mechanic.Minerals(Sub).Count() == 0 || Elapsed > 540) NextStop();
+                    else Go(Phase.Travel);
+                }
+                break;
+        }
+    }
+
+    /// <summary>Art. 26 in passing: identification and task, no docking.</summary>
+    private void Hail(Submarine us)
+    {
+        if (hailed || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > 6000) return;
+        hailed = true;
+        Say($"Подлодка «{Ustav.CallSign(us)}», я добывающая подлодка РККФ «{Name}», код {Ustav.Code(Sub)}. "
+            + "Ведём добычу минералов по маршруту, механики могут быть за бортом. Стыковка не требуется.");
+        if (OurCommander is { } cmd)
+            cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Работайте, держим дистанцию.", delay: 5,
+                identifier: "ntcslogistics.rkkfmine".ToIdentifier(), minDurationBetweenSimilar: 30);
+        Print($"РККФ: «{Name}» вышел на связь — добыча по маршруту", Color.LightBlue);
+    }
 }
