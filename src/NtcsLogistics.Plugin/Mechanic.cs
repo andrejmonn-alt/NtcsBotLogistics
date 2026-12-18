@@ -15,7 +15,7 @@ internal static class Mechanic
     private const string Job = "mechanic";
     private const float Interval = 5;
 
-    /// <summary>How far from the submarine minerals are collected.</summary>
+    /// <summary>How far from the submarine's hull (its outer edge, not its centre) minerals are collected: 30 m.</summary>
     internal const float Range = 3000;
     /// <summary>No mining while a hostile creature is this close to the submarine.</summary>
     internal const float DangerRange = 2500;
@@ -62,10 +62,10 @@ internal static class Mechanic
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub)) { line = "есть пробоины — сначала их"; return false; }
         if (Character.CharacterList.Any(c => !c.IsDead && c.AIController is EnemyAIController
-                && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < DangerRange))
+                && DistanceToHull(sub, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
 
-        var minerals = Minerals(sub.WorldPosition).Take(MiningObjective.MaxPerTrip).ToList();
+        var minerals = Minerals(sub).Take(MiningObjective.MaxPerTrip).ToList();
         if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет"; return false; }
 
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
@@ -74,12 +74,24 @@ internal static class Mechanic
         return true;
     }
 
-    /// <summary>Minerals lying in the level (not in a submarine, not carried), nearest first.</summary>
-    internal static IEnumerable<Item> Minerals(Vector2 from) => Item.ItemList
+    /// <summary>Minerals lying in the level (not in a submarine, not carried) within range of the hull, nearest first.</summary>
+    internal static IEnumerable<Item> Minerals(Submarine sub) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine is null && i.ParentInventory is null
             && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value)
-            && Vector2.Distance(i.WorldPosition, from) < Range)
-        .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, from));
+            && DistanceToHull(sub, i.WorldPosition) < Range)
+        .OrderBy(i => DistanceToHull(sub, i.WorldPosition));
+
+    /// <summary>Distance from a point to the submarine's outer edge (0 inside it).</summary>
+    internal static float DistanceToHull(Submarine sub, Vector2 point)
+    {
+        var b = sub.Borders;
+        if (b.Width == 0) return Vector2.Distance(point, sub.WorldPosition);
+        float left = sub.WorldPosition.X + b.X, right = left + b.Width;
+        float top = sub.WorldPosition.Y + b.Y, bottom = top - b.Height;
+        var dx = Math.Max(Math.Max(left - point.X, 0), point.X - right);
+        var dy = Math.Max(Math.Max(bottom - point.Y, 0), point.Y - top);
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
 }
 
 /// <summary>Swims to each mineral, pulls it off the wall into the inventory, then returns aboard and leaves the haul on the floor.</summary>
@@ -126,7 +138,8 @@ internal sealed class MiningObjective : AIObjective
         elapsed += deltaTime;
         if (subObjectives.Any()) return;
 
-        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear()))
+        // Back when done, out of time, in danger, or when the submarine starts to leave (a little drift from the airlock water is fine).
+        if (!returning && (elapsed > MaxSeconds || targets.Count == 0 || DangerNear() || home.Velocity.Length() > 3f))
             returning = true;
 
         if (returning)
