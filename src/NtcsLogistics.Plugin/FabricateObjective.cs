@@ -107,7 +107,7 @@ internal sealed class FabricateObjective : AIObjective
                 constructor: () => new AIObjectiveMoveItem(character, unit, objectiveManager,
                     sourceContainer: unit.Container?.GetComponent<ItemContainer>(), targetContainer: fabricator.InputContainer)
                 {
-                    Equip = true,
+                    Equip = false,
                 },
                 onCompleted: () => RemoveSubObjective(ref moveObjective),
                 onAbandon: () => Fail($"не смог донести: {Census.DisplayName(ingredient.ItemId)}"));
@@ -174,7 +174,7 @@ internal sealed class FabricateObjective : AIObjective
         {
             TryAddSubObjective(ref moveObjective,
                 constructor: () => new AIObjectiveMoveItem(character, product, objectiveManager,
-                    sourceContainer: fabricator.OutputContainer, targetContainer: cabinet) { Equip = true },
+                    sourceContainer: fabricator.OutputContainer, targetContainer: cabinet) { Equip = false },
                 onCompleted: () => RemoveSubObjective(ref moveObjective),
                 onAbandon: () => Fail("не смог отнести в медшкаф"));
             return;

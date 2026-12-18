@@ -98,7 +98,7 @@ internal sealed class SalvageObjective : AIObjective
 
         TryAddSubObjective(ref moveObjective,
             constructor: () => new AIObjectiveMoveItem(character, unit, objectiveManager,
-                sourceContainer: unit.Container?.GetComponent<ItemContainer>(), targetContainer: deconstructor.InputContainer) { Equip = true },
+                sourceContainer: unit.Container?.GetComponent<ItemContainer>(), targetContainer: deconstructor.InputContainer) { Equip = false },
             onCompleted: () =>
             {
                 RemoveSubObjective(ref moveObjective);

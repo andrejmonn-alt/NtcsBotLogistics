@@ -54,8 +54,9 @@ internal static class Outpost
     }
 
     /// <summary>
-    /// Buys, first, what the medic asked for while treating, with no limit, from the medical fund only; then what the plans cannot
-    /// make, within the budget, from the medical fund first and the rest from the crew's bank.
+    /// Buys, first, what the medic asked for while treating, with no limit, from the medical fund only; then medicines below their
+    /// minimum that cannot be made on board, ready-made, from the fund, up to half of it; then raw materials for the rest, within
+    /// the budget, from the medical fund first and the rest from the crew's bank.
     /// Bought items are put into a medicine cabinet (or at the medic's feet).
     /// </summary>
     internal static (IReadOnlyList<TradeLine> Bought, int FromFund, int FromBank) BuyMissing(CampaignMode campaign, IEnumerable<SupplyPlan> plans, Character medic, int budget)
@@ -106,9 +107,20 @@ internal static class Outpost
         Pay(Trade.Buy(requested, OfferFor, Ledger.Fund), fundOnly: true);
         foreach (var line in bought) Ledger.Requested.Remove(line.ItemId);
 
-        // 2. The rest of what cannot be made: within the limit per stop, from the fund first, then the crew's bank.
+        // 2. Medicines below their minimum that cannot be made from what is on board: bought ready-made, worst shortage first,
+        //    from the fund only, up to half of what is in it (the other half stays for emergencies and requests).
+        var planList = plans.ToList();
+        var readyMade = planList.Where(p => !p.Complete && p.Wanted > 0 && !Ledger.Requested.Contains(p.ItemId))
+            .Select(p => (p.ItemId, p.Wanted))
+            .ToList();
+        var before = bought.Count;
+        Pay(Trade.Buy(readyMade, OfferFor, Ledger.Fund / 2), fundOnly: true);
+        var boughtReady = bought.Skip(before).Select(l => l.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // 3. Raw materials for the rest: within the limit per stop, from the fund first, then the crew's bank.
         var alreadyBought = bought.Select(l => l.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var rest = Trade.Wanted(plans).Where(w => !alreadyBought.Contains(w.ItemId)).ToList();
+        var rest = Trade.Wanted(planList.Where(p => !boughtReady.Contains(p.ItemId)))
+            .Where(w => !alreadyBought.Contains(w.ItemId)).ToList();
         Pay(Trade.Buy(rest, OfferFor, Math.Min(budget, Ledger.Fund + campaign.Bank.Balance)), fundOnly: false);
 
         return (bought, fromFund, fromBank);
