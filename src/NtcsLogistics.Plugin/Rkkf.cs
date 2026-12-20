@@ -99,10 +99,49 @@ internal static class Rkkf
         var missions = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).OfType<SubmarineEncounterMission>()
             .Where(m => m.Prefab.Tags.Contains(Tag)).ToList();
         if (missions.Count == 0)
-            return "игра не добавила подлодку РККФ на этот уровень (подлодки добавляются только на новые маршруты после установки мода)";
+            return "подлодки РККФ на этом уровне нет: она назначается на маршрут, когда на аванпосте выбран следующий пункт (с версии 0.31 — на следующем же переходе)";
         if (missions.All(m => m.MissionSub is null))
             return $"подлодка РККФ ({missions[0].Prefab.Identifier}) не загрузилась — нет файла подлодки в моде (переустанови мод через deploy.ps1)";
         return null;
+    }
+
+    private static float routeTimer;
+
+    /// <summary>
+    /// The RKKF sub of the next route level. The game's automatic missions never give one to RKKF: it only places a faction's mission
+    /// on a route that starts or ends at that faction's outpost, and RKKF has no outposts. So, at an outpost, once the next destination
+    /// is chosen, one RKKF encounter (a random one of the three) is put on that route by hand, as a hidden mission (ShowInMenus=false)
+    /// of the current location and selected: the game then loads its sub (hidden above the level) with the next level, on the server
+    /// and on every client (the current location's missions and the selection are sent to the clients).
+    /// </summary>
+    private static void PrepareRoute(float deltaTime)
+    {
+        routeTimer -= deltaTime;
+        if (routeTimer > 0) return;
+        routeTimer = 2;
+        if (GameMain.GameSession?.Campaign is not { Map: { } map } campaign || Level.Loaded is not { Type: LevelData.LevelType.Outpost }) return;
+        if (map.CurrentLocation is not { } here || map.SelectedLocation is not { } next || next == here) return;
+        if (here.Connections.Find(c => c.OtherLocation(here) == next) is not { } route) return;
+        var changed = false;
+        var mission = here.AvailableMissions.FirstOrDefault(m => m.Prefab.Tags.Contains(Tag) && m.Locations.Contains(next));
+        if (mission is null)
+        {
+            var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
+            if (prefabs.Count == 0) return;
+            mission = here.ForceUnlockMission(prefabs[random.Next(prefabs.Count)], route);
+            if (mission is null) return;
+            changed = true;
+            Log($"РККФ: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
+        }
+        if (!here.SelectedMissions.Contains(mission))
+        {
+            // Also after a player's own choice of missions: the clients send the whole selection, which drops this hidden one.
+            here.SelectMission(mission);
+            changed = true;
+        }
+#if SERVER
+        if (changed && campaign is MultiPlayerCampaign mp) mp.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
+#endif
     }
 
     /// <summary>The console output (set on every update), for messages from event handlers.</summary>
@@ -116,6 +155,7 @@ internal static class Rkkf
         if (tick < 0.25f) return;
         deltaTime = tick;
         tick = 0;
+        PrepareRoute(deltaTime);
         if (GameMain.GameSession?.Campaign is null || Submarine.MainSub is null || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
             return;
         roundTime += deltaTime;
