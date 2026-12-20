@@ -99,6 +99,7 @@ internal static class Security
 
         var officer = Bots().OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
         if (officer is null) return;
+        log($"СБ: {attacker.Name} {(killed ? "убил" : "ударил")} {victim.Name} — нарушение {count}/{Strikes}", Color.Orange);
         if (!killed && count < Strikes)
         {
             var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."

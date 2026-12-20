@@ -97,10 +97,17 @@ internal static class Ustav
     /// any headset channel. The game's server-message parser treats '/', '=' and '~' as markup, so they are replaced.
     /// </summary>
     /// <summary>
-    /// Was anyone hurt by this attack? NT's wounds are its own afflictions, some of which take no vitality, so the game's damage figure
-    /// can read 0 for a real blow: any affliction the attack left counts too.
+    /// Was anyone hurt by this attack? Only wounds count — damage, bleeding, burns, poison — never a medicine. Treatment is no attack:
+    /// the health interface, the surgery tools and an item applied to a patient do not go through the game's attacks at all; and a
+    /// blow struck with a medical item in hand (a syringe stuck into a patient) is not counted either.
     /// </summary>
-    internal static bool Hurt(AttackResult result) => result.Damage > 0 || result.Afflictions?.Any(a => a.Strength > 0) == true;
+    internal static bool Hurt(Character attacker, AttackResult result)
+    {
+        if (attacker.HeldItems.Any(i => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier()))) return false;
+        return result.Damage > 0 || result.Afflictions?.Any(a => a.Strength > 0 && !a.Prefab.IsBuff
+            && (a.Prefab.AfflictionType == "damage" || a.Prefab.AfflictionType == "bleeding" || a.Prefab.AfflictionType == "burn"
+                || a.Prefab.AfflictionType == "poison")) == true;
+    }
 
     /// <summary>A notice on one player's screen only (a warning to him), whatever his headset channel. A bot gets nothing.</summary>
     internal static void Notice(Character player, string text)

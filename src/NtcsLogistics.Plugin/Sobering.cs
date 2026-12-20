@@ -75,7 +75,7 @@ internal static class Sobering
             c.OnAttacked += (attacker, result) =>
             {
                 if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman || !attacker.IsOurCrew()) return;
-                if (!Ustav.Hurt(result) || victim.IsHostile() || victim.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
+                if (!Ustav.Hurt(attacker, result) || victim.IsHostile() || victim.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
                 if (assaults.ContainsKey(victim.ID)) return;                         // he struck first
                 if (attacker.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o =>
                         o is AIObjectiveCombat { Mode: AIObjectiveCombat.CombatMode.Arrest } a && a.Enemy == victim || o is DrunkArrestObjective d && d.Target == victim))

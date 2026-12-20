@@ -159,6 +159,9 @@ internal sealed class OutpostVisit
             Ledger.Fund += taken.Value;
             print($"стоянка, штраф {fine.Payer}: {taken} из {fine.Amount} мк за {why} → медфонд ({Ledger.Fund} мк)", Color.Orange);
             medic.Report($"{fine.Payer}, с вас {taken} мк за лечение.", identifier: $"ntcslogistics.fine.{fine.Payer}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            // The radio goes by headset channel: the payer also sees it on his own screen.
+            if (Character.CharacterList.FirstOrDefault(c => c.Name == fine.Payer && !c.Removed) is { } payer)
+                Ustav.Notice(payer, $"Медфонд: штраф {taken} мк — {why}.");
         }
         Ledger.NewTrip();
         CollectDeathFines(campaign);
