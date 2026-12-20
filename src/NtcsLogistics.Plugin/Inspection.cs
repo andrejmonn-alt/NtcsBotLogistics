@@ -55,7 +55,7 @@ internal static class Inspection
         {
             var mine = rooms.Where((_, k) => k % squad.Count == i).ToList();
             if (squad[i].AIController is HumanAIController ai)
-                ai.ObjectiveManager.AddObjective(new InspectObjective(squad[i], ai.ObjectiveManager, mine, print));
+                ai.ObjectiveManager.AddObjective(new InspectObjective(squad[i], ai.ObjectiveManager, mine, print, Outpost.Docked, "Досмотр аванпоста"));
         }
         var line = $"Досмотр аванпоста: на борт поднимается военный отряд ({squad.Count} чел.). Ищут краденое и экстракт каликса.";
         Ustav.Banner(line);
@@ -95,16 +95,26 @@ internal sealed class InspectObjective : AIObjective
     private readonly Queue<Hull> rooms;
     private readonly Hull? homeHull;
     private readonly Action<string, Color?> log;
+    private readonly Func<bool> stillOn;
+    private readonly string title;
     private AIObjectiveGoTo? walk;
     private float pause, elapsed;
     private bool returning;
 
-    internal InspectObjective(Character character, AIObjectiveManager manager, IEnumerable<Hull> rooms, Action<string, Color?> log)
+    /// <summary>Done (searched his rooms and back home, or gave up).</summary>
+    internal bool Finished => IsCompleted || Abandon;
+
+    /// <param name="stillOn">While false the search is called off (the outpost undocked, the patrol turned hostile).</param>
+    /// <param name="title">Who searches, for the closing notice ("Досмотр аванпоста").</param>
+    internal InspectObjective(Character character, AIObjectiveManager manager, IEnumerable<Hull> rooms, Action<string, Color?> log,
+        Func<bool> stillOn, string title)
         : base(character, manager, priorityModifier: 1)
     {
         this.rooms = new Queue<Hull>(rooms);
         homeHull = character.CurrentHull;
         this.log = log;
+        this.stillOn = stillOn;
+        this.title = title;
     }
 
     protected override float GetPriority()
@@ -123,7 +133,7 @@ internal sealed class InspectObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (elapsed > 420 || !Outpost.Docked()) { Finish(); return; }
+        if (elapsed > 420 || !stillOn()) { Finish(); return; }
         if (subObjectives.Any()) return;
         if (pause > 0) { pause -= deltaTime; return; }
 
@@ -156,7 +166,7 @@ internal sealed class InspectObjective : AIObjective
             && a.ObjectiveManager.Objectives.OfType<InspectObjective>().Any(o => !o.IsCompleted && !o.Abandon));
         if (stillWorking) return;
         var result = Inspection.Seized.Count == 0 ? "нарушений нет" : $"изъято: {string.Join(", ", Inspection.Seized.GroupBy(s => s).Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count()}" : g.Key))}";
-        Ustav.Banner($"Досмотр аванпоста окончен — {result}.");
+        Ustav.Banner($"{title} окончен — {result}.");
         log($"досмотр окончен — {result}", Color.Orange);
     }
 

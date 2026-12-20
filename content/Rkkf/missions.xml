@@ -255,4 +255,53 @@
     <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
+  <!--
+    Патрульное судно коалиции — челнок Коалиции. On a route level instead of the RKKF sub (half the crossings; the campaign's first one
+    for sure). Comes out somewhere on the main passage, orders our sub to stop for a search, docks on top of it as the Komarik does;
+    its guards walk our rooms for a couple of minutes (stolen goods, calyx extract), go back, undock and leave. Fired upon, it fights.
+    The sub file is copied in by tools/deploy.ps1 from LocalMods (Rkkf/subs.txt).
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="coalitionpatrol"
+    tags="coalitionpatrol,ntcsvisit"
+    faction="coalition"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Patrol"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir%/Rkkf/Subs/Патрульное судно коалиции.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="patrolcaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="patrolguard" minamount="3" maxamount="3"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="patrolcaptain">
+        <Character identifier="coalitioncaptain" from="combatmissioncoalitionnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="patrolguard">
+        <Character identifier="coalitionsecurityrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="40"/>
+        <Character identifier="coalitionsecuritygunner" from="combatmissioncoalitionnpcs" preferreddifficulty="60"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="60,120,220"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
 </Missions>

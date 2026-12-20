@@ -19,7 +19,17 @@ internal static class Rkkf
     internal static readonly string[] StanceNames = ["отличные", "нормальные", "плохие", "война"];
 
     internal static readonly Identifier Tag = "rkkfsub".ToIdentifier();
+    /// <summary>The Coalition's patrol shuttle: on a route level instead of the RKKF sub, never together with it.</summary>
+    internal static readonly Identifier PatrolTag = "coalitionpatrol".ToIdentifier();
     internal const float SpawnInterval = 600;
+    /// <summary>Chance that a crossing gets the Coalition patrol instead of an RKKF sub.</summary>
+    internal const double PatrolChance = 0.5;
+    /// <summary>Has the patrol ever come out in this campaign (kept with the campaign)? The first crossing gets it for sure.</summary>
+    internal static bool PatrolSeen;
+    /// <summary>When the patrol comes out on this level (2–6 minutes in).</summary>
+    private static float patrolDue = 240;
+
+    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag);
 
     private static float clock;
     private static RkkfVisit? active;
@@ -41,6 +51,9 @@ internal static class Rkkf
     /// <summary>While a visit needs our sub to stand still (talks, docking, docked), the navigator holds position.</summary>
     internal static bool HoldUs => active?.HoldsUs == true;
 
+    /// <summary>The visit in play now, if any.</summary>
+    internal static RkkfVisit? Active => active;
+
     internal static void OnRoundStarted()
     {
         RkkfLang.Reset();
@@ -51,6 +64,7 @@ internal static class Rkkf
         clock = 0;
         active = null;
         visitedThisRound = false;
+        patrolDue = 120 + (float)random.NextDouble() * 240;
     }
 
     internal static void OnRoundEnded()
@@ -104,7 +118,7 @@ internal static class Rkkf
         if (!MissionPrefab.Prefabs.Any(m => m.Tags.Contains("rkkfencounter".ToIdentifier())))
             return "задания РККФ не загружены — файл Rkkf/missions.xml не прочитан";
         var missions = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).OfType<SubmarineEncounterMission>()
-            .Where(m => m.Prefab.Tags.Contains(Tag)).ToList();
+            .Where(m => IsVisit(m.Prefab)).ToList();
         if (missions.Count == 0)
             return "подлодки РККФ на этом уровне нет: она назначается на маршрут, когда на аванпосте выбран следующий пункт (с версии 0.31 — на следующем же переходе)";
         if (missions.All(m => m.MissionSub is null))
@@ -134,13 +148,16 @@ internal static class Rkkf
         // Which sub sails this crossing: drawn anew for every stop (and for every change of destination). An unlocked encounter stays
         // in the location's list, so taking "the one already there" kept sending the same sub down the same route every time.
         var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
-        if (prefabs.Count == 0) return;
-        if (drawnFor != (here, next) || drawn is null || !prefabs.Contains(drawn))
+        var patrol = MissionPrefab.Prefabs.FirstOrDefault(m => m.Tags.Contains(PatrolTag));
+        if (prefabs.Count == 0 && patrol is null) return;
+        if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || drawn == patrol))
         {
             drawnFor = (here, next);
-            drawn = prefabs[random.Next(prefabs.Count)];
+            // Either the Coalition patrol or an RKKF sub, never both: the patrol on the campaign's first crossing, then on half of them.
+            var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || random.NextDouble() < PatrolChance);
+            drawn = takePatrol ? patrol : prefabs[random.Next(prefabs.Count)];
         }
-        foreach (var other in here.SelectedMissions.Where(m => m.Prefab.Tags.Contains(Tag) && m.Prefab != drawn).ToList())
+        foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
         {
             here.DeselectMission(other);
             changed = true;
@@ -151,7 +168,7 @@ internal static class Rkkf
             mission = here.ForceUnlockMission(drawn, route);
             if (mission is null) return;
             changed = true;
-            Log($"РККФ: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
+            Log($"{(mission.Prefab == patrol ? "Коалиция" : "РККФ")}: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
         }
         if (!here.SelectedMissions.Contains(mission))
         {
@@ -189,7 +206,7 @@ internal static class Rkkf
                 (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
                     ?.Speak($"[РККФ, диагностика] {problem}.", identifier: "ntcslogistics.rkkfdiag".ToIdentifier(), minDurationBetweenSimilar: 60);
             }
-            else print($"РККФ: на уровне есть подлодка, выйдет через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста", Color.LightBlue);
+            else print($"{(PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста", Color.LightBlue);
         }
         if (active is not null)
         {
@@ -198,7 +215,7 @@ internal static class Rkkf
             ReportStatus(deltaTime);
             if (active.Done)
             {
-                (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: подлодка РККФ «{active.Name}» ушла с уровня.", channel: Channel.Command,
+                (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} ушла с уровня.", channel: Channel.Command,
                     identifier: "ntcslogistics.rkkfgone".ToIdentifier(), minDurationBetweenSimilar: 30);
                 active = null;
             }
@@ -206,7 +223,7 @@ internal static class Rkkf
         }
         if (visitedThisRound || Outpost.Docked()) return;
         clock += deltaTime;
-        if (clock < SpawnInterval) return;
+        if (clock < Due) return;
         clock = 0;
         var result = Spawn(null, print);
         if (active is not null) return;
@@ -215,8 +232,13 @@ internal static class Rkkf
         print(result, Color.Orange);
         (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
             ?.Speak($"[РККФ, диагностика] {result}", identifier: "ntcslogistics.rkkfspawnfail".ToIdentifier(), minDurationBetweenSimilar: 120);
-        clock = SpawnInterval - 60;
+        clock = Due - 60;
     }
+
+    private static bool PatrolWaiting => Waiting().Any(m => m.Prefab.Tags.Contains(PatrolTag));
+
+    /// <summary>The RKKF comes out 10 minutes into the level, the Coalition patrol 2–6 minutes in.</summary>
+    private static float Due => PatrolWaiting ? patrolDue : SpawnInterval;
 
     private static readonly Identifier IdCardTag = "identitycard".ToIdentifier();
 
@@ -283,7 +305,7 @@ internal static class Rkkf
 
     private static IEnumerable<SubmarineEncounterMission> Waiting() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
         .OfType<SubmarineEncounterMission>()
-        .Where(m => m.Prefab.Tags.Contains(Tag) && m.MissionSub is not null)
+        .Where(m => IsVisit(m.Prefab) && m.MissionSub is not null)
         // Hidden ones first; one the game itself already put into the level (not hidden) can still be taken over.
         .OrderBy(m => Hidden(m.MissionSub!) ? 0 : 1);
 
@@ -299,7 +321,7 @@ internal static class Rkkf
             || (m.MissionSub?.Info?.Name ?? "").Contains(which, StringComparison.OrdinalIgnoreCase)).ToList();
         if (waiting.Count == 0)
         {
-            var any = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Where(m => m.Prefab.Tags.Contains(Tag)).ToList();
+            var any = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Where(m => IsVisit(m.Prefab)).ToList();
             return any.Count == 0
                 ? "РККФ: на этом уровне нет задания РККФ (оно ставится на маршрут, когда на аванпосте выбран следующий пункт)"
                 : $"РККФ: задание есть ({any[0].Prefab.Identifier}), но его подлодка не загрузилась — нет файла подлодки в моде (переустанови через deploy.ps1)";
@@ -313,13 +335,16 @@ internal static class Rkkf
             "rkkfzhuchara" => new ZhucharaVisit(mission, print),
             "rkkfseimanus" => new SeimanusVisit(mission, print),
             "rkkflegat" => new LegatVisit(mission, print),
+            "coalitionpatrol" => new PatrolVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
         if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень — {visit.Failure}";
         active = visit;
         visitedThisRound = true;
-        var line = $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
+        if (visit is PatrolVisit) PatrolSeen = true;
+        var line = visit is PatrolVisit ? $"Коалиция: на уровне появился патруль «{visit.Name}»"
+            : $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
         print(line, Color.LightBlue);
         return line;
     }
@@ -336,14 +361,16 @@ internal static class Rkkf
     }
 
     internal static void Save(XElement parent) =>
-        parent.Add(new XElement("Rkkf", new XAttribute("grudge", Grudge), new XAttribute("war", AtWar)));
+        parent.Add(new XElement("Rkkf", new XAttribute("grudge", Grudge), new XAttribute("war", AtWar), new XAttribute("patrolseen", PatrolSeen)));
 
     internal static void Load(XElement? parent)
     {
         Grudge = 0;
         AtWar = false;
+        PatrolSeen = false;
         var e = parent?.Element("Rkkf");
         if (e is null) return;
+        if (bool.TryParse(e.Attribute("patrolseen")?.Value, out var p)) PatrolSeen = p;
         if (int.TryParse(e.Attribute("grudge")?.Value, out var g)) Grudge = g;
         if (bool.TryParse(e.Attribute("war")?.Value, out var w)) AtWar = w;
     }
@@ -428,6 +455,10 @@ internal abstract class RkkfVisit
     internal Vector2 Position => Sub.WorldPosition;
     internal abstract string State { get; }
     internal abstract bool HoldsUs { get; }
+    /// <summary>How the radio names it ("подлодка РККФ «…»").</summary>
+    internal virtual string Who => $"подлодка РККФ «{Name}»";
+    /// <summary>An RKKF crew: their own names and languages, rifles for all, relations with the RKKF.</summary>
+    protected virtual bool Rkkfish => true;
     internal bool Done { get; private protected set; }
 
     protected RkkfVisit(SubmarineEncounterMission mission, Action<string, Color?> print)
@@ -443,14 +474,14 @@ internal abstract class RkkfVisit
         Crew.AddRange(Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.Submarine == Sub));
         // The same sub (and crew) comes back after each visit: listen to each crew member only once.
         // Names of the sub's people (on the server; in multiplayer the radio lines carry them, the name tags may keep the old ones).
-        RkkfLang.NameCrew(Crew, Lang, Named);
+        if (Rkkfish) RkkfLang.NameCrew(Crew, Lang, Named);
         Rkkf.GrantAccess(Crew);
-        Arm();
+        if (Rkkfish) Arm();
         PowerUp();
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
-                if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Offend(attacker, c, Rkkf.Log);
+                if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Active?.CrewHurt(attacker, c);
             };
         Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
         if (Helm is null) { Failure = "на подлодке нет штурвала (навигационного терминала), вести её нечем"; return false; }
@@ -469,6 +500,9 @@ internal abstract class RkkfVisit
 
     /// <summary>Relations just dropped because of an attack.</summary>
     internal virtual void OnOffended() { }
+
+    /// <summary>One of our crew hurt one of theirs.</summary>
+    internal virtual void CrewHurt(Character attacker, Character victim) => Rkkf.Offend(attacker, victim, Rkkf.Log);
 
     protected Character? Commander => Crew.Where(c => !c.IsDead && !c.IsIncapacitated)
         .OrderBy(c => c.HasJob("captain") ? 0 : 1).FirstOrDefault();
@@ -1469,11 +1503,15 @@ internal sealed class KomarikVisit : RkkfVisit
         return ours!.Item.WorldPosition + new Vector2(0, ours.DockedDistance) - offset;
     }
 
-    private DockingPort? LowerPort() => DockingPort.List
-        .Where(p => p.Item.Submarine == Sub && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y < Sub.WorldPosition.Y)
+    private DockingPort? LowerPort() => LowerPortOf(Sub);
+
+    /// <summary>A sub's free bottom docking port (the one it lands on another sub with).</summary>
+    internal static DockingPort? LowerPortOf(Submarine sub) => DockingPort.List
+        .Where(p => p.Item.Submarine == sub && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y < sub.WorldPosition.Y)
         .OrderBy(p => p.Item.WorldPosition.Y).FirstOrDefault();
 
-    private static DockingPort? OurTopPort(Submarine us) => DockingPort.List
+    /// <summary>Our sub's free top docking port (the upper hatch).</summary>
+    internal static DockingPort? OurTopPort(Submarine us) => DockingPort.List
         .Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y)
         .OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
 }
