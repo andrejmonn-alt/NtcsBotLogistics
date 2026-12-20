@@ -102,14 +102,18 @@ internal static class Ledger
 
             if (watched.Add(character)) character.OnAttacked += (attacker, result) => OnAttacked(character, attacker, result);
             TrackCollapse(character);
+            PollAttackers(character);
             if (character.IsDead && countedDead.Add(character) && OnBoard(character))
             {
                 var cause = character.CauseOfDeath;
                 var category = DeathFines.Classify(cause?.Type.ToString() ?? "Unknown", cause?.Affliction?.Identifier.Value);
                 var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
                 Deaths.Add((character.Name, category.Fine, what));
-                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {cause?.Killer?.Name ?? "нет (по данным игры)"}", null);
-                if (cause?.Killer is { } killer && killer != character && killer.IsHuman && killer.IsOurCrew()) Security.OnKilled(character, killer);
+                // The game names a killer only for some deaths (a bleed-out often has none): then whoever hurt him last, within a minute.
+                var killerOf = cause?.Killer is { } k && k != character ? k
+                    : Timing.TotalTime - character.LastDamageTime < 60 && character.LastAttacker is { } last && last != character ? last : null;
+                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {killerOf?.Name ?? "нет"}{(cause?.Killer is null && killerOf is not null ? " (последний, кто ранил)" : "")}", null);
+                if (killerOf is { IsHuman: true } killer && killer.IsOurCrew()) Security.OnKilled(character, killer);
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
@@ -176,15 +180,39 @@ internal static class Ledger
         Submarine.MainSub is { } sub && character.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where));
 
     private static readonly Dictionary<(ushort, ushort), double> attackTrace = new();
+    private static readonly Dictionary<(Character, Character), float> damageSeen = new();
+
+    /// <summary>
+    /// A second source besides the attack hook: the game's own list of who damaged a character and how much in total. Growth means a
+    /// new wound, so the blow is counted even if the hook missed it (the security office dedups blows within 10 s).
+    /// </summary>
+    private static void PollAttackers(Character victim)
+    {
+        if (victim.IsDead) return;
+        foreach (var a in victim.LastAttackers.ToList())
+        {
+            if (a.Character is not { } attacker || attacker == victim || attacker.Removed) continue;
+            var key = (attacker, victim);
+            var before = damageSeen.GetValueOrDefault(key);
+            damageSeen[key] = a.Damage;
+            if (a.Damage <= before + 0.01f || attacker.IsBot || !attacker.IsHuman || !attacker.IsOurCrew()) continue;
+            if (attackTrace.TryGetValue((attacker.ID, victim.ID), out var at) && Timing.TotalTime - at < 1) continue; // the hook saw it
+            attackTrace[(attacker.ID, victim.ID)] = Timing.TotalTime;
+            Rkkf.Log($"удар (по списку игры): {attacker.Name} → {victim.Name}, урон +{a.Damage - before:0.#}", null);
+            AttackerOf[victim.Name] = attacker.Name;
+            Security.OnAttacked(victim, attacker);
+        }
+    }
 
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {
         if (attacker is null || attacker == victim) return;
         if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
         var hurt = Ustav.Hurt(attacker, result);
-        if (!attackTrace.TryGetValue((attacker.ID, victim.ID), out var at) || Timing.TotalTime - at > 5)
+        var fresh = !attackTrace.TryGetValue((attacker.ID, victim.ID), out var at) || Timing.TotalTime - at > 5;
+        attackTrace[(attacker.ID, victim.ID)] = Timing.TotalTime;
+        if (fresh)
         {
-            attackTrace[(attacker.ID, victim.ID)] = Timing.TotalTime;
             Rkkf.Log($"удар: {attacker.Name} → {victim.Name} (урон {result.Damage:0.#}, ран: {string.Join(", ", result.Afflictions?.Select(a => $"{a.Prefab.Identifier} {a.Strength:0.#}") ?? [])}){(hurt ? "" : " — не засчитан")}", null);
         }
         if (!hurt) return;

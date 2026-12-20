@@ -101,32 +101,42 @@ internal static class Security
     {
         var count = incidents[attacker] = incidents.GetValueOrDefault(attacker) + 1;
 
+        // The officer is whoever is free and nearest; with none (all down, or none aboard) the sentence still stands.
         var officer = Bots().OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
-        if (officer is null)
-        {
-            log($"СБ: некому разбирать — нет живого СБшника-бота", Color.Orange);
-            return;
-        }
-        log($"СБ: {attacker.Name} {(killed ? "убил" : "ударил")} {victim.Name} — нарушение {count}/{Strikes}", Color.Orange);
+        var from = officer is null ? "Гвардия" : $"СБ, {officer.Name}";
+        log($"СБ: {attacker.Name} {(killed ? "убил" : "ранил")} {victim.Name} — нарушение {count}/{Strikes}{(officer is null ? " (СБшника-бота нет)" : "")}", Color.Orange);
         if (!killed && count < Strikes)
         {
             var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."
-                                            : $"{attacker.Name}, прекратить драку! Предупреждение.";
-            // The radio goes by headset channel (the offender's may be another): the warning also comes up on his own screen.
-            if (officer.Report(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5))
-                Ustav.Notice(attacker, $"СБ, {officer.Name}: {text}");
-            log($"СБ: {attacker.Name} ударил {victim.Name} — предупреждение {count}/{Strikes - 1}", Color.Orange);
+                                            : $"{attacker.Name}, прекратить нападение на экипаж! Предупреждение {count}.";
+            officer?.Report(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            // Always on his own screen too: the radio goes by headset channel and he may be on another one.
+            Ustav.Notice(attacker, $"{from}: {text}");
             return;
         }
         sentenced.Add(attacker);
-        if (officer.AIController is HumanAIController { ObjectiveManager: var manager })
+        var arrest = $"{attacker.Name}, стоять! Задержание по ст. 6 Устава — {(killed ? $"убийство {victim.Name}" : "насилие против экипажа")}. Карточка изымается для разбора.";
+        Ustav.Notice(attacker, $"{from}: {arrest}");
+        if (officer?.AIController is HumanAIController { ObjectiveManager: var manager })
         {
             manager.AddObjective(new ConfiscateObjective(officer, manager, attacker, log));
-            var arrest = $"{attacker.Name}, стоять! Задержание по ст. 6 Устава — {(killed ? $"убийство {victim.Name}" : "насилие против экипажа")}. Карточка изымается для разбора.";
-            if (officer.Report(arrest, identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5))
-                Ustav.Notice(attacker, $"СБ, {officer.Name}: {arrest}");
-            log($"СБ: {attacker.Name} — {(killed ? "убил " + victim.Name : $"{count}-е нападение на экипаж")}; {officer.Name} идёт изымать ID-карту", Color.Orange);
+            officer.Report(arrest, identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            log($"СБ: {officer.Name} идёт изымать ID-карту у {attacker.Name}", Color.Orange);
         }
+        else SentenceNow(attacker, "СБшника нет — приговор передан Медблоку напрямую");
+    }
+
+    /// <summary>The sentence carried out without the card (no officer to take it, or no card on him): the nearest medic takes him.</summary>
+    internal static void SentenceNow(Character offender, string why)
+    {
+        var medic = Logistics.Medics().OrderBy(m => Vector2.DistanceSquared(m.WorldPosition, offender.WorldPosition)).FirstOrDefault();
+        if (medic is null || Logistics.Instance is not { } logistics)
+        {
+            log($"СБ: {offender.Name} осуждён, но исполнить некому — нет бота-медика", Color.Orange);
+            return;
+        }
+        log($"СБ: {offender.Name} — {why}", Color.Orange);
+        logistics.Sentence(offender, medic);
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -438,6 +448,7 @@ internal sealed class ConfiscateObjective : AIObjective
         if (elapsed > 300)
         {
             character.Report($"Задержание {Offender.Name} не выполнено. Командарму — доклад для разбора.", identifier: "ntcslogistics.arrestfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+            Security.SentenceNow(Offender, "за 5 минут карту не изъяли — приговор исполняется без неё");
             log($"СБ: {character.Name} не смог изъять карту у {Offender.Name} за 5 минут", Color.Orange);
             Abandon = true;
             return;
@@ -457,15 +468,17 @@ internal sealed class ConfiscateObjective : AIObjective
                 ?? Offender.Inventory?.FindItem(i => i.GetComponent<IdCard>() is not null, recursive: true);
             if (card is null)
             {
-                character.Report($"{Offender.Name}, ID-карты при себе нет. Нарушение фиксирую для разбора.", identifier: "ntcslogistics.nocard".ToIdentifier(), minDurationBetweenSimilar: 30);
-                log($"СБ: у {Offender.Name} нет ID-карты — изымать нечего", Color.Orange);
+                character.Report($"{Offender.Name}, ID-карты при себе нет. Приговор исполняется без неё.", identifier: "ntcslogistics.nocard".ToIdentifier(), minDurationBetweenSimilar: 30);
+                Security.SentenceNow(Offender, "ID-карты при себе нет — приговор исполняется без неё");
                 IsCompleted = true;
                 return;
             }
             if (!character.Inventory.TryPutItem(card, character, CharacterInventory.AnySlot))
             {
+                // No room in his pockets: the card is no reason to let the sentence go.
                 card = null;
-                Abandon = true;
+                Security.SentenceNow(Offender, $"{character.Name} не смог забрать карту — приговор исполняется без неё");
+                IsCompleted = true;
                 return;
             }
             character.Report($"ID-карта {Offender.Name} изъята. Передаю Медблоку по решению о взыскании.", identifier: "ntcslogistics.cardtaken".ToIdentifier(), minDurationBetweenSimilar: 10);

@@ -103,7 +103,11 @@ internal static class Ustav
     /// </summary>
     internal static bool Hurt(Character attacker, AttackResult result)
     {
-        if (attacker.HeldItems.Any(i => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier()))) return false;
+        // A medical item in hand excuses only when no weapon is held: a knife in one hand and a bandage in the other is still a knife.
+        static bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier());
+        var weapon = attacker.HeldItems.Any(i => !Medical(i) && (i.Prefab.Category.HasFlag(MapEntityCategory.Weapon)
+            || i.Components.Any(c => c.GetType().Name is "MeleeWeapon" or "RangedWeapon")));
+        if (!weapon && attacker.HeldItems.Any(Medical)) return false;
         return result.Damage > 0 || result.Afflictions?.Any(a => a.Strength > 0 && !a.Prefab.IsBuff
             && (a.Prefab.AfflictionType == "damage" || a.Prefab.AfflictionType == "bleeding" || a.Prefab.AfflictionType == "burn"
                 || a.Prefab.AfflictionType == "poison")) == true;

@@ -394,16 +394,28 @@ internal sealed class Logistics
             print($"{medic.Name}: ID-карта {person.Name} — {why}", Color.Orange);
             return true;
         }
-        // A failure earlier this round must not block a fresh hand-over.
-        MedicChore.GivenUp.Remove(person);
-        if (medic.AIController is HumanAIController { ObjectiveManager: var manager })
-        {
-            manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
-            manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
-            if (!own) Ustav.Notice(person, $"Медблок, {medic.Name}: ваша ID-карта передана медицине — вы будете разобраны на органы.");
+        if (Harvest(person, medic, notify: !own))
             print(own ? $"{medic.Name}: {giver.Name} отдал себя медицине (ID-карта)"
                       : $"{medic.Name}: {giver.Name} сдал медицине {person.Name} (его ID-карта)", Color.LightBlue);
-        }
+        return true;
+    }
+
+    /// <summary>A security sentence without a card: the medic takes the offender at once.</summary>
+    internal void Sentence(Character person, Character medic)
+    {
+        if (person.IsDead || person.Removed) return;
+        if (Harvest(person, medic, notify: true)) print($"{medic.Name}: приговор {person.Name} — на органы", Color.LightBlue);
+    }
+
+    private bool Harvest(Character person, Character medic, bool notify)
+    {
+        // A failure earlier this round must not block a fresh hand-over.
+        MedicChore.GivenUp.Remove(person);
+        if (medic.AIController is not HumanAIController { ObjectiveManager: var manager }) return false;
+        if (manager.Objectives.OfType<HarvestObjective>().Any(h => h.Target == person)) return false;
+        manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
+        manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
+        if (notify) Ustav.Notice(person, $"Медблок, {medic.Name}: по решению СБ вы будете разобраны на органы.");
         return true;
     }
 

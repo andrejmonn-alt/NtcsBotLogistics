@@ -17,6 +17,9 @@ internal static class Sobering
 
     private static float timer;
     private static readonly Dictionary<ushort, double> held = new();
+
+    /// <summary>Held by security now (drunk or arrested for an attack).</summary>
+    internal static bool IsHeld(Character c) => held.ContainsKey(c.ID);
     private static readonly HashSet<ushort> equipped = new();
 
     /// <summary>Attackers of our own people or of the outpost's, waiting for an officer (attacker → victim's name).</summary>
