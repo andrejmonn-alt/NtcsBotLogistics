@@ -1549,7 +1549,7 @@ internal sealed class LegatVisit : RkkfVisit
             ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(c, foe, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
             sent++;
         }
-        if (sent > 0) Say("sortie", foes[0].IsHuman ? Ustav.ContactName(foes[0]) : foes[0].DisplayName.Value);
+        if (sent > 0) Say("sortie", foes[0].IsHuman ? Ustav.ContactName(foes[0]) : foes[0].DisplayName);
     }
 
     private void Hail(Submarine us)
