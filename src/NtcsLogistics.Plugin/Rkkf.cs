@@ -857,6 +857,31 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>Back above the level, out of play, crew and all.</summary>
+    private double nextDepartRoute;
+
+    /// <summary>
+    /// The way out is done (or took too long): the sub disappears only once it is really gone — past the end outpost, or out of
+    /// everyone's sight (200 m from our sub and from every player). Otherwise (stuck, engines dead, still in view) it keeps going for
+    /// the exit; before, it vanished wherever it happened to be, even right in front of us.
+    /// </summary>
+    protected void Depart()
+    {
+        var exit = Rkkf.OnPath(Rkkf.EndOfLevel());
+        var pastEnd = Vector2.Distance(Sub.WorldPosition, exit) < 4000
+            || (Rkkf.EndOfLevel().X - Rkkf.StartOfLevel().X) * (Sub.WorldPosition.X - exit.X) > 0;
+        var unseen = (Submarine.MainSub is not { } us || Mechanic.DistanceToHull(us, Sub.WorldPosition) > 20000)
+            && Character.CharacterList.Where(c => c.IsPlayer && !c.IsDead).All(c => Vector2.Distance(c.WorldPosition, Sub.WorldPosition) > 20000);
+        if (departSince < 0) departSince = Timing.TotalTime;
+        // Out of sight and stuck on the way for 10 minutes: gone too (nobody sees it vanish).
+        if (unseen && (pastEnd || Timing.TotalTime - departSince > 600)) { Hide(); return; }
+        if (Timing.TotalTime < nextDepartRoute) return;
+        nextDepartRoute = Timing.TotalTime + 60;
+        Travel(Rkkf.ExitRoad(Sub.WorldPosition));
+    }
+
+    /// <summary>When the sub first set out for the exit (for <see cref="Depart"/>).</summary>
+    private double departSince = -1;
+
     protected void Hide()
     {
         if (Level.Loaded is { } level) Sub.SetPosition(new Vector2(level.StartPosition.X, level.Size.Y + Sub.Borders.Height + 1000.0f));
@@ -1000,7 +1025,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
                 }
                 break;
             case Phase.Exit:
-                if (Travel() || Elapsed > 900) Hide();
+                if (Travel() || Elapsed > 900) Depart();
                 break;
         }
     }
@@ -1154,7 +1179,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 break;
 
             case Phase.Leave:
-                if (Travel() || Elapsed > 600) Hide();
+                if (Travel() || Elapsed > 600) Depart();
                 break;
 
             case Phase.Attack:
@@ -1528,7 +1553,7 @@ internal sealed class SeimanusVisit : RkkfVisit
                 break;
 
             case Phase.Exit:
-                if (Travel() || Elapsed > 900) Hide();
+                if (Travel() || Elapsed > 900) Depart();
                 break;
 
             case Phase.Mining:
@@ -1663,7 +1688,7 @@ internal sealed class LegatVisit : RkkfVisit
         Hail(us);
         Sorties(deltaTime);
         if (Emergency(us) || Hunt()) return;
-        if (Travel()) Hide();
+        if (Travel()) Depart();
     }
 
     /// <summary>Every working turret gets a guard (the game's own gunner AI then fires at whatever is hostile).</summary>
