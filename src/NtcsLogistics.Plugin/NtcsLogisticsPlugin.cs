@@ -40,7 +40,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         StartMedicine();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | auto on/off | stop — логистика ботов",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | storm [start/stop] | auto on/off | stop — логистика ботов",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -138,7 +138,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             PrintStock();
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -173,6 +173,13 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
                 Print(Rkkf.Spawn(args.Length > 2 ? string.Join(" ", args.Skip(2)) : null, Print), null);
             else foreach (var line in Rkkf.Describe()) Print(line, null);
         }
+        else if (verb == "storm")
+        {
+            var rest = args.Length > 1 ? args[1].ToLowerInvariant() : "";
+            if (rest == "start") Print(Storm.StartFromConsole(), Color.OrangeRed);
+            else if (rest == "stop") Print(Storm.Stop("приказ из консоли"), Color.OrangeRed);
+            else foreach (var line in Storm.Describe()) Print(line, null);
+        }
         else if (verb == "captain")
         {
             Print(args.Length > 1 && args[1].Equals("test", StringComparison.OrdinalIgnoreCase) ? Captain.StartTest() : Captain.Describe(), null);
@@ -200,7 +207,10 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             if (mechanic is null) Print("в экипаже нет бота-механика", Color.Orange);
             else
             {
-                var started = Mechanic.TryStartMining(mechanic, force: true, out var line);
+                // "mine wreck": a trip to the nearest sunken sub instead of the minerals.
+                var wreck = args.Length > 1 && args[1].Equals("wreck", StringComparison.OrdinalIgnoreCase);
+                string line;
+                var started = wreck ? Mechanic.TryStartWreck(mechanic, force: true, out line) : Mechanic.TryStartMining(mechanic, force: true, out line);
                 Print(line, started ? Color.LightGreen : Color.Orange);
             }
         }

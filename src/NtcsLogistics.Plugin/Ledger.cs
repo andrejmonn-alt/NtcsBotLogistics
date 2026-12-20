@@ -135,9 +135,12 @@ internal static class Ledger
                 // Only a real handover counts: the player had the medic selected (his inventory open). A bot taking an item from a
                 // patient during treatment is not a sale.
                 if (character.IsBot && held.TryGetValue(item, out var was) && was.Holder is var before && before != character && !before.IsBot && !before.IsDead
-                    && before.SelectedCharacter == character
-                    && character.HasJob("medicaldoctor"))
-                    Handover?.Invoke(before, character, item);
+                    && before.SelectedCharacter == character)
+                {
+                    if (character.HasJob("medicaldoctor")) Handover?.Invoke(before, character, item);
+                    // A revolver round handed to the captain bot at an outpost: the storm (Storm).
+                    else if (character.HasJob("captain")) Storm.OnHandover(before, character, item);
+                }
             }
         }
         held = now;

@@ -59,6 +59,7 @@ internal sealed class Logistics
         Readiness.Reset();
         Rkkf.OnRoundStarted();
         Treasury.Reset();
+        Storm.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -81,6 +82,7 @@ internal sealed class Logistics
         Readiness.Update(deltaTime, print);
         Rkkf.Update(deltaTime, print);
         Treasury.Update(deltaTime, print);
+        Storm.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 
@@ -345,6 +347,7 @@ internal sealed class Logistics
             else if (taken.Contains(c)) why = "медик как раз этим занят";
             else if (c.SelectedBy is { } by) why = $"его держит {by.Name}";
             else if (medbay is null) why = "медотсек не найден";
+            else if (!c.IsOurCrew()) why = c.CurrentHull == medbay ? "чужой, в медотсеке — медик разберёт" : "чужой: медик отнесёт в медотсек и разберёт";
             else if (c.CurrentHull == medbay && CorpseObjective.HasBag(c)) why = "в медотсеке, в мешке — всё сделано";
             else if (c.CurrentHull == medbay) why = bags > 0 ? "в медотсеке, мешок будет надет" : "в медотсеке, мешков нет";
             else why = "ждёт: медик понесёт, когда освободится";

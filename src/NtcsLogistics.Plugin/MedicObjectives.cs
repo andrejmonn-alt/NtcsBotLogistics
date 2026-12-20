@@ -1,6 +1,7 @@
 using Barotrauma;
 using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
+using NtcsLogistics.Core;
 
 namespace NtcsLogistics;
 
@@ -74,6 +75,8 @@ internal abstract class MedicChore : AIObjective
 /// <summary>
 /// Carries a dead crewmate to the medical bay and puts a body bag on them (taken from the crew's stock).
 /// Without a body bag the body is still carried; the bag is added later when one is made.
+/// A stranger's body (pirate, outpost people, a wreck's dead brought aboard) is taken apart there instead: organs and limbs come
+/// off, the sound ones go into a medicine cabinet, the damaged ones (or with no room) into the deconstructor, and the body is gone.
 /// </summary>
 internal sealed class CorpseObjective : MedicChore
 {
@@ -97,7 +100,65 @@ internal sealed class CorpseObjective : MedicChore
 
     /// <summary>Is this body still work for the medic: not in the medical bay yet, or without a bag while a bag is on board?</summary>
     internal static bool NeedsCare(Character corpse, Hull medbay, bool bagAvailable) =>
-        corpse.CurrentHull != medbay || (bagAvailable && !HasBag(corpse) && !Bagged.Contains(corpse));
+        corpse.CurrentHull != medbay || !corpse.IsOurCrew() || (bagAvailable && !HasBag(corpse) && !Bagged.Contains(corpse));
+
+    /// <summary>An organ damaged above this is no good for a transplant: into the deconstructor.</summary>
+    private const float SoundOrganDamage = 50;
+
+    /// <summary>A stranger's body: the parts off (as Neurotrauma's afflictions, like the harvest), into the cabinet or the deconstructor; the body gone.</summary>
+    private void Dismantle()
+    {
+        // What the body carries would vanish with it: to the floor first.
+        foreach (var item in Corpse.Inventory?.AllItems.ToList() ?? []) item.Drop(character);
+        var deconstructor = CorpseParts.FindDeconstructor(medbay);
+        var stored = new List<string>();
+        var scrapped = new List<string>();
+        var toScrap = new List<(ItemPrefab Prefab, float Condition)>();
+        foreach (var part in Harvest.Parts)
+        {
+            if (!ItemPrefab.Prefabs.TryGet(part.ItemId.ToIdentifier(), out var prefab)) continue;
+            float damage;
+            if (part.RemovedAffliction is { } removed)
+            {
+                if (Blood.Strength(Corpse, removed) > 0) continue;
+                damage = part.DamageAffliction is { } d ? Blood.Strength(Corpse, d) : 0;
+                Blood.AddAffliction(Corpse, removed, 100, character);
+            }
+            else if (part.Limb is { } limbName && Enum.TryParse<LimbType>(limbName, out var limbType)
+                     && Corpse.AnimController.GetLimb(limbType) is { } limb
+                     && Corpse.CharacterHealth.GetAffliction("amputation_nt".ToIdentifier(), limb) is null)
+                damage = 0;
+            else continue;
+            var condition = Math.Clamp(100 - damage, 1, 100);
+            for (var k = 0; k < part.Count; k++)
+            {
+                if (damage < SoundOrganDamage && CorpseParts.Cabinet(medbay, prefab) is { OwnInventory: { } cabinet })
+                {
+                    Entity.Spawner?.AddItemToSpawnQueue(prefab, cabinet, condition);
+                    stored.Add(prefab.Name.Value);
+                }
+                else toScrap.Add((prefab, condition));
+            }
+        }
+        for (var k = 0; k < toScrap.Count; k++)
+        {
+            var (prefab, condition) = toScrap[k];
+            scrapped.Add(prefab.Name.Value);
+            if (deconstructor is { InputContainer.Inventory: { } input } && input.CanProbablyBePut(prefab))
+            {
+                var last = k == toScrap.Count - 1;
+                var who = character;
+                Entity.Spawner?.AddItemToSpawnQueue(prefab, input, condition,
+                    onSpawned: _ => { if (last && !deconstructor.IsActive) deconstructor.SetActive(active: true, user: who, createNetworkEvent: true); });
+            }
+            // No deconstructor (or it is full): on the floor next to the body, for the crew.
+            else Entity.Spawner?.AddItemToSpawnQueue(prefab, Corpse.WorldPosition, condition);
+        }
+        Entity.Spawner?.AddEntityToRemoveQueue(Corpse);
+        character.Report($"Тело {Corpse.Name} разобрано.", identifier: "ntcslogistics.dismantle".ToIdentifier(), minDurationBetweenSimilar: 10);
+        report($"{character.Name}: тело {Corpse.Name} разобрано — в медшкаф: {(stored.Count > 0 ? string.Join(", ", stored) : "ничего")}; "
+            + $"{(deconstructor is null ? "на пол (деконструктора нет)" : "в деконструктор")}: {(scrapped.Count > 0 ? string.Join(", ", scrapped) : "ничего")}");
+    }
 
     internal static bool HasBag(Character corpse) =>
         corpse.Inventory?.GetItemInLimbSlot(InvSlotType.OuterClothes)?.Prefab.Identifier.Value == "bodybag";
@@ -132,6 +193,14 @@ internal sealed class CorpseObjective : MedicChore
 
         if (character.SelectedCharacter == Corpse) character.DeselectCharacter();
 
+        if (!Corpse.IsOurCrew())
+        {
+            if (!Reach(Corpse, () => character.CanInteractWith(Corpse), "не могу подойти к телу")) return;
+            Dismantle();
+            IsCompleted = true;
+            return;
+        }
+
         var bagged = false;
         if (!HasBag(Corpse) && !Bagged.Contains(Corpse) && Census.FindOwnUnits(["bodybag"], character).FirstOrDefault() is { } bag
             && ItemPrefab.Prefabs.TryGet("bodybag".ToIdentifier(), out var bagPrefab))
@@ -148,6 +217,21 @@ internal sealed class CorpseObjective : MedicChore
         report($"{character.Name}: тело {Corpse.Name} в медотсеке{(bagged ? ", мешок надет" : HasBag(Corpse) ? "" : ", мешка нет")}");
         IsCompleted = true;
     }
+}
+
+internal static class CorpseParts
+{
+    /// <summary>A medicine cabinet in the room with room for this part.</summary>
+    internal static Item? Cabinet(Hull medbay, ItemPrefab prefab) => Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == medbay
+        && i.Prefab.Identifier.Value is "medcabinet" && i.OwnInventory is { } inv && inv.CanProbablyBePut(prefab));
+
+    /// <summary>A deconstructor on the main sub with power, the nearest to the room.</summary>
+    internal static Deconstructor? FindDeconstructor(Hull medbay) => Item.ItemList
+        .Where(i => !i.Removed && i.Submarine == Submarine.MainSub)
+        .Select(i => i.GetComponent<Deconstructor>())
+        .Where(d => d is { InputContainer: not null } && d.HasPower)
+        .OrderBy(d => Vector2.DistanceSquared(d!.Item.WorldPosition, medbay.WorldPosition))
+        .FirstOrDefault();
 }
 
 /// <summary>Goes to every crewmate whose blood type is unknown and finds it out with the blood analyzer (Neurotrauma).</summary>

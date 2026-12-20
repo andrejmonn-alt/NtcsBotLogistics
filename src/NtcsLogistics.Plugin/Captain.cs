@@ -83,6 +83,8 @@ internal static class Captain
     private static void TryDepart(CampaignMode campaign, Submarine sub, Character captain, float deltaTime, string why, Action<string, Color?> print)
     {
         if (departing) return;
+        // The crew is storming the outpost: nobody leaves until the storm is over.
+        if (Storm.Active) return;
         if (campaign.GetAvailableTransition() == CampaignMode.TransitionType.None)
         {
             waitTalk -= deltaTime;

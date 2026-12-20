@@ -39,6 +39,7 @@ internal static class Mechanic
             ReportInterruption(mechanic);
             KeepFixLeaksOrder(mechanic);
             if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
+            else if (TryStartWreck(mechanic, force: false, out var wreckLine)) print(wreckLine, Color.LightBlue);
         }
     }
 
@@ -79,28 +80,7 @@ internal static class Mechanic
     /// </summary>
     internal static bool TryStartMining(Character mechanic, bool force, out string line)
     {
-        line = "";
-        if (mechanic.AIController is not HumanAIController ai) { line = "механик не бот"; return false; }
-        var manager = ai.ObjectiveManager;
-        if (manager.Objectives.Any(o => o is MiningObjective)) { line = $"{mechanic.Name} уже добывает"; return false; }
-        if (Submarine.MainSub is not { } sub) { line = "нет подлодки"; return false; }
-        // "Idle" includes his standing fix-leaks order with nothing to fix (leaks are checked below): before, that order alone
-        // made him count as busy, so he never went out.
-        // The first mechanic is the crew's miner: mining comes before everything but emergencies (fire, flooding, combat,
-        // a leak to weld — priority 80 and up, or a leak to weld). The others go only when they have nothing else to do.
-        var miner = Bots().FirstOrDefault() == mechanic;
-        var busy = miner
-            ? manager.CurrentObjective is { } cur && (cur.Priority >= 80 || cur is AIObjectiveFixLeak)
-            : manager.CurrentObjective is not (null or AIObjectiveIdle or AIObjectiveFixLeaks);
-        if (!force && busy) { line = $"{mechanic.Name} занят"; return false; }
-        if (Outpost.Docked()) { line = "у аванпоста минералов нет"; return false; }
-        if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
-        // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
-        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
-        if (Character.CharacterList.Any(c => c.IsHostile()
-                && DistanceToHull(sub, c.WorldPosition) < DangerRange))
-        { line = "рядом монстры — наружу не выходим"; return false; }
-
+        if (!CanGoOut(mechanic, force, out line, out var manager, out var sub)) return false;
         if (mechanic.Inventory.FindItemByIdentifier(MiningObjective.Cutter, recursive: true) is null
             && !Census.FindOwnUnits([MiningObjective.Cutter.Value], mechanic).Any())
         {
@@ -119,6 +99,102 @@ internal static class Mechanic
         line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count})";
         return true;
     }
+
+    /// <summary>
+    /// "Idle" includes his standing fix-leaks order with nothing to fix (leaks are checked separately): before, that order alone
+    /// made him count as busy, so he never went out. The first mechanic is the crew's miner: going out comes before everything but
+    /// emergencies (fire, flooding, combat — priority 80 and up, or a leak to weld). The others go only when they have nothing else to do.
+    /// </summary>
+    private static bool Idle(Character mechanic, AIObjectiveManager manager, bool force)
+    {
+        if (force) return true;
+        var miner = Bots().FirstOrDefault() == mechanic;
+        return miner
+            ? !(manager.CurrentObjective is { } cur && (cur.Priority >= 80 || cur is AIObjectiveFixLeak))
+            : manager.CurrentObjective is null or AIObjectiveIdle or AIObjectiveFixLeaks;
+    }
+
+    /// <summary>The checks for any trip outside (minerals or a wreck): a bot, not out already, idle, the sub still, no leaks, no monsters.</summary>
+    private static bool CanGoOut(Character mechanic, bool force, out string line, out AIObjectiveManager manager, out Submarine sub)
+    {
+        line = "";
+        manager = null!;
+        sub = null!;
+        if (mechanic.AIController is not HumanAIController ai) { line = "механик не бот"; return false; }
+        manager = ai.ObjectiveManager;
+        if (manager.Objectives.Any(o => o is MiningObjective)) { line = $"{mechanic.Name} уже на вылазке"; return false; }
+        if (Submarine.MainSub is not { } main) { line = "нет подлодки"; return false; }
+        sub = main;
+        if (!Idle(mechanic, manager, force)) { line = $"{mechanic.Name} занят"; return false; }
+        if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
+        if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
+        // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
+        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
+        if (Character.CharacterList.Any(c => c.IsHostile()
+                && DistanceToHull(sub, c.WorldPosition) < DangerRange))
+        { line = "рядом монстры — наружу не выходим"; return false; }
+
+        return true;
+    }
+
+    /// <summary>How far from our hull a wreck's loot and dead are fetched: 300 m.</summary>
+    internal const float WreckRange = 30000;
+    /// <summary>Loot worth less than this (base price, mk) stays in the wreck: no swimming for a bandage.</summary>
+    internal const int MinLootPrice = 40;
+
+    /// <summary>
+    /// A trip to a sunken sub (a wreck whose guardian brain is dead or absent): its valuables — minerals, and anything worth
+    /// <see cref="MinLootPrice"/> mk or more that fits in a pocket — and one of its dead per trip, dragged aboard for the medic.
+    /// </summary>
+    internal static bool TryStartWreck(Character mechanic, bool force, out string line)
+    {
+        if (!CanGoOut(mechanic, force, out line, out var manager, out var sub)) return false;
+        var loot = Loot(sub).Take(MiningObjective.MaxPerTrip).ToList();
+        var bodies = WreckBodies(sub).Take(1).ToList();
+        if (loot.Count == 0 && bodies.Count == 0) { line = $"в радиусе {WreckRange / 100:0} м с затонувших подлодок брать нечего"; return false; }
+        manager.AddObjective(new MiningObjective(mechanic, manager, loot, sub, bodies));
+        var parts = new List<string>();
+        if (loot.Count > 0) parts.Add($"добыча: {loot.Count} шт.");
+        if (bodies.Count > 0) parts.Add($"тело: {bodies[0].Name}");
+        var what = string.Join(", ", parts);
+        mechanic.Report($"Выхожу за борт к затонувшей подлодке — {what}. Шлюз — на выход.", identifier: "ntcslogistics.wreck".ToIdentifier(), minDurationBetweenSimilar: 60);
+        line = $"{mechanic.Name}: к затонувшей подлодке — {what}" + (loot.Count > 0 ? $" ({string.Join(", ", loot.Select(i => i.Name).Distinct())})" : "");
+        return true;
+    }
+
+    /// <summary>A wreck we may enter: no living guardian brain (Thalamus) in it.</summary>
+    internal static bool SafeWreck(Submarine? s) => s is { Info.Type: SubmarineType.Wreck } && s.WreckAI is not { IsAlive: true };
+
+    /// <summary>Things worth taking from the wrecks in range: not fixed, not on anyone, in good enough shape; nearest first.</summary>
+    internal static IEnumerable<Item> Loot(Submarine sub)
+    {
+        var taken = Taken();
+        return Item.ItemList
+            .Where(i => !i.Removed && SafeWreck(i.Submarine) && i.Condition > 0
+                && i.GetComponent<Pickable>() is not null && i.GetComponent<Holdable>() is not { Attached: true }
+                && i.GetRootInventoryOwner() is not Character
+                && !i.HasTag("crate".ToIdentifier()) && !taken.Contains(i)
+                && (SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value) || (i.Prefab.DefaultPrice?.Price ?? 0) >= MinLootPrice)
+                && DistanceToHull(sub, i.WorldPosition) < WreckRange)
+            .OrderBy(i => DistanceToHull(sub, i.WorldPosition));
+    }
+
+    /// <summary>The dead in the wrecks in range that nobody holds, nearest first.</summary>
+    internal static IEnumerable<Character> WreckBodies(Submarine sub)
+    {
+        var taken = Taken();
+        return Character.CharacterList
+            .Where(c => c.IsDead && c.IsHuman && !c.Removed && c.SelectedBy is null && SafeWreck(c.Submarine) && !taken.Contains(c)
+                && DistanceToHull(sub, c.WorldPosition) < WreckRange)
+            .OrderBy(c => DistanceToHull(sub, c.WorldPosition));
+    }
+
+    /// <summary>What a mechanic is already going for: two never swim for the same thing.</summary>
+    private static HashSet<Entity> Taken() => Bots()
+        .Select(b => b.AIController as HumanAIController)
+        .SelectMany(ai => ai?.ObjectiveManager.Objectives.OfType<MiningObjective>() ?? Enumerable.Empty<MiningObjective>())
+        .SelectMany(m => m.Targets)
+        .ToHashSet();
 
     /// <summary>Minerals lying in the level (not in a submarine, not carried) within range of the hull, nearest first.</summary>
     internal static IEnumerable<Item> Minerals(Submarine sub) => Item.ItemList
@@ -158,7 +234,15 @@ internal sealed class MiningObjective : AIObjective
     protected override bool AllowInAnySub => true;
 
     private readonly Queue<Item> targets;
+    /// <summary>Dead to drag aboard from a wreck, after the loot (one per trip: both hands on the body).</summary>
+    private readonly Queue<Character> bodies;
+    private Character? dragging;
+    private readonly bool needsCutter;
+    private int pocketFails;
     private readonly Submarine home;
+
+    /// <summary>Everything this trip is going for (so another mechanic does not swim for the same).</summary>
+    internal IEnumerable<Entity> Targets => targets.Cast<Entity>().Concat(bodies).Concat(dragging is null ? Enumerable.Empty<Entity>() : new Entity[] { dragging });
     private readonly List<Item> haul = new();
     private AIObjectiveGoTo? gotoObjective;
     private AIObjectiveGetItem? getCutter;
@@ -171,10 +255,14 @@ internal sealed class MiningObjective : AIObjective
     private float clearTimer;
     private bool cleared;
 
-    internal MiningObjective(Character character, AIObjectiveManager manager, IEnumerable<Item> minerals, Submarine home)
+    internal MiningObjective(Character character, AIObjectiveManager manager, IEnumerable<Item> minerals, Submarine home,
+        IEnumerable<Character>? bodies = null)
         : base(character, manager, priorityModifier: 1)
     {
         targets = new Queue<Item>(minerals);
+        this.bodies = new Queue<Character>(bodies ?? Enumerable.Empty<Character>());
+        // Only minerals on the level walls need cutting; a wreck's loot is just picked up.
+        needsCutter = targets.Any(t => t.Submarine is null);
         this.home = home;
     }
 
@@ -204,7 +292,7 @@ internal sealed class MiningObjective : AIObjective
         if (!returning)
         {
             if (elapsed > MaxSeconds) Return("вышло время вылазки");
-            else if (targets.Count == 0) Return(haul.Count > 0 ? "минералы собраны" : "до минералов не добраться");
+            else if (targets.Count == 0 && bodies.Count == 0) Return(haul.Count > 0 ? "добыча собрана" : "до добычи не добраться");
             else if (DangerNear() is { } monster) Return($"рядом {monster}");
             else if (OxygenLow() is { } o2) Return($"кислород в баллоне {o2}%");
         }
@@ -223,7 +311,11 @@ internal sealed class MiningObjective : AIObjective
             {
                 // Aboard: the haul goes on the floor, where the census counts it and the crew can store it.
                 foreach (var item in haul.Where(i => !i.Removed && i.GetRootInventoryOwner() == character)) item.Drop(character);
-                character.Report($"Вернулся, принёс минералов: {haul.Count}.", identifier: "ntcslogistics.mined".ToIdentifier(), minDurationBetweenSimilar: 30);
+                // The body stays where he let go of it, aboard: the medic takes it from there (bag or taken apart).
+                var body = dragging is not null && character.SelectedCharacter == dragging ? dragging : null;
+                if (body is not null) character.DeselectCharacter();
+                character.Report($"Вернулся, принёс: {haul.Count} шт.{(body is not null ? $", тело {body.Name}" : "")}.",
+                    identifier: "ntcslogistics.mined".ToIdentifier(), minDurationBetweenSimilar: 30);
                 IsCompleted = true;
                 return;
             }
@@ -236,9 +328,9 @@ internal sealed class MiningObjective : AIObjective
             return;
         }
 
-        // The plasma cutter first, from the submarine's stock (the game's own "get item" behaviour).
+        // The plasma cutter first, from the submarine's stock (the game's own "get item" behaviour) — for minerals only.
         var cutter = character.Inventory.FindItemByIdentifier(Cutter, recursive: true);
-        if (cutter is null)
+        if (cutter is null && needsCutter)
         {
             TryAddSubObjective(ref getCutter,
                 constructor: () => new AIObjectiveGetItem(character, Cutter, objectiveManager, equip: false),
@@ -254,8 +346,14 @@ internal sealed class MiningObjective : AIObjective
 
         if (!cleared && !LeaveSub(deltaTime)) return;
 
+        if (targets.Count == 0)
+        {
+            DragBody();
+            return;
+        }
         var target = targets.Peek();
-        if (target.Removed || target.ParentInventory is not null)
+        // A mineral is gone once anything holds it; a wreck's loot sits in its cabinets, gone once someone carries it.
+        if (target.Removed || (target.Submarine is null ? target.ParentInventory is not null : target.GetRootInventoryOwner() is Character))
         {
             targets.Dequeue();
             cut = 0;
@@ -275,6 +373,20 @@ internal sealed class MiningObjective : AIObjective
                 });
             return;
         }
+
+        // A wreck's loot: into a pocket. Something that does not fit is left; three misfits in a row — pockets full, back.
+        if (target.Submarine is not null)
+        {
+            targets.Dequeue();
+            if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot))
+            {
+                haul.Add(target);
+                pocketFails = 0;
+            }
+            else if (++pocketFails >= 3) Return("карманы полны");
+            return;
+        }
+        if (cutter is null) { targets.Dequeue(); return; }
 
         // Cutting: the cutter in both hands, aimed at the mineral, fired for 30 seconds (it burns its own fuel).
         if (!character.HeldItems.Contains(cutter)
@@ -299,6 +411,35 @@ internal sealed class MiningObjective : AIObjective
         if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot)) haul.Add(target);
         else returning = true; // pockets full
         targets.Dequeue();
+    }
+
+    /// <summary>The next dead of the wreck: swims to him, takes hold, and heads back dragging him (the game drags whoever is selected).</summary>
+    private void DragBody()
+    {
+        if (bodies.Count == 0) return;
+        var body = bodies.Peek();
+        if (body.Removed || body.SelectedBy is { } by && by != character)
+        {
+            bodies.Dequeue();
+            return;
+        }
+        if (Vector2.Distance(character.WorldPosition, body.WorldPosition) > 150)
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(body, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref gotoObjective);
+                    character.Report($"До тела {body.Name} не добраться.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    bodies.Dequeue();
+                });
+            return;
+        }
+        bodies.Dequeue();
+        character.SelectCharacter(body);
+        dragging = body;
+        Return($"тащу на борт тело {body.Name}");
     }
 
     /// <summary>
