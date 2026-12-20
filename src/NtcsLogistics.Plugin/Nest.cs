@@ -62,6 +62,7 @@ internal sealed class NestObjective : AIObjective
     private AIObjectiveGetItem? getGun;
     private AIObjectiveGoTo? gotoObjective;
     private AIObjectiveCombat? combat;
+    private AIObjectiveFindDivingGear? getSuit;
     private bool armed, returning;
     private float elapsed;
 
@@ -129,6 +130,10 @@ internal sealed class NestObjective : AIObjective
             }
         }
 
+        if (!Mechanic.Suited(character, s => TryAddSubObjective(ref getSuit, () => (AIObjectiveFindDivingGear)s,
+                onCompleted: () => RemoveSubObjective(ref getSuit),
+                onAbandon: () => { RemoveSubObjective(ref getSuit); Abandon = true; character.Report("Скафандра на эту глубину нет — на зачистку не иду.", channel: Channel.Guard); }))) return;
+
         var nest = Nest.Position(mission) ?? character.WorldPosition;
         // The creatures first: anything hostile within 30 m of the nest or 15 m of him.
         var foe = Character.CharacterList.Where(c => c.IsHostile() && !c.IsHuman
@@ -179,5 +184,6 @@ internal sealed class NestObjective : AIObjective
         getGun = null;
         gotoObjective = null;
         combat = null;
+        getSuit = null;
     }
 }

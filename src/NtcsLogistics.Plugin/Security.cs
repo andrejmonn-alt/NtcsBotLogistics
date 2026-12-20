@@ -496,6 +496,7 @@ internal sealed class EscortObjective : AIObjective
 
     private AIObjectiveGoTo? follow;
     private AIObjectiveGetItem? getGun;
+    private AIObjectiveFindDivingGear? getSuit;
     private bool armed;
     private float inside;
 
@@ -538,6 +539,11 @@ internal sealed class EscortObjective : AIObjective
                 return;
             }
         }
+        // Never out without a suit that holds the depth; outside without protection: back in.
+        if (character.CurrentHull is null && !character.IsProtectedFromPressure) { Abandon = true; return; }
+        if (!Mechanic.Suited(character, s => TryAddSubObjective(ref getSuit, () => (AIObjectiveFindDivingGear)s,
+                onCompleted: () => RemoveSubObjective(ref getSuit),
+                onAbandon: () => { RemoveSubObjective(ref getSuit); Abandon = true; }))) return;
         TryAddSubObjective(ref follow,
             constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager, repeat: true) { AllowGoingOutside = true, CloseEnough = 200 },
             onCompleted: () => RemoveSubObjective(ref follow),
@@ -549,6 +555,7 @@ internal sealed class EscortObjective : AIObjective
         base.Reset();
         follow = null;
         getGun = null;
+        getSuit = null;
     }
 }
 
@@ -565,6 +572,7 @@ internal sealed class RescueObjective : AIObjective
     private AIObjectiveGoTo? gotoObjective;
     private float elapsed;
     private int grabFails;
+    private AIObjectiveFindDivingGear? getSuit;
     private const float GrabReach = 150;
 
     internal RescueObjective(Character character, AIObjectiveManager manager, Character target, Hull? medbay, Action<string, Color?> log)
@@ -637,6 +645,10 @@ internal sealed class RescueObjective : AIObjective
                 }
                 return;
             }
+            // The man lies outside: a suit that holds the depth first.
+            if (Target.Submarine is null && !Mechanic.Suited(character, s => TryAddSubObjective(ref getSuit, () => (AIObjectiveFindDivingGear)s,
+                    onCompleted: () => RemoveSubObjective(ref getSuit),
+                    onAbandon: () => { RemoveSubObjective(ref getSuit); log($"СБ: {character.Name} — нет скафандра на эту глубину, наружу за {Target.Name} не пойдёт", Color.Orange); Abandon = true; }))) return;
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 60 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
@@ -659,5 +671,6 @@ internal sealed class RescueObjective : AIObjective
     {
         base.Reset();
         gotoObjective = null;
+        getSuit = null;
     }
 }

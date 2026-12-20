@@ -28,6 +28,18 @@ internal static class Mechanic
     /// <summary>Just above the game's own "get back to safety" while outside (emergency − 10 = 80).</summary>
     internal const float OutsidePriority = AIObjectiveManager.EmergencyObjectivePriority - 9;
 
+    /// <summary>
+    /// Before going out: a diving suit with air that holds this depth (the game's own search for diving gear). True when he has one;
+    /// otherwise the search runs as a sub-objective, and <paramref name="none"/> is called when there is no such suit aboard.
+    /// Nobody of ours leaves the sub without one any more (before, some swam out in their uniforms and the pressure killed them).
+    /// </summary>
+    internal static bool Suited(Character c, Func<AIObjective, bool> runSearch)
+    {
+        if (c.Submarine is null || HumanAIController.HasDivingSuit(c)) return true;
+        runSearch(new AIObjectiveFindDivingGear(c, needsDivingSuit: true, ((HumanAIController)c.AIController).ObjectiveManager));
+        return false;
+    }
+
     /// <summary>Safe in open water: a suit with air that holds the depth here.</summary>
     internal static bool SafeOutside(Character c) =>
         c.IsProtectedFromPressure && HumanAIController.HasDivingSuit(c);
@@ -279,6 +291,7 @@ internal sealed class MiningObjective : AIObjective
     private readonly List<Item> haul = new();
     private AIObjectiveGoTo? gotoObjective;
     private AIObjectiveGetItem? getCutter;
+    private AIObjectiveFindDivingGear? getSuit;
     private float cut;
     private float elapsed;
     private bool returning;
@@ -382,6 +395,14 @@ internal sealed class MiningObjective : AIObjective
             return;
         }
 
+        if (!Mechanic.Suited(character, s => TryAddSubObjective(ref getSuit, () => (AIObjectiveFindDivingGear)s,
+                onCompleted: () => RemoveSubObjective(ref getSuit),
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref getSuit);
+                    character.Report("Скафандра на эту глубину нет — за борт не иду.", identifier: "ntcslogistics.nosuit".ToIdentifier(), minDurationBetweenSimilar: 120);
+                    Abandon = true;
+                }))) return;
         if (!cleared && !LeaveSub(deltaTime)) return;
 
         if (targets.Count == 0)
@@ -570,6 +591,7 @@ internal sealed class MiningObjective : AIObjective
         base.Reset();
         gotoObjective = null;
         getCutter = null;
+        getSuit = null;
         exitPoint = null;
         clearTimer = 0;
         cleared = false;

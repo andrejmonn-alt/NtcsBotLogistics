@@ -505,7 +505,8 @@ internal abstract class RkkfVisit
         foreach (var b in boarders)
         {
             if (b.AIController is not HumanAIController ai) continue;
-            ai.ObjectiveManager.AddObjective(b == saboteur ? new SabotageObjective(b, ai.ObjectiveManager, us) : new BoardObjective(b, ai.ObjectiveManager, us));
+            AIObjective job = b == saboteur ? new SabotageObjective(b, ai.ObjectiveManager, us) : new BoardObjective(b, ai.ObjectiveManager, us);
+            ai.ObjectiveManager.AddObjective(job);
         }
         if (boarders.Count > 0) Say("boarding");
         Print($"РККФ: «{Name}» — абордаж: {boarders.Count} человек{(saboteur is not null ? $", диверсант {saboteur.Name} идёт к нашему реактору" : "")}", Color.OrangeRed);

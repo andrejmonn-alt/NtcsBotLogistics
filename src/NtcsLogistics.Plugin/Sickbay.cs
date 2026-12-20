@@ -30,7 +30,7 @@ internal static class Sickbay
     private static float S(Character c, string id) => c.CharacterHealth.GetAfflictionStrengthByIdentifier(id.ToIdentifier());
 
     private static IEnumerable<(Affliction A, Limb? Limb)> On(Character c, string id) =>
-        c.CharacterHealth.GetAllAfflictions(a => a.Prefab.Identifier == id && a.Strength > 0).Select(a => (a, c.CharacterHealth.GetAfflictionLimb(a)));
+        c.CharacterHealth.GetAllAfflictions(a => a.Prefab.Identifier == id && a.Strength > 0).Select(a => (a, (Limb?)c.CharacterHealth.GetAfflictionLimb(a)));
 
     private static bool IsLeg(Limb? l) => l?.type is LimbType.LeftLeg or LimbType.RightLeg or LimbType.LeftFoot or LimbType.RightFoot
         or LimbType.LeftThigh or LimbType.RightThigh;
