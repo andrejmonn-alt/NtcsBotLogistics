@@ -272,6 +272,40 @@ internal static class Rkkf
     internal static Submarine? Thalamus() => Submarine.Loaded.FirstOrDefault(s => s.WreckAI is { IsAlive: true });
 
     /// <summary>The road from one point to another along the main passage (as many waypoints as lie between them, then the target).</summary>
+    /// <summary>The start outpost's position (the level's start when there is none).</summary>
+    internal static Vector2 StartOfLevel() => Level.Loaded is { } l ? l.StartOutpost?.WorldPosition ?? l.StartPosition : Vector2.Zero;
+
+    /// <summary>The end outpost's position (the level's end when there is none).</summary>
+    internal static Vector2 EndOfLevel() => Level.Loaded is { } l ? l.EndOutpost?.WorldPosition ?? l.EndPosition : Vector2.Zero;
+
+    /// <summary>
+    /// Where an RKKF sub comes out: on the main passage right by the start outpost (the first passage point 50 m or more from it),
+    /// not on top of our sub.
+    /// </summary>
+    internal static Vector2 StartPoint()
+    {
+        var start = StartOfLevel();
+        var us = Submarine.MainSub?.WorldPosition;
+        var path = MainPath();
+        var pick = path.Where(p => Vector2.Distance(p, start) > 5000 && (us is null || Vector2.Distance(p, us.Value) > 4000))
+            .OrderBy(p => Vector2.Distance(p, start)).Cast<Vector2?>().FirstOrDefault();
+        return pick ?? (path.Count > 0 ? path.OrderBy(p => Vector2.Distance(p, start)).First() : start);
+    }
+
+    /// <summary>The way out: along the main passage to the end outpost and on past it, far beyond (150 m), where the sub disappears.</summary>
+    internal static Queue<Vector2> ExitRoad(Vector2 from)
+    {
+        var start = StartOfLevel();
+        var end = EndOfLevel();
+        var road = Road(from, OnPath(end));
+        var dir = end - start;
+        dir = dir.LengthSquared() > 1 ? Vector2.Normalize(new Vector2(dir.X, 0)) : Vector2.UnitX;
+        var beyond = OnPath(end) + dir * 15000;
+        if (Level.Loaded is { } level) beyond.X = Math.Clamp(beyond.X, 0, level.Size.X);
+        road.Enqueue(beyond);
+        return road;
+    }
+
     internal static Queue<Vector2> Road(Vector2 from, Vector2 to)
     {
         var path = MainPath();
@@ -372,13 +406,18 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>Follows a road of waypoints; true once the last one is reached.</summary>
+    private float stuckFor;
+
     protected bool Travel(Queue<Vector2>? newRoad = null)
     {
-        if (newRoad is not null) road = newRoad;
+        if (newRoad is not null) { road = newRoad; stuckFor = 0; }
         if (road is null || road.Count == 0) return true;
         var next = road.Peek();
-        if (Vector2.Distance(Sub.WorldPosition, next) < 1000)
+        // Wedged against rock for 20 s (the way past the end outpost may run into the wall): that point is skipped.
+        stuckFor = Sub.Velocity.Length() < 0.3f ? stuckFor + 0.25f : 0;
+        if (Vector2.Distance(Sub.WorldPosition, next) < 1000 || stuckFor > 20)
         {
+            stuckFor = 0;
             road.Dequeue();
             if (road.Count == 0) return true;
             next = road.Peek();
@@ -476,16 +515,9 @@ internal sealed class ZhucharaVisit : RkkfVisit
         var path = Rkkf.MainPath();
         if (path.Count < 2) return false;
         thalamus = Rkkf.Thalamus();
-        Vector2 start, end;
-        if (thalamus is not null)
-        {
-            // Come from the end farther from the wreck, so it passes the wreck on the way.
-            var west = path[0]; var east = path[^1];
-            (start, end) = Vector2.Distance(west, thalamus.WorldPosition) > Vector2.Distance(east, thalamus.WorldPosition) ? (west, east) : (east, west);
-        }
-        else (start, end) = new Random().Next(2) == 0 ? (path[0], path[^1]) : (path[^1], path[0]);
-        // Never appear right on top of our sub.
-        if (Vector2.Distance(start, us.WorldPosition) < 3000) (start, end) = (end, start);
+        // Out by the start outpost; off past the end outpost.
+        var start = Rkkf.StartPoint();
+        var end = Rkkf.OnPath(Rkkf.EndOfLevel());
         exitPoint = end;
         Sub.SetPosition(start);
         CrewOrdersOff();
@@ -544,7 +576,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
 
     private void ExitNow()
     {
-        Travel(Rkkf.Road(Sub.WorldPosition, exitPoint));
+        Travel(Rkkf.ExitRoad(Sub.WorldPosition));
         Go(Phase.Exit);
     }
 
@@ -592,14 +624,8 @@ internal sealed class KomarikVisit : RkkfVisit
         if (Submarine.MainSub is not { } us) return false;
         var path = Rkkf.MainPath();
         if (path.Count == 0) return false;
-        // On the main passage, 150–250 m from us, on the side with more room.
-        var west = path.Where(p => p.X < us.WorldPosition.X - 15000).ToList();
-        var east = path.Where(p => p.X > us.WorldPosition.X + 15000).ToList();
-        var side = east.Count >= west.Count ? east.OrderBy(p => p.X).ToList() : west.OrderByDescending(p => p.X).ToList();
-        if (side.Count == 0) return false;
-        var spawn = side.FirstOrDefault(p => Math.Abs(p.X - us.WorldPosition.X) > 20000);
-        if (spawn == default) spawn = side.Last();
-        Sub.SetPosition(spawn);
+        // Out by the start outpost, then along the passage to us.
+        Sub.SetPosition(Rkkf.StartPoint());
         stance = Rkkf.Current;
         repair = stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && Damage(us).Total > 0;
         CrewOrdersOff();
@@ -890,10 +916,9 @@ internal sealed class KomarikVisit : RkkfVisit
     private void Leave(Submarine us, string why)
     {
         if (theirs is { Docked: true }) theirs.Undock();
-        var path = Rkkf.MainPath();
-        if (path.Count == 0) { Hide(); return; }
-        var far = Math.Abs(path[0].X - us.WorldPosition.X) > Math.Abs(path[^1].X - us.WorldPosition.X) ? path[0] : path[^1];
-        Travel(Rkkf.Road(Sub.WorldPosition, far));
+        if (Rkkf.MainPath().Count == 0) { Hide(); return; }
+        // Off past the end outpost, far beyond it.
+        Travel(Rkkf.ExitRoad(Sub.WorldPosition));
         Print($"РККФ: «{Name}» уходит — {why}", Color.LightBlue);
         Go(Phase.Leave);
     }
@@ -922,7 +947,7 @@ internal sealed class KomarikVisit : RkkfVisit
 /// </summary>
 internal sealed class SeimanusVisit : RkkfVisit
 {
-    private enum Phase { Travel, Mining, Attack }
+    private enum Phase { Travel, Mining, Exit, Attack }
     private Phase phase;
     private double phaseStart, visitStart;
     private readonly Queue<Vector2> stops = new();
@@ -949,15 +974,13 @@ internal sealed class SeimanusVisit : RkkfVisit
         if (Submarine.MainSub is not { } us) return false;
         var path = Rkkf.MainPath();
         if (path.Count < 2) return false;
-        var fromWest = new Random().Next(2) == 0;
-        var start = fromWest ? path[0] : path[^1];
-        if (Vector2.Distance(start, us.WorldPosition) < 3000) { fromWest = !fromWest; start = fromWest ? path[0] : path[^1]; }
-        // Stops every ~200 m along the passage, ending at the far end.
-        var ordered = fromWest ? path : Enumerable.Reverse(path).ToList();
+        // Out by the start outpost; stops every ~200 m along the passage towards the end outpost; then off past it.
+        var start = Rkkf.StartPoint();
+        var fromWest = Rkkf.EndOfLevel().X >= start.X;
+        var ordered = (fromWest ? path.Where(p => p.X > start.X) : path.Where(p => p.X < start.X).Reverse()).ToList();
         var last = start;
         foreach (var p in ordered)
             if (Vector2.Distance(p, last) > 20000) { stops.Enqueue(p); last = p; }
-        stops.Enqueue(ordered[^1]);
         Sub.SetPosition(start);
         visitStart = Timing.TotalTime;
         CrewOrdersOff();
@@ -980,7 +1003,12 @@ internal sealed class SeimanusVisit : RkkfVisit
 
     private void NextStop()
     {
-        if (stops.Count == 0) { Hide(); return; }
+        if (stops.Count == 0)
+        {
+            Travel(Rkkf.ExitRoad(Sub.WorldPosition));
+            Go(Phase.Exit);
+            return;
+        }
         var stop = stops.Dequeue();
         Travel(Rkkf.Road(Sub.WorldPosition, stop));
         Go(Phase.Travel);
@@ -1025,6 +1053,10 @@ internal sealed class SeimanusVisit : RkkfVisit
                     Print($"РККФ: «{Name}» встал на добычу — минералов {minerals.Count}, вышло механиков {sent}", Color.LightBlue);
                     Go(Phase.Mining);
                 }
+                break;
+
+            case Phase.Exit:
+                if (Travel() || Elapsed > 900) Hide();
                 break;
 
             case Phase.Mining:
