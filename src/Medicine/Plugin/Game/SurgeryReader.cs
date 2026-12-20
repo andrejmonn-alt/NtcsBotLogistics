@@ -17,7 +17,9 @@ internal static class SurgeryReader
         if (surgeon == patient) return false;
         var crew = Character.CharacterList.Where(c => !c.IsPlayer && c.IsHuman && c.TeamID == surgeon.TeamID && c.AIController is HumanAIController)
             .Select(c => Candidate(c, round, now)).ToList();
-        return SurgeonPolicy.CanOperate(Candidate(surgeon, round, now), crew, AblePlayerMedic(surgeon, round, now));
+        // NTCS Bot Logistics: a player medic aboard no longer keeps the bot from operating (it left surgery undone whenever the player was
+        // busy elsewhere). A player treating this patient still pauses or takes over the surgery (SurgeryHold).
+        return SurgeonPolicy.CanOperate(Candidate(surgeon, round, now), crew, ablePlayerMedic: false);
     }
 
     /// <summary>Surgery kit, anesthetics and consumables within the surgeon's reach (hand, inventory and the submarine's world).</summary>

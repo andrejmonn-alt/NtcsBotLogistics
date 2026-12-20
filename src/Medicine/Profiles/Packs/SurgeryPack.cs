@@ -25,7 +25,8 @@ public sealed class SurgeryPack : IProtocolPack
     private const float NeedleActive = 20;
 
     /// <summary>Gangrene that indicates amputation: necrosis, 15 to 25 vitality per limb (design §10).</summary>
-    private const float NecroticGangrene = 50;
+    // NTCS Bot Logistics (Семинар): "гангрену сильнее пятнадцати процентов лечит только ампутация".
+    private const float NecroticGangrene = 15;
 
     /// <summary>Sawed bone at which the suture amputates the limb.</summary>
     private const float Sawn = 100;
@@ -77,7 +78,9 @@ public sealed class SurgeryPack : IProtocolPack
         new("stroke_surgical", Tier.D, [BodySite.Head], [NtIds.Stroke], (ctx, _) => Stroke(ctx.Patient) ? UrgentRepair : 0),
         // Necrotic limb: amputating avoids losing more vitality (phase B, irreversible; the design requires the indication).
         new("necrosis", Tier.O, Extremities, [NtIds.Gangrene], (ctx, site) => Necrotic(ctx.Patient, site) ? Necrosis : 0),
-        new("drainage_needed", Tier.R, [BodySite.Torso], [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade], (ctx, _) => NeedsDrain(ctx.Patient) ? DrainNeeded : 0),
+        // Cardiac tamponade threatens life (NT's default: only the drain during an open surgery cures it); pneumothorax under the needle can wait.
+        new("drainage_needed", Tier.R, [BodySite.Torso], [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade], (ctx, _) =>
+            ctx.Patient.Max(NtIds.Tamponade) >= Present ? UrgentRepair : NeedsDrain(ctx.Patient) ? DrainNeeded : 0),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
             Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),
@@ -167,7 +170,7 @@ public sealed class SurgeryPack : IProtocolPack
         },
         new()
         {
-            Id = "drain_chest", Treats = ["drainage_needed"], Site = f => f.Site, Indicated = At(BodySite.Torso, NeedsDrain), Open = Opened,
+            Id = "drain_chest", Treats = ["drainage_needed"], Site = f => f.Site, LifeSaving = true, Indicated = At(BodySite.Torso, NeedsDrain), Open = Opened,
             Steps = [.. Opening, Drain, Suture], RequiredAfflictionIds = [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade, .. Stages],
         },
         new()
@@ -206,8 +209,9 @@ public sealed class SurgeryPack : IProtocolPack
     private static bool InternalBleeding(PatientSnapshot p) => p.Max(NtIds.InternalBleeding) >= InternalBleedingIndication;
     private static bool Stroke(PatientSnapshot p) => p.Max(NtIds.Stroke) >= Present;
     private static bool Spinal(PatientSnapshot p) => p.Max(NtIds.SpinalCordInjury) >= Present;
+    // Tamponade: nothing but the drain cures it, so it never waited for a needle (which treats only the pneumothorax). Pneumothorax: the needle first.
     private static bool NeedsDrain(PatientSnapshot p) =>
-        p.Max(NtIds.NeedleCatheter) > NeedleActive && (p.Max(NtIds.Pneumothorax) >= Present || p.Max(NtIds.Tamponade) >= Present);
+        p.Max(NtIds.Tamponade) >= Present || p.Max(NtIds.NeedleCatheter) > NeedleActive && p.Max(NtIds.Pneumothorax) >= Present;
 
     /// <summary>The implants cure the fracture of the operated limb; the body's, only at the indicated limb (skull and neck on the head, ribs on the torso).</summary>
     private static bool Fractured(PatientSnapshot p, BodySite s) => s switch

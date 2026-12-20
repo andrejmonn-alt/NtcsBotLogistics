@@ -52,4 +52,8 @@ internal sealed class SurgeryState(string procedureId, BodySite site, bool needs
 
     /// <summary>Since when it has been waiting for the anesthesia to rise to a safe level (propofol takes ~47 s in NT).</summary>
     internal double? AnesthesiaWaitSince;
+
+    /// <summary>Operating table settled (patient on it or next to it, or there is no table to use); when the carry to it began.</summary>
+    internal bool TableSettled;
+    internal double? TableSince;
 }

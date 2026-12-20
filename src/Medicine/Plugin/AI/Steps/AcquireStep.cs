@@ -107,6 +107,7 @@ internal sealed class AcquireStep : IStepHandler
         ctx.Round.LastProcedureSelection[ctx.Patient.ID] = selection;
         if (selection.Chosen is not { } choice)
         {
+            ReportDeclined(ctx, selection);
             // Asks for what is missing only for those at risk: for mild cases the speech line would be noise.
             if (assessment.Category is TriageCategory.Immediate or TriageCategory.Urgent
                 && selection.Rejected.Select(r => Missing(r.Reason, profile)).FirstOrDefault(id => id is not null) is { } missing)
@@ -126,6 +127,44 @@ internal sealed class AcquireStep : IStepHandler
             + (choice.CloseOnly ? ", close only" : choice.NeedsPropofol ? ", with propofol" : choice.NeedsAnalgesia ? ", with analgesia" : ""));
         return StepResult.Advance(SessionStep.Surgery, $"operate: {choice.Procedure.Id}");
     }
+
+    // NTCS Bot Logistics: a surgery the patient needs but this medic will not do is said on the medics' channel [К3], with the reason,
+    // so a player can see why (the console command is server-side only). Once per patient every 2 minutes.
+    private static void ReportDeclined(StepContext ctx, ProcedureSelection selection)
+    {
+        if (selection.Rejected.FirstOrDefault(r => r.Reason != "failed recently") is not { Id: { } id } rejected) return;
+        NtcsLogistics.Ustav.Report(ctx.Medic, $"пациенту {ctx.Patient.Name} нужна операция ({ProcedureName(id)}), но не делаю: {ReasonRu(rejected.Reason)}.",
+            NtcsLogistics.Channel.Medic, identifier: $"ntcslogistics.surgerydeclined.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
+    }
+
+    private static string ProcedureName(string id) => id switch
+    {
+        "repair_artery" => "артерия под жгутом",
+        "repair_carotid" => "сонная артерия",
+        "repair_aorta" => "разрыв аорты",
+        "repair_internal_bleeding" => "внутреннее кровотечение",
+        "repair_stroke" => "инсульт",
+        "osteosynthesis" => "остеосинтез",
+        "spinal_implant" => "спинной мозг",
+        "drain_chest" => "дренаж груди",
+        "amputation" => "ампутация",
+        "close_incision" => "зашить разрез",
+        _ => id,
+    };
+
+    private static string ReasonRu(string reason) => reason switch
+    {
+        "cannot operate" => "мне не положено оперировать",
+        "surgery unavailable" => "Нейротравма не дала доступ к хирургии",
+        "no surgical kit" => "нет хирургического набора",
+        "high failure risk" => "мало навыка, высокий риск",
+        "player awake" => "игрок в сознании",
+        "needs propofol" => "нет пропофола",
+        _ when reason.StartsWith("no ", StringComparison.Ordinal) => $"нет: {ItemName(reason[3..])}",
+        _ => reason,
+    };
+
+    private static string ItemName(string id) => ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p) ? p.Name.Value : id;
 
     /// <summary>Item that was missing in a rejection of the surgery choice (reasons from <see cref="ProcedureSelector"/>).</summary>
     private static string? Missing(string reason, ISurgeryProfile profile) =>

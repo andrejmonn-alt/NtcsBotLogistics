@@ -123,6 +123,7 @@ internal sealed class SurgeryStep : IStepHandler
         if (state.Closing is null && ProcedurePlanner.ClosedWithoutCure(procedure, patient, state.Site, state.WasOpen))
             return ctx.Now - state.ActedAt < EvidenceSeconds ? Stay(ctx) : Abort(ctx, procedure, "the mod closed without curing", FailureMemory.ForTheRound);
         if (!state.Prepared && !state.WasOpen && Prepare(ctx, state, procedure, profile) is { } preparing) return preparing;
+        if (!state.TableSettled && !state.WasOpen && state.Closing is null && ToTable(ctx, state) is { } carrying) return carrying;
         if (state.Closing is null && step.NeedsAnesthesia && Anesthetize(ctx, state, procedure, profile, patient) is { } anesthesia) return anesthesia;
         return Act(ctx, state, procedure, profile, step, patient);
     }
@@ -131,6 +132,56 @@ internal sealed class SurgeryStep : IStepHandler
     {
         Deselect(ctx);
         ctx.CancelChildren();
+        FullPhysics.Release(ctx.Medic);
+    }
+
+    // NTCS Bot Logistics (Семинар медслужбы, хирург): "никакой операции без хирургического стола рядом". The table ventilates and, under
+    // anaesthesia, protects from traumatic shock everyone next to it. An unconscious patient is dragged onto the nearest free table of the
+    // submarine and put in it; a conscious one cannot be dragged and is operated on where he is. Gives up after 45 s or without a path.
+    private const float TableNear = 150;
+    private const double TableGiveUpSeconds = 45;
+
+    private static StepResult? ToTable(StepContext ctx, SurgeryState state)
+    {
+        var patient = ctx.Patient;
+        var table = patient.Submarine is not { } sub ? null : Item.ItemList
+            .Where(i => i.Submarine == sub && i.HasTag("operatingtable".ToIdentifier()) && i.Condition > 0
+                && i.GetComponent<Barotrauma.Items.Components.Controller>() is { } c && (c.User is null || c.User == patient))
+            .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
+        string? settled =
+            table is null ? "no free operating table"
+            : patient.SelectedItem == table ? "patient on the table"
+            : Vector2.Distance(patient.WorldPosition, table.WorldPosition) < TableNear ? "patient next to the table"
+            : !(patient.IsIncapacitated || patient.IsKnockedDownOrRagdolled) ? "patient conscious, operated where he is"
+            : state.TableSince is { } since && ctx.Now - since > TableGiveUpSeconds ? "could not carry to the table in time"
+            : null;
+        if (settled is not null) return Settled(ctx, state, settled);
+
+        state.TableSince ??= ctx.Now;
+        FullPhysics.Hold(ctx.Medic);
+        if (ctx.Medic.SelectedCharacter != patient)
+        {
+            if (Approach(ctx) is { } moving) return moving;
+            ctx.Medic.SelectCharacter(patient);
+            return StepResult.Running();
+        }
+        ctx.Round.Ownership.ReportProgress(ctx.Session.Key, $"table:{(int)(Vector2.Distance(ctx.Medic.WorldPosition, table!.WorldPosition) / 100)}", ctx.Now);
+        var walk = ctx.RunChild($"goto-table:{table.ID}", () => new AIObjectiveGoTo(table, ctx.Medic, ctx.Manager, repeat: false,
+            getDivingGearIfNeeded: false, ctx.PriorityModifier, minimumCloseEnoughDistance: 100));
+        if (walk == ChildState.Running) return StepResult.Running();
+        if (walk == ChildState.Failed) return Settled(ctx, state, "no path to the operating table");
+        // Next to the table with the patient in hand: selecting the table while dragging puts the patient in it (the base game's Controller).
+        table.GetComponent<Barotrauma.Items.Components.Controller>()?.Select(ctx.Medic);
+        ctx.Medic.DeselectCharacter();
+        return Settled(ctx, state, patient.SelectedItem == table ? "patient put on the operating table" : "patient left next to the operating table");
+    }
+
+    private static StepResult? Settled(StepContext ctx, SurgeryState state, string how)
+    {
+        state.TableSettled = true;
+        ctx.CancelChildren();
+        ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery table: {how}");
+        return null;
     }
 
     /// <summary>While closing, only the suture as long as a stage is open; otherwise, the planner from the patient's state.</summary>
