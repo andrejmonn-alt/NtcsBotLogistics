@@ -198,6 +198,13 @@ internal static class Security
         }
     }
 
+    private static readonly Identifier DivingTag = "diving".ToIdentifier();
+
+    /// <summary>Wears or carries a diving suit, or a free one hangs somewhere aboard (not on anyone).</summary>
+    private static bool CanDive(Character guard, Submarine sub) =>
+        guard.Inventory.FindItem(i => i.HasTag(DivingTag), recursive: true) is not null
+        || Item.ItemList.Any(i => i.Submarine == sub && i.HasTag(DivingTag) && i.GetRootInventoryOwner() is not Character);
+
     /// <summary>The second officer (and any after him) follows a crew member who is outside.</summary>
     private static void Escort(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
@@ -208,7 +215,8 @@ internal static class Security
             && c.Submarine is null && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000 && !escorted.Contains(c));
         foreach (var diver in divers)
         {
-            var guard = bots.Skip(1).FirstOrDefault(b => !Busy(b));
+            // Only an officer who has a suit or can take a free one: without it he stands at the airlock calling for diving gear.
+            var guard = bots.Skip(1).FirstOrDefault(b => !Busy(b) && CanDive(b, sub));
             if (guard?.AIController is not HumanAIController ai) return;
             ai.ObjectiveManager.AddObjective(new EscortObjective(guard, ai.ObjectiveManager, diver));
             guard.Report($"{diver.Name}, сопровождение за бортом обеспечиваю.", identifier: $"ntcslogistics.escort.{diver.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);

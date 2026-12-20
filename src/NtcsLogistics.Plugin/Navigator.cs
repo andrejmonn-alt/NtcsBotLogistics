@@ -28,6 +28,9 @@ internal static class Navigator
     private static float stuckSeconds;
     private static readonly Dictionary<Character, double> reported = new();
 
+    /// <summary>Under way to a mission point: the mechanics wait aboard (going out would make him stop and hold for them short of it).</summary>
+    internal static bool Approaching => Enabled && mode is "point-go" or "point-close" && Bot() is not null;
+
     internal static Character? Bot() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
         .OrderBy(c => c.ID).FirstOrDefault();
@@ -92,8 +95,16 @@ internal static class Navigator
         stuckSeconds = sub.Velocity.Length() < 0.3f ? stuckSeconds + Interval : 0;
         // At the point (12 m), or wedged on the way in for 15 s: hold there.
         if (dist < Arrive || (mode == "point-close" && stuckSeconds > 15)) return ("point-hold", next.Pos, next.Label);
-        // At the main passage next to the point: from there straight in towards it, slowly (the autopilot will not leave the passage).
-        if (mode == "point-close" || Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 1500) return ("point-close", next.Pos, next.Label);
+        // At the main passage next to the point (within 50 m of its passage waypoint — the autopilot often stops well short of it),
+        // or stopped on the way there for 10 s: from there straight in towards the point itself, slowly (the autopilot will not leave
+        // the passage). Before, he went in only within 15 m of the waypoint, and a sub that stopped 20+ m off sat there for good,
+        // still "on the way", 100+ m from the point.
+        if (mode == "point-close") return ("point-close", next.Pos, next.Label);
+        if (Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 5000 || (mode == "point-go" && stuckSeconds > 10))
+        {
+            stuckSeconds = 0;   // a fresh count for getting wedged on the way in
+            return ("point-close", next.Pos, next.Label);
+        }
         if (stuckSeconds > 30 && dist < 6000) return ("point-hold", next.Pos, next.Label);
         return ("point-go", next.Pos, next.Label);
     }

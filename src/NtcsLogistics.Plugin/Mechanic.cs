@@ -128,6 +128,7 @@ internal static class Mechanic
         if (!Idle(mechanic, manager, force)) { line = $"{mechanic.Name} занят"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
+        if (!force && Navigator.Approaching) { line = "навигатор ещё подводит лодку к точке задания — ждём"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
         if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == main && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
         if (Character.CharacterList.Any(c => c.IsHostile()
@@ -173,7 +174,7 @@ internal static class Mechanic
             .Where(i => !i.Removed && SafeWreck(i.Submarine) && i.Condition > 0
                 && i.GetComponent<Pickable>() is not null && i.GetComponent<Holdable>() is not { Attached: true }
                 && i.GetRootInventoryOwner() is not Character
-                && !i.HasTag("crate".ToIdentifier()) && !taken.Contains(i)
+                && !i.HasTag("crate".ToIdentifier()) && !taken.Contains(i) && !MiningObjective.Unreachable.Contains(i)
                 && (SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value) || (i.Prefab.DefaultPrice?.Price ?? 0) >= MinLootPrice)
                 && DistanceToHull(sub, i.WorldPosition) < WreckRange)
             .OrderBy(i => DistanceToHull(sub, i.WorldPosition));
@@ -185,6 +186,7 @@ internal static class Mechanic
         var taken = Taken();
         return Character.CharacterList
             .Where(c => c.IsDead && c.IsHuman && !c.Removed && c.SelectedBy is null && SafeWreck(c.Submarine) && !taken.Contains(c)
+                && !MiningObjective.Unreachable.Contains(c)
                 && DistanceToHull(sub, c.WorldPosition) < WreckRange)
             .OrderBy(c => DistanceToHull(sub, c.WorldPosition));
     }
@@ -199,7 +201,7 @@ internal static class Mechanic
     /// <summary>Minerals lying in the level (not in a submarine, not carried) within range of the hull, nearest first.</summary>
     internal static IEnumerable<Item> Minerals(Submarine sub) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine is null && i.ParentInventory is null
-            && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value)
+            && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value) && !MiningObjective.Unreachable.Contains(i)
             && DistanceToHull(sub, i.WorldPosition) < Range)
         .OrderBy(i => DistanceToHull(sub, i.WorldPosition));
 
@@ -223,6 +225,12 @@ internal static class Mechanic
 internal sealed class MiningObjective : AIObjective
 {
     internal const int MaxPerTrip = 6;
+
+    /// <summary>
+    /// Things he could not swim to this round (no path — inside a wall, behind rock): never sent for again until the next round.
+    /// Before, he came back empty-handed and went straight out for the same unreachable ore, over and over.
+    /// </summary>
+    internal static readonly HashSet<Entity> Unreachable = new();
     internal static readonly Identifier Cutter = "plasmacutter".ToIdentifier();
     /// <summary>Seconds of cutting with the plasma cutter to free one mineral.</summary>
     internal const float CutSeconds = 30;
@@ -367,7 +375,8 @@ internal sealed class MiningObjective : AIObjective
                 onAbandon: () =>
                 {
                     RemoveSubObjective(ref gotoObjective);
-                    character.Report($"До минерала «{target.Name}» не доплыть, следующий.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    character.Report($"До «{target.Name}» не доплыть, следующий.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    Unreachable.Add(target);
                     targets.Dequeue();
                     cut = 0;
                 });
@@ -432,6 +441,7 @@ internal sealed class MiningObjective : AIObjective
                 {
                     RemoveSubObjective(ref gotoObjective);
                     character.Report($"До тела {body.Name} не добраться.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    Unreachable.Add(body);
                     bodies.Dequeue();
                 });
             return;

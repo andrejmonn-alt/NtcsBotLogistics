@@ -47,6 +47,7 @@ internal sealed class Logistics
     internal void OnRoundStarted()
     {
         MedicChore.GivenUp.Clear();
+        MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();
         MedicChore.Bagged.RemoveWhere(c => c.Removed);

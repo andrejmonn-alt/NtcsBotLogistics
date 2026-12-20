@@ -123,6 +123,7 @@ internal static class Rkkf
         if (map.CurrentLocation is not { } here || map.SelectedLocation is not { } next || next == here) return;
         if (here.Connections.Find(c => c.OtherLocation(here) == next) is not { } route) return;
         var changed = false;
+        _ = changed;   // read only by the server build below (the client build warned CS0219)
         var mission = here.AvailableMissions.FirstOrDefault(m => m.Prefab.Tags.Contains(Tag) && m.Locations.Contains(next));
         if (mission is null)
         {
