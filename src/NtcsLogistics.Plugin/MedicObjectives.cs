@@ -364,11 +364,53 @@ internal sealed class StayInMedbayObjective : MedicChore
 
     protected override void Act(float deltaTime)
     {
-        if (subObjectives.Any() || character.CurrentHull == Medbay) return;
-        TryAddSubObjective(ref gotoObjective,
-            constructor: () => new AIObjectiveGoTo(Medbay, character, objectiveManager),
-            onCompleted: () => RemoveSubObjective(ref gotoObjective),
-            onAbandon: () => Fail("не могу дойти до медотсека"));
+        if (subObjectives.Any()) return;
+        if (character.CurrentHull != Medbay)
+        {
+            Seats.Release(character);
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(Medbay, character, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => Fail("не могу дойти до медотсека"));
+            return;
+        }
+        // Nothing to do in the medbay: sits down on a chair or lies on a bed there, if a free one is at hand.
+        if (Seats.IsSeat(character.SelectedItem)) return;
+        if (Seats.Free(Medbay, character) is not { } seat) return;
+        if (Vector2.Distance(character.WorldPosition, seat.WorldPosition) > 80)
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(seat, character, objectiveManager) { CloseEnough = 50 },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => RemoveSubObjective(ref gotoObjective));
+            return;
+        }
+        seat.TryInteract(character, ignoreRequiredItems: true, forceSelectKey: true);
+    }
+
+    /// <summary>Called to work: up from the chair first.</summary>
+    public override void OnDeselected()
+    {
+        Seats.Release(character);
+        base.OnDeselected();
+    }
+}
+
+/// <summary>Chairs, stools, benches, sofas, bunks and beds: items one sits or lies on (they have a controller that holds the body).</summary>
+internal static class Seats
+{
+    private static readonly string[] Words = ["chair", "stool", "bench", "sofa", "couch", "bunk", "bed", "seat"];
+
+    internal static bool IsSeat(Item? item) => item is not null && item.GetComponent<Controller>() is not null
+        && (Words.Any(w => item.Prefab.Identifier.Value.Contains(w, StringComparison.OrdinalIgnoreCase)) || item.HasTag("chair".ToIdentifier()) || item.HasTag("bed".ToIdentifier()));
+
+    internal static Item? Free(Hull room, Character who) => Item.ItemList
+        .Where(i => !i.Removed && i.CurrentHull == room && IsSeat(i) && !Character.CharacterList.Any(c => c != who && c.SelectedItem == i))
+        .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, who.WorldPosition)).FirstOrDefault();
+
+    internal static void Release(Character c)
+    {
+        if (IsSeat(c.SelectedItem)) c.SelectedItem = null;
     }
 }
 

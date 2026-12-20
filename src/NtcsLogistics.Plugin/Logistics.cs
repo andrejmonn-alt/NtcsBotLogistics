@@ -60,6 +60,7 @@ internal sealed class Logistics
         Readiness.Reset();
         Rkkf.OnRoundStarted();
         Treasury.Reset();
+        Staffing.Reset();
         Storm.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
@@ -85,6 +86,8 @@ internal sealed class Logistics
         Treasury.Update(deltaTime, print);
         Storm.Update(deltaTime, print);
         Sickbay.Update(deltaTime);
+        Staffing.Update(deltaTime, print);
+        Music.Update(deltaTime);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

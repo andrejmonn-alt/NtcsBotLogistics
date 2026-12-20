@@ -1,0 +1,167 @@
+using Barotrauma;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// A full crew, always: a few seconds into each round, every profession of the roster the crew lacks (players count) gets a new bot
+/// of ours, at its own spawn point, with its job's gear and ID card — whatever the server's bot count says. The roster: one captain,
+/// engineer, medic and assistant, two mechanics and two security officers. They join the campaign crew and stay.
+/// </summary>
+internal static class Staffing
+{
+    private static readonly (string Job, int Count)[] Roster =
+        [("captain", 1), ("engineer", 1), ("mechanic", 2), ("securityofficer", 2), ("medicaldoctor", 1), ("assistant", 1)];
+
+    private static bool done;
+    private static float wait = 5;
+
+    internal static void Reset()
+    {
+        done = false;
+        wait = 5;
+    }
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        if (done) return;
+        wait -= deltaTime;
+        if (wait > 0) return;
+        done = true;
+        if (GameMain.GameSession?.Campaign is null || GameMain.GameSession.CrewManager is not { } crewManager
+            || Submarine.MainSub is not { } sub || Level.Loaded is null) return;
+        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew()).ToList();
+        foreach (var (job, count) in Roster)
+        {
+            if (!JobPrefab.Prefabs.TryGet(job.ToIdentifier(), out var prefab)) continue;
+            for (var n = crew.Count(c => c.HasJob(job)); n < count; n++) Spawn(prefab, sub, crewManager, print);
+        }
+    }
+
+    private static void Spawn(JobPrefab job, Submarine sub, CrewManager crewManager, Action<string, Color?> print)
+    {
+        var info = new CharacterInfo(CharacterPrefab.HumanSpeciesName, jobOrJobPrefab: job) { TeamID = CharacterTeamType.Team1 };
+        var point = WayPoint.GetRandom(SpawnType.Human, job, sub) ?? WayPoint.GetRandom(SpawnType.Human, null, sub);
+        var position = point?.WorldPosition ?? sub.WorldPosition;
+        Entity.Spawner?.AddCharacterToSpawnQueue(CharacterPrefab.HumanSpeciesName, position, info, character =>
+        {
+            crewManager.AddCharacter(character, createNetworkEvent: true);
+            character.GiveJobItems(isPvPMode: false, point);
+            character.GiveIdCardTags(point, createNetworkEvent: true);
+            print($"штат: в экипаж добавлен бот — {job.Name.Value} {character.Name}", Color.LightGreen);
+        });
+    }
+}
+
+/// <summary>
+/// Off duty: now and then a bot of ours with nothing to do takes up an instrument aboard (guitar, harmonica, accordion — anything
+/// tagged as an instrument), plays it for half a minute where it lay, and puts it back.
+/// </summary>
+internal static class Music
+{
+    private static readonly Identifier InstrumentTag = "instrument".ToIdentifier();
+    private static readonly Random random = new();
+    private static float timer = 90;
+
+    internal static void Update(float deltaTime)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = 60 + random.Next(120);
+        if (Submarine.MainSub is not { } sub) return;
+        if (Character.CharacterList.Any(c => c.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is MusicObjective))) return;
+        var instrument = Item.ItemList.FirstOrDefault(i => !i.Removed && i.HasTag(InstrumentTag) && Shop.Aboard(i, sub) && i.GetRootInventoryOwner() is not Character);
+        if (instrument is null) return;
+        var musician = Character.CharacterList
+            .Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.Submarine == sub
+                && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: null or AIObjectiveIdle })
+            .OrderBy(_ => random.Next()).FirstOrDefault();
+        if (musician?.AIController is not HumanAIController ai) return;
+        ai.ObjectiveManager.AddObjective(new MusicObjective(musician, ai.ObjectiveManager, instrument));
+    }
+}
+
+internal sealed class MusicObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics music".ToIdentifier();
+
+    private readonly Item instrument;
+    private readonly ItemInventory? from;
+    private AIObjectiveGoTo? walk;
+    private float played;
+
+    internal MusicObjective(Character character, AIObjectiveManager manager, Item instrument) : base(character, manager, priorityModifier: 1)
+    {
+        this.instrument = instrument;
+        from = instrument.ParentInventory as ItemInventory;
+    }
+
+    /// <summary>Just above idling: any real work comes first.</summary>
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 21;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        if (instrument.Removed || (instrument.GetRootInventoryOwner() is Character other && other != character)) { Abandon = true; return; }
+        if (subObjectives.Any()) return;
+        if (!character.HeldItems.Contains(instrument))
+        {
+            if (Vector2.Distance(character.WorldPosition, instrument.WorldPosition) > 100)
+            {
+                TryAddSubObjective(ref walk,
+                    constructor: () => new AIObjectiveGoTo(instrument, character, objectiveManager) { CloseEnough = 80 },
+                    onCompleted: () => RemoveSubObjective(ref walk),
+                    onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
+                return;
+            }
+            if (!character.Inventory.TryPutItem(instrument, character, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand })
+                && !character.Inventory.TryPutItem(instrument, character, new List<InvSlotType> { InvSlotType.RightHand }))
+            {
+                Abandon = true;
+                return;
+            }
+            return;
+        }
+        // Playing: the instrument is "used" while held, like any held item (its sound loops while used).
+        character.SetInput(InputType.Aim, false, true);
+        character.SetInput(InputType.Shoot, false, true);
+        played += deltaTime;
+        if (played < 30) return;
+        PutBack();
+        IsCompleted = true;
+    }
+
+    private void PutBack()
+    {
+        if (!character.HeldItems.Contains(instrument)) return;
+        if (from is null || !from.TryPutItem(instrument, character)) instrument.Drop(character);
+    }
+
+    protected override void OnAbandon()
+    {
+        PutBack();
+        base.OnAbandon();
+    }
+
+    public override void OnDeselected()
+    {
+        PutBack();
+        base.OnDeselected();
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        walk = null;
+    }
+}
