@@ -30,7 +30,7 @@ internal static class Mechanic
 
     /// <summary>Safe in open water: a suit with air that holds the depth here.</summary>
     internal static bool SafeOutside(Character c) =>
-        c.IsProtectedFromPressure && !c.IsLowInOxygen && HumanAIController.HasDivingSuit(c);
+        c.IsProtectedFromPressure && HumanAIController.HasDivingSuit(c);
 
     /// <summary>The console output, for the mining trip's messages (set on every update).</summary>
     internal static Action<string, Color?> Log { get; private set; } = (_, _) => { };
