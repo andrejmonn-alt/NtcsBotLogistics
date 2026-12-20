@@ -1,4 +1,6 @@
 using Barotrauma;
+using Barotrauma.Items.Components;
+using Barotrauma.Networking;
 
 namespace NtcsLogistics;
 
@@ -67,7 +69,47 @@ internal static class Ustav
         var ch = channel ?? ChannelOf(c);
         // Someone not of our crew (an RKKF sub's mechanic on a mining trip): marked as such, so nobody takes him for one of ours.
         var who = c.IsOurCrew() ? $"{Title(c)} {c.Name}" : $"РККФ, {Title(c).ToLowerInvariant()} {c.Name}";
-        c.Speak($"[К{(int)ch}] {who}: {text}", delay: delay, identifier: identifier, minDurationBetweenSimilar: minDurationBetweenSimilar);
+        Radio(c, $"[К{(int)ch}] {who}: {text}", (int)ch, delay, identifier, minDurationBetweenSimilar);
+    }
+
+    private static readonly Dictionary<(ushort, Identifier), double> lastSaid = new();
+
+    /// <summary>
+    /// A line on the radio channel <paramref name="channel"/>: a player hears it when his headset is set to that channel, or to 0
+    /// (channel 0 hears everything). In multiplayer it goes to each such player by name; in single player the local player's headset
+    /// decides. Repeats of the same line within <paramref name="minDurationBetweenSimilar"/> seconds are dropped.
+    /// </summary>
+    internal static void Radio(Character speaker, string text, int channel, float delay = 0, Identifier identifier = default, float minDurationBetweenSimilar = 0)
+    {
+        if (!identifier.IsEmpty)
+        {
+            var key = (speaker.ID, identifier);
+            if (lastSaid.TryGetValue(key, out var at) && Timing.TotalTime - at < minDurationBetweenSimilar) return;
+            lastSaid[key] = Timing.TotalTime;
+        }
+        if (delay > 0) CoroutineManager.Invoke(() => Deliver(speaker, text, channel), delay);
+        else Deliver(speaker, text, channel);
+    }
+
+    /// <summary>The channel of a character's headset; null without one.</summary>
+    internal static int? HeadsetChannel(Character c) =>
+        c.Inventory?.GetItemInLimbSlot(InvSlotType.Headset)?.GetComponent<WifiComponent>()?.Channel;
+
+    private static void Deliver(Character speaker, string text, int channel)
+    {
+        if (speaker.Removed || speaker.IsDead) return;
+#if SERVER
+        if (GameMain.Server is { } server)
+        {
+            foreach (var client in server.ConnectedClients)
+                if (client.Character is { IsDead: false } listener && HeadsetChannel(listener) is { } ch && (ch == 0 || ch == channel))
+                    server.SendDirectChatMessage(ChatMessage.Create(speaker.Name, text, ChatMessageType.Radio, speaker), client);
+            return;
+        }
+#endif
+        // Single player: the local player's headset decides (without one he hears it as before).
+        if (Character.Controlled is { } me && HeadsetChannel(me) is { } mine && mine != 0 && mine != channel) return;
+        speaker.Speak(text);
     }
 
     /// <summary>The sub's identification code for the radio exchange before docking (art. 26): stable for a sub's name.</summary>

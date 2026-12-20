@@ -460,7 +460,7 @@ internal abstract class RkkfVisit
     {
         if (Commander is not { } cmd) return;
         var text = RkkfLang.T(Lang, key, args);
-        cmd.Speak($"[К1] «{Name}», {Rank(cmd)} {cmd.Name}: {text}", identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        Ustav.Radio(cmd, $"[К1] «{Name}», {Rank(cmd)} {cmd.Name}: {text}", 1, identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
     }
 
     /// <summary>A word or phrase in the sub's language (for the parts of a line).</summary>
@@ -494,6 +494,39 @@ internal abstract class RkkfVisit
             item.CreateServerEvent(reactor);
 #endif
         }
+        EnginesOn();
+    }
+
+    /// <summary>
+    /// Engines cut off by a switch or a relay in the sub's own wiring: every toggle switch whose output drives a relay that powers an
+    /// engine (or the engine itself) is turned on, and every such relay too. Other switches (doors, lights, alarms) are left alone.
+    /// </summary>
+    private void EnginesOn()
+    {
+        static bool IsEngine(Item i) => i.Components.Any(c => c.GetType().Name == "Engine");
+        static ItemComponent? Relay(Item i) => i.Components.FirstOrDefault(c => c.GetType().Name == "RelayComponent");
+        static IEnumerable<Item> Out(Item i, params string[] names) => (i.Connections ?? new List<Connection>())
+            .Where(c => names.Contains(c.Name)).SelectMany(c => c.Recipients).Select(r => r.Item).Distinct();
+        bool RelayFeedsEngine(Item relay) => Out(relay, "power_out").Any(IsEngine);
+
+        var turned = 0;
+        foreach (var item in Item.ItemList.Where(i => i.Submarine == Sub))
+        {
+            // A relay that powers an engine: on.
+            if (Relay(item) is { } relay && RelayFeedsEngine(item) && relay.GetType().GetProperty("IsOn")?.GetValue(relay) is false)
+            {
+                relay.GetType().GetMethod("SetState")?.Invoke(relay, new object[] { true, false });
+                turned++;
+            }
+            // A toggle switch driving such a relay (or an engine): on.
+            if (item.GetComponent<Controller>() is { IsToggle: true, State: false } toggle
+                && Out(item, "signal_out", "trigger_out").Any(r => IsEngine(r) || (Relay(r) is not null && RelayFeedsEngine(r))))
+            {
+                toggle.State = true;
+                turned++;
+            }
+        }
+        if (turned > 0) Print($"РККФ: «{Name}» — включено рубильников и реле двигателей: {turned}", Color.LightBlue);
     }
 
     private readonly Dictionary<Door, double> openedFor = new();
@@ -711,7 +744,7 @@ internal abstract class RkkfVisit
         evacuee = Crew.Where(c => !c.IsDead && !c.IsIncapacitated).OrderBy(c => c == Commander ? 1 : 0).FirstOrDefault();
         if (evacuee?.AIController is not HumanAIController ai) return;
         ai.ObjectiveManager.AddObjective(new EvacuateObjective(evacuee, ai.ObjectiveManager, us));
-        evacuee.Speak($"[К0] «{Name}», {Rank(evacuee)} {evacuee.Name}: {RkkfLang.T(Lang, "evac_plea", Ustav.CallSign(us))}",
+        Ustav.Radio(evacuee, $"[К0] «{Name}», {Rank(evacuee)} {evacuee.Name}: {RkkfLang.T(Lang, "evac_plea", Ustav.CallSign(us))}", 0,
             identifier: $"ntcslogistics.rkkfplea.{evacuee.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         Print($"РККФ: {Rank(evacuee)} {evacuee.Name} с «{Name}» плывёт к нам за помощью", Color.OrangeRed);
     }
