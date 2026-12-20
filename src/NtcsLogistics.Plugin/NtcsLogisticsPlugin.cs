@@ -31,9 +31,13 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     private PluginCampaignLoadDelegate? onCampaignLoad;
     private Logistics? logistics;
 
+    /// <summary>The bots' medical engine (from NTCS Bot AI Support, MIT — see src/Medicine), started and stopped with this plugin.</summary>
+    private NtcsBotAi.NtcsBotAiPlugin? medicine;
+
     public void Init()
     {
         console = PluginServiceProvider.GetService<IDebugConsole>();
+        StartMedicine();
         try
         {
             console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | auto on/off | stop — логистика ботов",
@@ -78,8 +82,34 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
     public void OnContentLoaded() { }
 
+    /// <summary>
+    /// The medical engine runs from this mod. If the original NTCS Bot AI Support is still enabled, it stays off here (two engines
+    /// would treat the same patient) and the console says to disable the original.
+    /// </summary>
+    private void StartMedicine()
+    {
+        var original = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "NtcsBotAi");
+        if (original)
+        {
+            console?.NewMessage("[NTCS Bot Logistics] включён отдельный мод NTCS Bot AI Support — медицина ботов из NTCS Bot Logistics не запущена. Выключи NTCS Bot AI Support в списке модов.", Color.Orange);
+            return;
+        }
+        try
+        {
+            medicine = new NtcsBotAi.NtcsBotAiPlugin();
+            medicine.Init();
+        }
+        catch (Exception ex)
+        {
+            console?.NewMessage($"[NTCS Bot Logistics] медицина ботов не запустилась: {ex.GetType().Name}: {ex.Message}", Color.Red);
+            medicine = null;
+        }
+    }
+
     public void Dispose()
     {
+        try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }
+        medicine = null;
         Safe("unload", () =>
         {
             if (onRoundStarted is not null) hooks?.DeregisterHook(onRoundStarted);

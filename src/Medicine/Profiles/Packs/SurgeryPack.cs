@@ -1,0 +1,219 @@
+using NtcsBotAi.Core;
+
+namespace NtcsBotAi.Profiles.Neurotrauma;
+
+/// <summary>
+/// Surgery, phases A and B (surgery design §5): the findings that only surgery resolves and the recipes that resolve them.
+/// Progress comes from NT's steps at the operated site, so any surgeon resumes where the other left off.
+/// </summary>
+public sealed class SurgeryPack : IProtocolPack
+{
+    /// <summary>The step exists: the tool acted (NT adds 1 + skill/2).</summary>
+    private const float Started = 1;
+
+    /// <summary>Hemostat, retractors, drill, implants, drain and the repairing suture require the previous step ≥ 99.</summary>
+    private const float Mature = 99;
+
+    /// <summary>The suture and the drain only cure an affliction with strength ≥ 1 (<c>HF.HasAffliction(…, 1)</c>).</summary>
+    private const float Present = 1;
+
+    /// <summary>Internal bleeding that indicates surgery (03 §10) and the level that already threatens life.</summary>
+    private const float InternalBleedingIndication = 20;
+    private const float InternalBleedingSevere = 40;
+
+    /// <summary>Decompression needle in use (the airway pack's threshold).</summary>
+    private const float NeedleActive = 20;
+
+    /// <summary>Gangrene that indicates amputation: necrosis, 15 to 25 vitality per limb (design §10).</summary>
+    private const float NecroticGangrene = 50;
+
+    /// <summary>Sawed bone at which the suture amputates the limb.</summary>
+    private const float Sawn = 100;
+
+    // Threats (03 §7): aorta and carotid bleed 8 internally and 4 in loss every 1 to 3 s; an abandoned incision bleeds and causes shock.
+    private const float LethalBleed = 0.95f;
+    private const float SevereBleed = 0.85f;
+    private const float AbandonedIncision = 0.85f;
+    private const float UrgentRepair = 0.6f;
+    private const float SkullFracture = 0.5f;
+    private const float SpinalInjury = 0.4f;
+    private const float NeckFracture = 0.3f;
+    private const float DrainNeeded = 0.3f;
+    private const float RibFracture = 0.25f;
+    private const float Necrosis = 0.4f;
+
+    // Seconds of expected shock with the patient conscious (design §7.1): the retracted skin maturing, the drill and each consumable
+    // applied with the skin retracted.
+    private const float RetractShock = 10;
+    private const float DrillShock = 7;
+    private const float SawShock = 10;
+    private const float ConsumableShock = 3;
+
+    private static readonly BodySite[] Extremities = [BodySite.LeftArm, BodySite.RightArm, BodySite.LeftLeg, BodySite.RightLeg];
+    private static readonly BodySite[] Limbs = [BodySite.Head, BodySite.Torso, .. Extremities];
+    private static readonly string[] Stages = [NtIds.SurgeryIncision, NtIds.ClampedBleeding, NtIds.RetractedSkin, NtIds.DrilledBones, NtIds.SawedBones];
+
+    public string Id => "surgery";
+
+    public IReadOnlyList<string> SurgicalStageIds => Stages;
+
+    public IReadOnlyList<InterventionDef> Interventions => [];
+
+    public IReadOnlyList<ProcedureDef> Procedures => All;
+
+    public IReadOnlyList<ConditionDef> Conditions { get; } =
+    [
+        new("aortic_rupture", Tier.C, [BodySite.Torso], [NtIds.AorticRupture], (ctx, _) => Aorta(ctx.Patient) ? LethalBleed : 0),
+        new("internal_bleeding", Tier.C, [BodySite.Torso], [NtIds.InternalBleeding], (ctx, _) =>
+            ctx.Patient.Max(NtIds.InternalBleeding) is var v && v >= InternalBleedingIndication ? v >= InternalBleedingSevere ? SevereBleed : UrgentRepair : 0),
+        new("carotid_cut", Tier.M, [BodySite.Head], [NtIds.CarotidArterialCut], (ctx, _) => Carotid(ctx.Patient) ? LethalBleed : 0),
+        // Tourniquet holding the cut: without repair, the limb necroses.
+        new("vascular_repair", Tier.M, Extremities, [NtIds.ArterialCut, NtIds.Tourniqueted], (ctx, site) =>
+            ArteryUnderTourniquet(ctx.Patient, site) ? UrgentRepair : 0),
+        new("skull_fracture", Tier.D, [BodySite.Head], [NtIds.FracturedSkull], (ctx, _) => ctx.Patient.Max(NtIds.FracturedSkull) >= Present ? SkullFracture : 0),
+        new("neck_fracture_surgical", Tier.D, [BodySite.Head], [NtIds.FracturedNeck], (ctx, _) => ctx.Patient.Max(NtIds.FracturedNeck) >= Present ? NeckFracture : 0),
+        new("rib_fracture_surgical", Tier.O, [BodySite.Torso], [NtIds.FracturedRibs], (ctx, _) => ctx.Patient.Max(NtIds.FracturedRibs) >= Present ? RibFracture : 0),
+        new("spinal_injury", Tier.D, [BodySite.Head], [NtIds.SpinalCordInjury], (ctx, _) => Spinal(ctx.Patient) ? SpinalInjury : 0),
+        new("stroke_surgical", Tier.D, [BodySite.Head], [NtIds.Stroke], (ctx, _) => Stroke(ctx.Patient) ? UrgentRepair : 0),
+        // Necrotic limb: amputating avoids losing more vitality (phase B, irreversible; the design requires the indication).
+        new("necrosis", Tier.O, Extremities, [NtIds.Gangrene], (ctx, site) => Necrotic(ctx.Patient, site) ? Necrosis : 0),
+        new("drainage_needed", Tier.R, [BodySite.Torso], [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade], (ctx, _) => NeedsDrain(ctx.Patient) ? DrainNeeded : 0),
+        // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
+        new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
+            Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),
+    ];
+
+    // Failures: scalpel bleeds +15 and lacerates +10; retractors, internal damage +10; drill, burn +12 and damage +10;
+    // implants, bleeding and damage +5; suture, internal damage +6. The hemostat and the drain do not test skill.
+    private static readonly ProcedureStep Incise = new()
+    {
+        Id = "incise", Action = StepAction.KitTool, Tools = [NtIds.AdvScalpel], RequiredSkill = 30, FailureHarm = 0.3f,
+        Done = (p, s) => p.Get(NtIds.SurgeryIncision, s) >= Started,
+    };
+
+    private static readonly ProcedureStep Clamp = new()
+    {
+        Id = "clamp", Action = StepAction.KitTool, Tools = [NtIds.AdvHemostat], RequiredSkill = 0, FailureHarm = 0,
+        Done = (p, s) => p.Get(NtIds.ClampedBleeding, s) >= Started, Ready = (p, s) => p.Get(NtIds.SurgeryIncision, s) >= Mature,
+    };
+
+    private static readonly ProcedureStep Retract = new()
+    {
+        Id = "retract", Action = StepAction.KitTool, Tools = [NtIds.AdvRetractors], RequiredSkill = 30, FailureHarm = 0.2f,
+        Done = (p, s) => p.Get(NtIds.RetractedSkin, s) >= Started, Ready = (p, s) => p.Get(NtIds.ClampedBleeding, s) >= Mature,
+        ShockSeconds = RetractShock,
+    };
+
+    private static readonly ProcedureStep Drill = new()
+    {
+        Id = "drill", Action = StepAction.KitTool, Tools = [NtIds.SurgicalDrill], RequiredSkill = 45, FailureHarm = 0.3f,
+        Done = (p, s) => p.Get(NtIds.DrilledBones, s) >= Started, Ready = Retracted, ShockSeconds = DrillShock,
+    };
+
+    // The saw does not mature: each use adds 1 + skill/2 up to 100, and the suture then amputates. Never on the torso.
+    private static readonly ProcedureStep Saw = new()
+    {
+        Id = "saw", Action = StepAction.KitTool, Tools = [NtIds.SurgerySaw], RequiredSkill = 50, FailureHarm = 0.3f,
+        Done = (p, s) => p.Get(NtIds.SawedBones, s) >= Sawn, Ready = Retracted, Repeat = true, Progress = (p, s) => p.Get(NtIds.SawedBones, s),
+        ShockSeconds = SawShock,
+    };
+
+    // Implants, spinal implant and drain have no "done" of their own: they cure the indication, and then the planner closes.
+    private static readonly ProcedureStep Implant = new()
+    {
+        Id = "implant", Action = StepAction.Item, Tools = [NtIds.OsteosynthesisImplants], RequiredSkill = 45, FailureHarm = 0.15f,
+        Done = Never, Ready = (p, s) => p.Get(NtIds.DrilledBones, s) >= Mature, ShockSeconds = ConsumableShock,
+    };
+
+    private static readonly ProcedureStep SpinalImplant = new()
+    {
+        Id = "spinal_implant", Action = StepAction.Item, Tools = [NtIds.SpinalImplant], RequiredSkill = 45, FailureHarm = 0.15f,
+        Done = Never, Ready = Retracted, ShockSeconds = ConsumableShock,
+    };
+
+    private static readonly ProcedureStep Drain = new()
+    {
+        Id = "drain", Action = StepAction.Item, Tools = [NtIds.Drainage], RequiredSkill = 0, FailureHarm = 0,
+        Done = Never, Ready = Retracted, ShockSeconds = ConsumableShock, NeedsAnesthesia = false,
+    };
+
+    // Closes everything; with the retracted skin mature, it also repairs what the suture cures. Suture and drain do not require the
+    // patient to be operable in NT: closing never waits for anesthesia.
+    private static readonly ProcedureStep Suture = new()
+    {
+        Id = "suture", Action = StepAction.Item, Tools = [NtIds.Suture], RequiredSkill = 30, FailureHarm = 0.2f,
+        Done = Never, Ready = Retracted, NeedsAnesthesia = false,
+    };
+
+    private static readonly ProcedureStep[] Opening = [Incise, Clamp, Retract];
+
+    private static readonly ProcedureDef[] All =
+    [
+        Repair("repair_artery", "vascular_repair", ArteryUnderTourniquet, [NtIds.ArterialCut, NtIds.Tourniqueted], lifeSaving: true),
+        Repair("repair_carotid", "carotid_cut", At(BodySite.Head, Carotid), [NtIds.CarotidArterialCut], lifeSaving: true),
+        Repair("repair_aorta", "aortic_rupture", At(BodySite.Torso, Aorta), [NtIds.AorticRupture], lifeSaving: true),
+        Repair("repair_internal_bleeding", "internal_bleeding", At(BodySite.Torso, InternalBleeding), [NtIds.InternalBleeding], lifeSaving: true),
+        Repair("repair_stroke", "stroke_surgical", At(BodySite.Head, Stroke), [NtIds.Stroke], lifeSaving: false),
+        new()
+        {
+            Id = "osteosynthesis", Treats = ["fractured_extremity", "skull_fracture", "neck_fracture_surgical", "rib_fracture_surgical"],
+            Site = f => f.Site, Indicated = Fractured, Open = Opened, Steps = [.. Opening, Drill, Implant, Suture],
+            RequiredAfflictionIds = [NtIds.FracturedExtremity, NtIds.FracturedSkull, NtIds.FracturedNeck, NtIds.FracturedRibs, .. Stages],
+        },
+        new()
+        {
+            Id = "spinal_implant", Treats = ["spinal_injury"], Site = f => f.Site, Indicated = At(BodySite.Head, Spinal), Open = Opened,
+            Steps = [.. Opening, SpinalImplant, Suture], RequiredAfflictionIds = [NtIds.SpinalCordInjury, .. Stages],
+        },
+        new()
+        {
+            Id = "drain_chest", Treats = ["drainage_needed"], Site = f => f.Site, Indicated = At(BodySite.Torso, NeedsDrain), Open = Opened,
+            Steps = [.. Opening, Drain, Suture], RequiredAfflictionIds = [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade, .. Stages],
+        },
+        new()
+        {
+            Id = "amputation", Treats = ["necrosis"], Site = f => f.Site, Irreversible = true, Indicated = Necrotic, Open = Opened,
+            Steps = [.. Opening, Saw, Suture], RequiredAfflictionIds = [NtIds.Gangrene, .. Stages],
+        },
+        new()
+        {
+            Id = "close_incision", Treats = ["open_incision"], Site = f => f.Site, LifeSaving = true, Indicated = Never, Open = Opened,
+            Steps = [Suture], RequiredAfflictionIds = Stages,
+        },
+    ];
+
+    /// <summary>Open → suture with the retracted skin mature, which repairs and closes.</summary>
+    private static ProcedureDef Repair(string id, string treats, Func<PatientSnapshot, BodySite, bool> indicated, string[] afflictions, bool lifeSaving) => new()
+    {
+        Id = id, Treats = [treats], Site = f => f.Site, LifeSaving = lifeSaving, Indicated = indicated, Open = Opened,
+        Steps = [.. Opening, Suture], RequiredAfflictionIds = [.. afflictions, .. Stages],
+    };
+
+    /// <summary>A whole-body affliction operated on at the limb NT indicates.</summary>
+    private static Func<PatientSnapshot, BodySite, bool> At(BodySite site, Func<PatientSnapshot, bool> present) => (p, s) => s == site && present(p);
+
+    private static bool Never(PatientSnapshot p, BodySite s) => false;
+    private static bool Opened(PatientSnapshot p, BodySite s) => Stages.Any(id => p.Get(id, s) > 0);
+    private static bool Retracted(PatientSnapshot p, BodySite s) => p.Get(NtIds.RetractedSkin, s) >= Mature;
+
+    private static bool Necrotic(PatientSnapshot p, BodySite s) => s.IsExtremity() && p.Get(NtIds.Gangrene, s) >= NecroticGangrene;
+    private static bool ArteryCut(PatientSnapshot p, BodySite s) => p.Get(NtIds.ArterialCut, s) >= Present;
+
+    /// <summary>Arterial repair is for a cut already held by the tourniquet; without it, tourniquet first (and an open site is closed first).</summary>
+    private static bool ArteryUnderTourniquet(PatientSnapshot p, BodySite s) => ArteryCut(p, s) && p.Get(NtIds.Tourniqueted, s) >= 1;
+    private static bool Carotid(PatientSnapshot p) => p.Max(NtIds.CarotidArterialCut) >= Present;
+    private static bool Aorta(PatientSnapshot p) => p.Max(NtIds.AorticRupture) >= Present;
+    private static bool InternalBleeding(PatientSnapshot p) => p.Max(NtIds.InternalBleeding) >= InternalBleedingIndication;
+    private static bool Stroke(PatientSnapshot p) => p.Max(NtIds.Stroke) >= Present;
+    private static bool Spinal(PatientSnapshot p) => p.Max(NtIds.SpinalCordInjury) >= Present;
+    private static bool NeedsDrain(PatientSnapshot p) =>
+        p.Max(NtIds.NeedleCatheter) > NeedleActive && (p.Max(NtIds.Pneumothorax) >= Present || p.Max(NtIds.Tamponade) >= Present);
+
+    /// <summary>The implants cure the fracture of the operated limb; the body's, only at the indicated limb (skull and neck on the head, ribs on the torso).</summary>
+    private static bool Fractured(PatientSnapshot p, BodySite s) => s switch
+    {
+        BodySite.Head => p.Max(NtIds.FracturedSkull) >= Present || p.Max(NtIds.FracturedNeck) >= Present,
+        BodySite.Torso => p.Max(NtIds.FracturedRibs) >= Present,
+        _ => p.Get(NtIds.FracturedExtremity, s) >= Present,
+    };
+}

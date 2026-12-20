@@ -1,0 +1,116 @@
+using Barotrauma;
+using NtcsBotAi.Core;
+using Microsoft.Xna.Framework;
+
+namespace NtcsBotAi;
+
+/// <summary>Finds treatment items for the medic and decides whether it is safe to take them (FR-04: never from another living character).</summary>
+internal static class ItemFinder
+{
+    private const float InventorySeconds = 1;
+
+    /// <summary>Time to hand for a world item: distance ÷ 300 + 1 s (03 §4).</summary>
+    private const float WorldUnitsPerSecond = 300;
+
+    private static readonly InvSlotType[] Hands = [InvSlotType.RightHand, InvSlotType.LeftHand];
+    private static readonly InvSlotType[] AnySlot = [InvSlotType.Any];
+
+    /// <summary>Options in hand, in the inventory (including backpacks) and in the world of the same submarine.</summary>
+    internal static IReadOnlyList<ItemOption> Options(Character medic, IReadOnlySet<string> itemIds, RoundCoordinator round, AssignmentKey key, double now)
+    {
+        var options = new List<ItemOption>();
+        var seen = new HashSet<ushort>();
+        foreach (var item in medic.HeldItems) Add(item, ItemSource.InHand, 0);
+        foreach (var item in medic.Inventory.AllItems)
+        {
+            Add(item, ItemSource.Inventory, InventorySeconds);
+            foreach (var inner in item.ContainedItems) Add(inner, ItemSource.Inventory, InventorySeconds);
+        }
+        foreach (var item in Item.ItemList)
+        {
+            if (!itemIds.Contains(item.Prefab.Identifier.Value) || !SameSub(medic, item)) continue;
+            if (round.Failures.Has(FailureMemory.UnreachableItem(medic.ID, item.ID), now) || !IsSafeToTake(medic, item, round, key, now, requireReach: false)) continue;
+            Add(item, ItemSource.World, Vector2.Distance(medic.WorldPosition, WhereIs(item)) / WorldUnitsPerSecond + 1);
+        }
+        return options;
+
+        void Add(Item item, ItemSource source, float seconds)
+        {
+            // The failure memory also applies to what the medic carries: a refill the game refused does not come back in a loop.
+            if (item.Removed || !itemIds.Contains(item.Prefab.Identifier.Value) || InBreathingGear(item)
+                || round.Failures.Has(FailureMemory.UnreachableItem(medic.ID, item.ID), now) || !seen.Add(item.ID)) return;
+            if (Runtime.Inspector is { } inspector) options.Add(inspector.Describe(item, source, seconds));
+        }
+    }
+
+    /// <summary>
+    /// Never from another living character, player or bot, even unconscious (nor from a nested container); from a corpse, yes
+    /// (ADR-0019: what it carried saves someone else, and the game lets you open the inventory of whoever fell). Never from a suit or mask. With condition, without a reservation by
+    /// another pair and, if requested, within the medic's reach. Called before the fetch and again immediately before taking.
+    /// </summary>
+    internal static bool IsSafeToTake(Character medic, Item item, RoundCoordinator round, AssignmentKey key, double now, bool requireReach) =>
+        !item.Removed && item.Condition > 0 && !InBreathingGear(item)
+        && (item.GetRootInventoryOwner() is not Character owner || owner == medic || owner.IsDead)
+        && !round.Reservations.IsReservedByOther(item.ID, key, now) && !InsideReservedByOther(item, round, key, now)
+        && (!requireReach || CanReach(medic, item));
+
+    /// <summary>Inside an item reserved by another pair (the AED battery another medic went to fetch).</summary>
+    private static bool InsideReservedByOther(Item item, RoundCoordinator round, AssignmentKey key, double now)
+    {
+        for (var parent = item.ParentInventory?.Owner as Item; parent is not null; parent = parent.ParentInventory?.Owner as Item)
+            if (round.Reservations.IsReservedByOther(parent.ID, key, now)) return true;
+        return false;
+    }
+
+    /// <summary>Below this the tank is no good for loading the BVM (the same cutoff as the suit's tank).</summary>
+    private const float MinTankPercent = 10;
+
+    /// <summary>
+    /// Never the tank of a suit or mask (not even the medic's own, who would run out of air), nor a nearly empty tank: a BVM
+    /// loaded with it would not ventilate.
+    /// </summary>
+    internal static bool InBreathingGear(Item item) =>
+        item.ParentInventory?.Owner is Item parent && parent.HasTag(Tags.DivingGear) || item.HasTag(Tags.OxygenSource) && Depleted(item);
+
+    /// <summary>Contents that are no longer usable: no condition (empty battery, antiseptic running out) or tank below 10%.</summary>
+    internal static bool Depleted(Item item) => item.Condition <= 0 || item.HasTag(Tags.OxygenSource) && item.ConditionPercentage < MinTankPercent;
+
+    /// <summary>
+    /// Where to fetch the item: when stored in someone's inventory (the body of someone who died), its position does not follow the holder and stays
+    /// where the item was picked up; the holder's position is used.
+    /// </summary>
+    internal static Vector2 WhereIs(Item item) => Holder(item)?.WorldPosition ?? item.WorldPosition;
+
+    /// <summary>The distance from which the medic takes something from a corpse.</summary>
+    private const float CorpseReach = 150;
+
+    /// <summary>
+    /// Within reach to take. On a corpse, reach means distance plus an accessible inventory (the game lets you open that of whoever
+    /// died): the game's check requires interacting with the character, which a corpse never allows a bot (smoke loot, probe), and
+    /// nothing was taken. For everything else, the game's check.
+    /// </summary>
+    internal static bool CanReach(Character medic, Item item) =>
+        Holder(item) is { IsDead: true } corpse
+            ? Vector2.Distance(medic.WorldPosition, corpse.WorldPosition) <= CorpseReach && corpse.IsInventoryAccessibleTo(medic) && !corpse.Inventory.Locked
+            : medic.CanInteractWith(item);
+
+    /// <summary>The character whose inventory (even nested) holds the item, or <c>null</c>.</summary>
+    internal static Character? Holder(Item item) => item.GetRootInventoryOwner() as Character;
+
+    /// <summary>Gives the item to the medic: in the hands if possible, otherwise in a free slot.</summary>
+    internal static bool TakeItem(Character medic, Item item) => medic.Inventory.TryPutItem(item, medic, Hands) || StoreItem(medic, item);
+
+    /// <summary>
+    /// Stores the item in a free inventory slot (not the hands). The game refuses the insertion without the list of allowed slots:
+    /// without it, the attempt always failed.
+    /// </summary>
+    internal static bool StoreItem(Character medic, Item item) => medic.Inventory.TryPutItem(item, medic, AnySlot);
+
+    internal static Item? Resolve(int entityId) => Entity.FindEntityByID((ushort)entityId) as Item;
+
+    /// <summary>The item is with the medic (hand or inventory).</summary>
+    internal static bool IsWithMedic(Character medic, Item item) => !item.Removed && item.GetRootInventoryOwner() == medic;
+
+    private static bool SameSub(Character medic, Item item) =>
+        item.Submarine is { } sub && (medic.Submarine is null || sub == medic.Submarine || medic.Submarine.IsConnectedTo(sub));
+}

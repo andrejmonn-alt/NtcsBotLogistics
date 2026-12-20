@@ -25,7 +25,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="GameVersion" Value="1.15.40.0" />
     <!-- One DLL per side: the pure Core is compiled in together with the game adapter. -->
-    <Compile Include="$(MSBuildThisFileDirectory)NtcsLogistics.Core/**/*.cs;$(MSBuildThisFileDirectory)NtcsLogistics.Plugin/**/*.cs"
+    <Compile Include="$(MSBuildThisFileDirectory)NtcsLogistics.Core/**/*.cs;$(MSBuildThisFileDirectory)NtcsLogistics.Plugin/**/*.cs;$(MSBuildThisFileDirectory)Medicine/**/*.cs"
              Exclude="$(MSBuildThisFileDirectory)**/obj/**;$(MSBuildThisFileDirectory)**/bin/**" />
     <!-- Private=false: use the DLLs the game already loads, never copy them into the mod. -->
     <Reference Include="$(GameDir)/$(GameAssembly)" Private="false" />
