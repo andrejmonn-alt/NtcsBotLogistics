@@ -27,6 +27,10 @@ internal static class Rkkf
     private static bool visitedThisRound;
     private static readonly Random random = new();
 
+    /// <summary>The RKKF sub drawn for the crossing chosen at this stop (drawn again at the next stop).</summary>
+    private static MissionPrefab? drawn;
+    private static (Location?, Location?) drawnFor;
+
     /// <summary>Steps the relations dropped through attacks (kept with the campaign).</summary>
     internal static int Grudge;
     /// <summary>Once at war, the RKKF stays at war (kept with the campaign).</summary>
@@ -40,6 +44,7 @@ internal static class Rkkf
     internal static void OnRoundStarted()
     {
         RkkfLang.Reset();
+        drawn = null;
         Practice.Reset();
         diagnosed = false;
         roundTime = 0;
@@ -126,12 +131,24 @@ internal static class Rkkf
         if (here.Connections.Find(c => c.OtherLocation(here) == next) is not { } route) return;
         var changed = false;
         _ = changed;   // read only by the server build below (the client build warned CS0219)
-        var mission = here.AvailableMissions.FirstOrDefault(m => m.Prefab.Tags.Contains(Tag) && m.Locations.Contains(next));
+        // Which sub sails this crossing: drawn anew for every stop (and for every change of destination). An unlocked encounter stays
+        // in the location's list, so taking "the one already there" kept sending the same sub down the same route every time.
+        var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
+        if (prefabs.Count == 0) return;
+        if (drawnFor != (here, next) || drawn is null || !prefabs.Contains(drawn))
+        {
+            drawnFor = (here, next);
+            drawn = prefabs[random.Next(prefabs.Count)];
+        }
+        foreach (var other in here.SelectedMissions.Where(m => m.Prefab.Tags.Contains(Tag) && m.Prefab != drawn).ToList())
+        {
+            here.DeselectMission(other);
+            changed = true;
+        }
+        var mission = here.AvailableMissions.FirstOrDefault(m => m.Prefab == drawn && m.Locations.Contains(next));
         if (mission is null)
         {
-            var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
-            if (prefabs.Count == 0) return;
-            mission = here.ForceUnlockMission(prefabs[random.Next(prefabs.Count)], route);
+            mission = here.ForceUnlockMission(drawn, route);
             if (mission is null) return;
             changed = true;
             Log($"РККФ: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
