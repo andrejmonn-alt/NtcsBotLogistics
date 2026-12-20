@@ -1,5 +1,7 @@
 using Barotrauma;
+using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
+using NtcsLogistics.Core;
 
 namespace NtcsLogistics;
 
@@ -7,10 +9,21 @@ namespace NtcsLogistics;
 /// Money rules for the players' personal wallets (multiplayer only — single player has no personal wallets):
 /// a bonus from the crew's bank to every player security officer for each enemy the crew kills, bigger for bigger enemies;
 /// and at each outpost stop a 50% tax on a wallet of 5 000 mk or more — above 10 000 mk the whole wallet goes to the bank.
+/// Fines: a crewmate (bot or player) killed by pressure aboard — 100 mk from the player mechanics, split between them, to the bank;
+/// killed by sea creatures — 100 mk the same way from the player security officers. A player mechanic who cuts a mineral off the
+/// wall gets 10% of its price from the bank.
 /// </summary>
 internal static class Treasury
 {
     internal const int BonusBase = 10, BonusMax = 200, TaxFrom = 5000, ConfiscateAbove = 10000;
+    internal const int DeathFine = 100;
+    internal const double MineralShare = 0.1;
+
+    private static readonly HashSet<Character> fined = new();
+    /// <summary>Minerals still fixed to the level walls (watched to see who cuts them off).</summary>
+    private static readonly HashSet<Item> attached = new();
+    private static readonly HashSet<Item> paidMinerals = new();
+    private static float mineralScan;
 
     private static float timer;
     private static readonly HashSet<Character> hostiles = new();
@@ -24,6 +37,10 @@ internal static class Treasury
     {
         hostiles.Clear();
         rewarded.Clear();
+        fined.Clear();
+        attached.Clear();
+        paidMinerals.Clear();
+        mineralScan = 0;
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -51,6 +68,71 @@ internal static class Treasury
                 identifier: $"ntcslogistics.bonus.{dead.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
         }
         hostiles.RemoveWhere(c => c.Removed);
+
+        DeathFines(campaign, print);
+        MineralBonus(campaign, print);
+    }
+
+    /// <summary>Our crew dead by pressure aboard, or by sea creatures: 100 mk from the responsible players, split, to the bank.</summary>
+    private static void DeathFines(CampaignMode campaign, Action<string, Color?> print)
+    {
+        if (Submarine.MainSub is not { } sub) return;
+        foreach (var dead in Character.CharacterList.Where(c => c.IsDead && c.IsHuman && c.IsOurCrew() && !fined.Contains(c)).ToList())
+        {
+            fined.Add(dead);
+            var cause = dead.CauseOfDeath;
+            var aboard = dead.Submarine is { } where && (where == sub || sub.IsConnectedTo(where));
+            var pressure = cause?.Type == CauseOfDeathType.Pressure || cause?.Affliction?.Identifier.Value == "barotrauma";
+            var fauna = cause?.Killer is { } killer && killer != dead && (!killer.IsHuman || killer.AIController is EnemyAIController);
+            string job, why;
+            if (pressure && aboard) (job, why) = ("mechanic", "гибель от давления на борту — пробоины не заделаны");
+            else if (fauna) (job, why) = ("securityofficer", $"гибель от фауны ({cause!.Killer!.DisplayName})");
+            else continue;
+            var payers = Players.Where(p => p.HasJob(job)).ToList();
+            if (payers.Count == 0) continue;
+            var share = (int)Math.Ceiling(DeathFine / (double)payers.Count);
+            var taken = new List<string>();
+            foreach (var p in payers)
+            {
+                var amount = Math.Min(share, p.Wallet.Balance);
+                if (amount <= 0 || !p.Wallet.TryDeduct(amount)) continue;
+                campaign.Bank.Give(amount);
+                taken.Add($"{p.Name} {amount}");
+            }
+            if (taken.Count == 0) continue;
+            var line = $"штраф {DeathFine} мк за {dead.Name}: {why}; удержано в общий банк — {string.Join(", ", taken)} мк";
+            print($"казна: {line}", Color.Orange);
+            var speaker = job == "mechanic" ? Captain.Bot() : Security.Bots().FirstOrDefault() ?? Captain.Bot();
+            speaker?.Report($"{char.ToUpper(line[0])}{line[1..]}.", channel: job == "mechanic" ? Channel.Command : Channel.Guard,
+                identifier: $"ntcslogistics.deathfine.{dead.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+        }
+    }
+
+    /// <summary>A mineral cut off the wall with a player mechanic right there: 10% of its price from the bank to his wallet.</summary>
+    private static void MineralBonus(CampaignMode campaign, Action<string, Color?> print)
+    {
+        // The level's minerals are listed every 10 s; between scans only the listed ones are checked.
+        mineralScan -= 1;
+        if (mineralScan <= 0)
+        {
+            mineralScan = 10;
+            foreach (var i in Item.ItemList.Where(i => !i.Removed && i.Submarine is null && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value)
+                         && i.GetComponent<Holdable>() is { Attached: true }))
+                attached.Add(i);
+        }
+        foreach (var mineral in attached.Where(i => i.Removed || i.GetComponent<Holdable>() is not { Attached: true }).ToList())
+        {
+            attached.Remove(mineral);
+            if (mineral.Removed || !paidMinerals.Add(mineral)) continue;
+            var cutter = Players.Where(p => p.HasJob("mechanic") && p.Submarine is null
+                    && Vector2.Distance(p.WorldPosition, mineral.WorldPosition) < 400)
+                .OrderBy(p => Vector2.Distance(p.WorldPosition, mineral.WorldPosition)).FirstOrDefault();
+            if (cutter is null) continue;
+            var pay = (int)Math.Round((mineral.Prefab.DefaultPrice?.Price ?? 0) * MineralShare);
+            if (pay <= 0 || !campaign.Bank.TryDeduct(pay)) continue;
+            cutter.Wallet.Give(pay);
+            print($"казна: {cutter.Name} добыл {mineral.Name} — {pay} мк (10% цены) из общего банка", Color.LightGreen);
+        }
     }
 
     /// <summary>At an outpost stop: 50% of a wallet of 5 000 mk or more to the bank; above 10 000 mk, all of it.</summary>

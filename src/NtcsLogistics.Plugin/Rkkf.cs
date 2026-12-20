@@ -39,6 +39,7 @@ internal static class Rkkf
 
     internal static void OnRoundStarted()
     {
+        RkkfLang.Reset();
         diagnosed = false;
         roundTime = 0;
         clock = 0;
@@ -292,6 +293,11 @@ internal abstract class RkkfVisit
     protected Steering? Helm;
     private Queue<Vector2>? road;
     private static readonly HashSet<Character> Watched = new();
+    /// <summary>Crew already given names of their sub's language (the same sub may come back).</summary>
+    private static readonly HashSet<Character> Named = new();
+
+    /// <summary>The language spoken aboard (drawn once per sub).</summary>
+    protected RkkfLanguage Lang => RkkfLang.Of(Sub);
 
     internal string Name => Sub.Info?.Name ?? Mission.Prefab.Identifier.Value;
     internal abstract string State { get; }
@@ -310,6 +316,8 @@ internal abstract class RkkfVisit
         Crew.Clear();
         Crew.AddRange(Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.Submarine == Sub));
         // The same sub (and crew) comes back after each visit: listen to each crew member only once.
+        // Names of the sub's people (on the server; in multiplayer the radio lines carry them, the name tags may keep the old ones).
+        RkkfLang.NameCrew(Crew, Lang, Named);
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
@@ -337,11 +345,15 @@ internal abstract class RkkfVisit
         .OrderBy(c => c.HasJob("captain") ? 0 : 1).FirstOrDefault();
 
     /// <summary>A line on the radio from the sub's commander, by the charter: «[К1] Челнок «Комарик»: …».</summary>
-    protected void Say(string text, float delay = 0)
+    protected void Say(string key, params object[] args)
     {
         if (Commander is not { } cmd) return;
-        cmd.Speak($"[К1] Челнок «{Name}», {cmd.Name}: {text}", delay: delay, identifier: $"ntcslogistics.rkkf.{text.GetHashCode()}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        var text = RkkfLang.T(Lang, key, args);
+        cmd.Speak($"[К1] «{Name}», {cmd.Name}: {text}", identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
     }
+
+    /// <summary>A word or phrase in the sub's language (for the parts of a line).</summary>
+    protected string Word(string key) => RkkfLang.T(Lang, key);
 
     /// <summary>The sub's own crew AI (its commander's ship orders) stays off while the plugin steers it.</summary>
     protected void CrewOrdersOff()
@@ -424,7 +436,7 @@ internal abstract class RkkfVisit
     protected bool StartWar()
     {
         if (Rkkf.Current != Rkkf.Stance.War) return false;
-        Say("Подлодка противника, вы объявлены врагом РККФ. Открываем огонь!");
+        Say("war");
         TurnHostile();
         return true;
     }
@@ -487,7 +499,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
     internal override void OnOffended()
     {
         if (Rkkf.Current != Rkkf.Stance.War || phase == Phase.Attack) return;
-        Say("Нападение на экипаж РККФ! Отвечаем огнём.");
+        Say("attacked");
         TurnHostile();
         Go(Phase.Attack);
     }
@@ -509,7 +521,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
                     if (thalamus is not null && Elapsed <= 900)
                     {
                         HoldAt(Sub.WorldPosition);
-                        Say("Прибыли в район исследований. Работаем, дистанция — безопасная.");
+                        Say("research_arrive");
                         Print($"РККФ: «{Name}» изучает таламус", Color.LightBlue);
                         Go(Phase.Study);
                     }
@@ -520,7 +532,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
                 HoldAt(Sub.WorldPosition);
                 if (Elapsed > 180 || thalamus?.WreckAI is not { IsAlive: true })
                 {
-                    Say("Исследование завершено. Продолжаем движение.");
+                    Say("research_done");
                     ExitNow();
                 }
                 break;
@@ -541,8 +553,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
     {
         if (hailed || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > 6000) return;
         hailed = true;
-        Say($"Подлодка «{Ustav.CallSign(us)}», я исследовательская подлодка РККФ «{Name}», код {Ustav.Code(Sub)}. "
-            + "Следуем по исследовательскому заданию. Стыковка не требуется.");
+        Say("hail_research", Ustav.CallSign(us), Name, Ustav.Code(Sub));
         if (OurCommander is { } cmd)
             cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Проход разрешаю.", delay: 5,
                 identifier: "ntcslogistics.rkkfpass".ToIdentifier(), minDurationBetweenSimilar: 30);
@@ -603,7 +614,7 @@ internal sealed class KomarikVisit : RkkfVisit
         stance = Rkkf.Current;
         if (stance != Rkkf.Stance.War || phase == Phase.Attack) return;
         ours?.Undock();
-        Say("Нападение на экипаж РККФ! Отвечаем огнём.");
+        Say("attacked");
         TurnHostile();
         Go(Phase.Attack);
     }
@@ -638,8 +649,8 @@ internal sealed class KomarikVisit : RkkfVisit
                 {
                     ours = OurTopPort(us);
                     theirs = LowerPort();
-                    if (ours is null || theirs is null) { Say("Стыковочный узел недоступен. Стыковку отменяем."); Leave(us, "нет подходящих узлов"); break; }
-                    Say("Принято. Заходим на стыковку сверху.");
+                    if (ours is null || theirs is null) { Say("dock_unavailable"); Leave(us, "нет подходящих узлов"); break; }
+                    Say("dock_approach");
                     Go(Phase.Align);
                 }
                 break;
@@ -665,9 +676,9 @@ internal sealed class KomarikVisit : RkkfVisit
                     theirs.Dock(ours);
                     Say(stance switch
                     {
-                        Rkkf.Stance.Excellent => "Стыковка завершена. Принимайте снабжение.",
-                        Rkkf.Stance.Bad => "Стыковка завершена. Досмотр по статье 29 Устава: экипажу оставаться на местах.",
-                        _ => "Стыковка завершена. Стоим по плану.",
+                        Rkkf.Stance.Excellent => "docked_excellent",
+                        Rkkf.Stance.Bad => "docked_bad",
+                        _ => "docked_normal",
                     });
                     Print($"РККФ: «{Name}» пристыковался", Color.LightBlue);
                     Go(Phase.Docked);
@@ -694,19 +705,18 @@ internal sealed class KomarikVisit : RkkfVisit
     {
         var purpose = stance switch
         {
-            _ when repair && stance == Rkkf.Stance.Excellent => "ремонт подлодки и доставка снабжения",
-            _ when repair => "ремонт подлодки",
-            Rkkf.Stance.Excellent => "доставка снабжения",
-            Rkkf.Stance.Bad => "досмотр подлодки",
-            _ => "плановый контакт и стоянка",
+            _ when repair && stance == Rkkf.Stance.Excellent => "p_repair_supply",
+            _ when repair => "p_repair",
+            Rkkf.Stance.Excellent => "p_supply",
+            Rkkf.Stance.Bad => "p_search",
+            _ => "p_planned",
         };
         var alive = Crew.Count(c => !c.IsDead);
-        Say($"Подлодка «{Ustav.CallSign(us)}», я челнок РККФ «{Name}», код {Ustav.Code(Sub)}. Цель — {purpose}. Состав — {alive}. "
-            + $"Груз — {(stance == Rkkf.Stance.Excellent ? "ящик снабжения" : "штатный")}. Признаков заражения и аварии нет. Прошу стыковку.");
+        Say("hail_shuttle", Ustav.CallSign(us), Name, Ustav.Code(Sub), Word(purpose), alive, Word(stance == Rkkf.Stance.Excellent ? "cargo_crate" : "cargo_standard"));
         if (OurCommander is { } cmd)
             cmd.Report($"Челнок «{Name}», код {Ustav.Code(Sub)} подтверждаю. Стыковку разрешаю. На время стыковки — повышенная готовность: шлюз, связь, досмотр.",
                 delay: 5, identifier: "ntcslogistics.rkkfok".ToIdentifier(), minDurationBetweenSimilar: 30);
-        Print($"РККФ: «{Name}» вышел на связь — {purpose}", Color.LightBlue);
+        Print($"РККФ: «{Name}» вышел на связь — {RkkfLang.T(RkkfLanguage.Russian, purpose)}; язык на борту — {RkkfLang.Title(Lang)}", Color.LightBlue);
     }
 
     private void Docked(Submarine us)
@@ -721,10 +731,10 @@ internal sealed class KomarikVisit : RkkfVisit
         {
             case Rkkf.Stance.Excellent:
                 if (!crateDropped) { crateDropped = true; DropCrate(); }
-                if (Elapsed > 30) Undock(us, "Снабжение передано. Отстыковываемся.");
+                if (Elapsed > 30) Undock(us, "undock_supply");
                 break;
             case Rkkf.Stance.Normal:
-                if (Elapsed > 60) Undock(us, "Стоянка окончена. Отстыковываемся.");
+                if (Elapsed > 60) Undock(us, "undock_stay");
                 break;
             default:
                 Search(us);
@@ -758,7 +768,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var tool))
                     foreach (var c in crew.Where(c => c.HasJob(who) && c.Inventory?.FindItemByIdentifier(tool.Identifier, recursive: true) is null))
                         Entity.Spawner?.AddItemToSpawnQueue(tool, c.Inventory);
-            Say($"Ремонтная бригада — на борт. Пробоин: {leaks.Count}, неисправностей: {broken.Count}.");
+            Say("repair_start", leaks.Count, broken.Count);
             Print($"РККФ: «{Name}» ремонтирует подлодку — пробоин {leaks.Count}, поломок {broken.Count}", Color.LightGreen);
         }
         // Hand out the work every tick to whoever is free.
@@ -790,7 +800,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 }
             return;
         }
-        Say(total == 0 ? "Ремонт завершён, повреждений не осталось." : $"Ремонт окончен по времени, осталось повреждений: {total}.");
+        if (total == 0) Say("repair_done"); else Say("repair_timeout", total);
         repairDone = true;
 
         bool Assigned(object target) => Crew.Any(c => c.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o =>
@@ -825,7 +835,7 @@ internal sealed class KomarikVisit : RkkfVisit
                     ai.ObjectiveManager.AddObjective(new AIObjectiveGoTo(home, g, ai.ObjectiveManager) { CloseEnough = 100 });
             return;
         }
-        Undock(us, "Досмотр окончен, нарушений не выявлено. Отстыковываемся.");
+        Undock(us, "undock_search");
     }
 
     /// <summary>A crate of supplies inside our sub under the docking port: medicine, ammunition or minerals, picked at random.</summary>
@@ -847,8 +857,9 @@ internal sealed class KomarikVisit : RkkfVisit
                 if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p))
                     for (var n = 0; n < count; n++) Entity.Spawner?.AddItemToSpawnQueue(p, crate.OwnInventory, onSpawned: Census.MarkOwned);
         });
-        var what = kind switch { 0 => "медицина", 1 => "боеприпасы", _ => "минералы" };
-        Say($"Ящик снабжения передан: {what}.");
+        var whatKey = kind switch { 0 => "k_med", 1 => "k_ammo", _ => "k_min" };
+        var what = RkkfLang.T(RkkfLanguage.Russian, whatKey);
+        Say("crate", Word(whatKey));
         Print($"РККФ: «{Name}» передал ящик — {what}", Color.LightGreen);
     }
 
@@ -962,7 +973,7 @@ internal sealed class SeimanusVisit : RkkfVisit
     internal override void OnOffended()
     {
         if (Rkkf.Current != Rkkf.Stance.War || phase == Phase.Attack) return;
-        Say("Нападение на экипаж РККФ! Отвечаем огнём.");
+        Say("attacked");
         TurnHostile();
         Go(Phase.Attack);
     }
@@ -1010,7 +1021,7 @@ internal sealed class SeimanusVisit : RkkfVisit
                         trips++;
                     }
                     if (sent == 0) { NextStop(); break; }
-                    Say($"Остановка для добычи: минералов в радиусе 200 м — {minerals.Count}. Механики — за борт.");
+                    Say("mining_stop", minerals.Count);
                     Print($"РККФ: «{Name}» встал на добычу — минералов {minerals.Count}, вышло механиков {sent}", Color.LightBlue);
                     Go(Phase.Mining);
                 }
@@ -1034,8 +1045,7 @@ internal sealed class SeimanusVisit : RkkfVisit
     {
         if (hailed || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > 6000) return;
         hailed = true;
-        Say($"Подлодка «{Ustav.CallSign(us)}», я добывающая подлодка РККФ «{Name}», код {Ustav.Code(Sub)}. "
-            + "Ведём добычу минералов по маршруту, механики могут быть за бортом. Стыковка не требуется.");
+        Say("hail_mining", Ustav.CallSign(us), Name, Ustav.Code(Sub));
         if (OurCommander is { } cmd)
             cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Работайте, держим дистанцию.", delay: 5,
                 identifier: "ntcslogistics.rkkfmine".ToIdentifier(), minDurationBetweenSimilar: 30);

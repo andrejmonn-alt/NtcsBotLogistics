@@ -36,6 +36,7 @@
       <Character typeidentifier="rkkfguard" minamount="2" maxamount="2"/>
       <Character typeidentifier="rkkfmechanic" minamount="1" maxamount="1"/>
       <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfmedic" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="rkkfcaptain">
@@ -50,6 +51,10 @@
       </CharacterType>
       <CharacterType typeidentifier="rkkfengineer">
         <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmedic">
+        <Character identifier="separatistmedicaldoctorrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+        <Character identifier="separatistmedicaldoctorveteran" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
       </CharacterType>
     </CharacterTypes>
     <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
@@ -92,6 +97,7 @@
       <Character typeidentifier="rkkfguard" minamount="1" maxamount="1"/>
       <Character typeidentifier="rkkfmechanic" minamount="1" maxamount="1"/>
       <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfmedic" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="rkkfcaptain">
@@ -105,6 +111,10 @@
       </CharacterType>
       <CharacterType typeidentifier="rkkfengineer">
         <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmedic">
+        <Character identifier="separatistmedicaldoctorrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+        <Character identifier="separatistmedicaldoctorveteran" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
       </CharacterType>
     </CharacterTypes>
     <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
@@ -147,6 +157,7 @@
       <Character typeidentifier="rkkfguard" minamount="2" maxamount="2"/>
       <Character typeidentifier="rkkfmechanic" minamount="2" maxamount="2"/>
       <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfmedic" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="rkkfcaptain">
@@ -162,6 +173,10 @@
       </CharacterType>
       <CharacterType typeidentifier="rkkfengineer">
         <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmedic">
+        <Character identifier="separatistmedicaldoctorrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+        <Character identifier="separatistmedicaldoctorveteran" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
       </CharacterType>
     </CharacterTypes>
     <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
