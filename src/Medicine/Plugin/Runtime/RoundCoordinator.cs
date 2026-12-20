@@ -315,7 +315,7 @@ internal sealed class RoundCoordinator
                 : new DispatchView(entry.Assessment.Category, entry.Assessment.MaxThreat, false);
             if (view is not { } seen) continue;
             patients.Add(new PatientSlot(id, seen.MaxThreat, seen.Category, patient.WorldPosition.X, patient.WorldPosition.Y,
-                owner, applying, working, prognosis.Expectant, prognosis.SecondsToDeath, handsOff, operating, (int)patient.TeamID, player, seen.OptionalOnly));
+                owner, applying, working, prognosis.Expectant, prognosis.SecondsToDeath, handsOff, operating, CareTeam(patient), player, seen.OptionalOnly));
         }
 
         var helpers = new List<HelperSlot>();
@@ -327,7 +327,7 @@ internal sealed class RoundCoordinator
             var busy = ai.ObjectiveManager.CurrentObjective is AIObjectiveFindSafety or AIObjectiveCombat;
             if (mandate != Mandate.None)
                 helpers.Add(new HelperSlot(character.ID, character.WorldPosition.X, character.WorldPosition.Y, DutyReader.MedicalSkillOf(character), mandate,
-                    CanAct(character.ID) && !busy, (int)character.TeamID));
+                    CanAct(character.ID) && !busy, CareTeam(character)));
         }
 
         var skills = helpers.ToDictionary(h => h.MedicId, h => h.MedicalSkill);
@@ -454,6 +454,14 @@ internal sealed class RoundCoordinator
             }
         }
     }
+
+    /// <summary>
+    /// NTCS Bot Logistics: who looks after whom. Normally a team its own; but inside an outpost our crew and the outpost's people are one
+    /// care team, so the wounded brought to an outpost are treated by its medics (and our medics there help its people).
+    /// </summary>
+    internal static int CareTeam(Character c) =>
+        c.Submarine is { Info.IsOutpost: true } && c.TeamID is CharacterTeamType.Team1 or CharacterTeamType.FriendlyNPC
+            ? (int)CharacterTeamType.FriendlyNPC : (int)c.TeamID;
 
     /// <summary>The team's medic (or acting medic) closest to the patient and able to act: who tells a player their injury is minor.</summary>
     private static Character? NoticeSpeaker(Character patient) =>

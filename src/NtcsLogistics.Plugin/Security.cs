@@ -554,6 +554,8 @@ internal sealed class RescueObjective : AIObjective
     private readonly Action<string, Color?> log;
     private AIObjectiveGoTo? gotoObjective;
     private float elapsed;
+    private int grabFails;
+    private const float GrabReach = 150;
 
     internal RescueObjective(Character character, AIObjectiveManager manager, Character target, Hull? medbay, Action<string, Color?> log)
         : base(character, manager, priorityModifier: 1)
@@ -612,17 +614,26 @@ internal sealed class RescueObjective : AIObjective
 
         if (character.SelectedCharacter != Target)
         {
-            if (!character.CanInteractWith(Target))
+            // Within arm's reach (1.5 m): take hold. The game's own "can interact" test also wants a clear line of sight, which in
+            // open water against the hull or rock is often missing: before, the walk ended 80 cm from him, the test said no, a new
+            // walk ended at once, and the officer just floated next to the man.
+            if (Vector2.Distance(character.WorldPosition, Target.WorldPosition) <= GrabReach)
             {
-                TryAddSubObjective(ref gotoObjective,
-                    constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
-                    onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                    onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
+                character.SelectCharacter(Target);
+                if (character.SelectedCharacter != Target && ++grabFails > 20)
+                {
+                    log($"СБ: {character.Name} не может взять {Target.Name} (игра не даёт его тащить)", Color.Orange);
+                    Abandon = true;
+                }
                 return;
             }
-            character.SelectCharacter(Target);
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 60 },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
             return;
         }
+        grabFails = 0;
         TryAddSubObjective(ref gotoObjective,
             constructor: () => new AIObjectiveGoTo(destination, character, objectiveManager) { AllowGoingOutside = true },
             onCompleted: () => RemoveSubObjective(ref gotoObjective),

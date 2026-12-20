@@ -32,7 +32,7 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
     internal bool IsOrderInstance => objectiveManager.IsOrder(this);
 
     protected override IEnumerable<Character> GetList() => Guard.Run<IEnumerable<Character>>("targets",
-        () => Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.TeamID == character.TeamID).ToList(), []);
+        () => Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && RoundCoordinator.CareTeam(c) == RoundCoordinator.CareTeam(character)).ToList(), []);
 
     protected override bool IsValidTarget(Character target) => Guard.Run("target", () => IsValid(target), false);
 
