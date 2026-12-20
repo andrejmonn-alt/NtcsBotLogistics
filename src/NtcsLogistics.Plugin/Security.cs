@@ -127,11 +127,12 @@ internal static class Security
         Disarm(bots, print);
         Rescue(bots, sub, print);
         Escort(bots, sub, print);
+        Nest.Update(bots, sub, Busy, print);
         ManTurrets(bots, sub);
     }
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective);
+        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective);
 
     /// <summary>
     /// Against their own crew — a player on a rampage, a bot in psychosis — officers arrest (stun, handcuffs) instead of the game's
