@@ -384,7 +384,7 @@ internal sealed class StayInMedbayObjective : MedicChore
             return;
         }
         // Nothing to do in the medbay: sits down on a chair or lies on a bed there, if a free one is at hand.
-        if (Seats.IsSeat(character.SelectedItem)) return;
+        if (Seats.Sitting(character)) return;
         if (Seats.Free(Medbay, character) is not { } seat) return;
         if (Vector2.Distance(character.WorldPosition, seat.WorldPosition) > 80)
         {
@@ -402,7 +402,7 @@ internal sealed class StayInMedbayObjective : MedicChore
     /// <summary>Called to work: up from the chair first.</summary>
     public override void OnDeselected()
     {
-        if (Seats.IsSeat(character.SelectedItem)) stoodUpAt = Timing.TotalTime;
+        if (Seats.Sitting(character)) stoodUpAt = Timing.TotalTime;
         Seats.Release(character);
         base.OnDeselected();
     }
@@ -416,13 +416,18 @@ internal static class Seats
     internal static bool IsSeat(Item? item) => item is not null && item.GetComponent<Controller>() is not null
         && (Words.Any(w => item.Prefab.Identifier.Value.Contains(w, StringComparison.OrdinalIgnoreCase)) || item.HasTag("chair".ToIdentifier()) || item.HasTag("bed".ToIdentifier()));
 
+    // The game seats a character through SelectedSecondaryItem (chairs and ladders), not SelectedItem: checking only SelectedItem,
+    // the medic "was not sitting" on the next tick, interacted with the chair again — which stood him up — and so on: the jumping.
+    internal static bool Sitting(Character c) => IsSeat(c.SelectedItem) || IsSeat(c.SelectedSecondaryItem);
+
     internal static Item? Free(Hull room, Character who) => Item.ItemList
-        .Where(i => !i.Removed && i.CurrentHull == room && IsSeat(i) && !Character.CharacterList.Any(c => c != who && c.SelectedItem == i))
+        .Where(i => !i.Removed && i.CurrentHull == room && IsSeat(i) && !Character.CharacterList.Any(c => c != who && c.IsAnySelectedItem(i)))
         .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, who.WorldPosition)).FirstOrDefault();
 
     internal static void Release(Character c)
     {
         if (IsSeat(c.SelectedItem)) c.SelectedItem = null;
+        if (IsSeat(c.SelectedSecondaryItem)) c.ReleaseSecondaryItem();
     }
 }
 

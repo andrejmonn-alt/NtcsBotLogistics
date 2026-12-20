@@ -87,6 +87,7 @@ internal sealed class Logistics
         Captain.Update(deltaTime, print);
         Psychosis.Update(deltaTime, print);
         Readiness.Update(deltaTime, print);
+        Suits.Update(deltaTime, print);
         Rkkf.Update(deltaTime, print);
         Treasury.Update(deltaTime, print);
         Storm.Update(deltaTime, print);

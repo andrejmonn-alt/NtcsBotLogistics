@@ -55,6 +55,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     {
         console = PluginServiceProvider.GetService<IDebugConsole>();
         StartMedicine();
+        Suits.Patch();
         try
         {
             console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | storm [start/stop] | auto on/off | stop — логистика ботов",
@@ -89,7 +90,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             onCampaignLoad = (_, loaded, _) => Safe("load", () => Ledger.Load(loaded.TryUnwrap(out var element) ? element : null));
             hooks.RegisterHook(onCampaignLoad);
 
-            Print($"v{Version} ({Side}) loaded", Color.LightGreen);
+            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}", Color.LightGreen);
         }
         catch (Exception ex)
         {
@@ -126,6 +127,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
     public void Dispose()
     {
+        Suits.Unpatch();
         try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }
         medicine = null;
         Safe("unload", () =>

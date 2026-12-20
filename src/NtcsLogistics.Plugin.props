@@ -31,6 +31,8 @@
     <Reference Include="$(GameDir)/$(GameAssembly)" Private="false" />
     <Reference Include="$(GameDir)/BarotraumaCore.dll" Private="false" />
     <Reference Include="$(GameDir)/XNATypes.dll" Private="false" />
+    <!-- Harmony ships with the game (the game itself references it): used to keep bots in their suits on alert. -->
+    <Reference Include="$(GameDir)/0Harmony.dll" Private="false" />
     <Reference Include="$(GameDir)/System.Collections.Immutable.dll" Private="false" />
   </ItemGroup>
 </Project>
