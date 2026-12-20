@@ -48,6 +48,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
             hooks = PluginServiceProvider.GetService<ISimpleHookService>();
             var loop = logistics = new Logistics(Print);
+            Ustav.Alarm.Print = Print;
             onRoundStarted = _ => Safe("round", () =>
             {
                 loop.OnRoundStarted();
@@ -136,6 +137,8 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         var verb = args.Length > 0 ? args[0].ToLowerInvariant() : "";
         if (verb == "stock")
             PrintStock();
+        else if (verb == "alarm")
+            Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
         else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" && !Logistics.RunsAi)

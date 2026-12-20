@@ -128,29 +128,61 @@ internal static class Ustav
     internal static class Alarm
     {
         internal const string Marker = "Объявляю «";
+
+        /// <summary>The plugin's console output (set by the plugin).</summary>
+        internal static Action<string, Microsoft.Xna.Framework.Color?>? Print;
+#if !CLIENT
+        internal static string Test() => "гудок играет только в игре у игроков, не на сервере";
+#endif
 #if CLIENT
         private static readonly HashSet<GUIComponent> seen = new();
         private static Barotrauma.Sounds.Sound? sound;
-        private static bool loaded;
+
+        private static string status = "звук ещё не загружался";
 
         internal static void Update()
         {
             if (GUIMessageBox.MessageBoxes.Count == 0) { seen.Clear(); return; }
             foreach (var box in GUIMessageBox.MessageBoxes)
-                if (seen.Add(box) && box is GUIMessageBox { Text.Text.SanitizedValue: { } text } && text.Contains(Marker)) Play();
+            {
+                if (!seen.Add(box) || box is not GUIMessageBox mb) continue;
+                var text = $"{mb.Header?.Text.SanitizedValue} {mb.Text?.Text.SanitizedValue}";
+                if (text.Contains(Marker))
+                {
+                    Play();
+                    Print?.Invoke($"тревога: {status}", Microsoft.Xna.Framework.Color.Orange);
+                }
+            }
             seen.RemoveWhere(b => !GUIMessageBox.MessageBoxes.Contains(b));
+        }
+
+        /// <summary>«ntcslog alarm»: plays the horn here and says what happened (for checking the sound on a player's own game).</summary>
+        internal static string Test()
+        {
+            Play();
+            return $"тревога, проверка: {status}";
         }
 
         private static void Play()
         {
-            if (!loaded)
+            try
             {
-                loaded = true;
-                var dir = ContentPackageManager.EnabledPackages.All.FirstOrDefault(p => p.Name == "NTCS Bot Logistics")?.Dir;
-                var path = dir is null ? null : System.IO.Path.Combine(dir, "Sounds", "alert.ogg");
-                if (path is not null && System.IO.File.Exists(path) && GameMain.SoundManager is { } manager) sound = manager.LoadSound(path);
+                if (sound is null)
+                {
+                    var dir = ContentPackageManager.EnabledPackages.All.FirstOrDefault(p => p.Name == "NTCS Bot Logistics")?.Dir;
+                    var path = dir is null ? null : System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "Sounds", "alert.ogg"));
+                    if (path is null) { status = "пакет NTCS Bot Logistics не найден среди включённых"; return; }
+                    if (!System.IO.File.Exists(path)) { status = $"нет файла {path} — переустанови мод (deploy.ps1)"; return; }
+                    if (GameMain.SoundManager is not { Disabled: false } manager) { status = "звук в игре выключен"; return; }
+                    sound = manager.LoadSound(path);
+                }
+                var channel = sound.Play(1f, "ui".ToIdentifier());
+                status = channel is null ? "звук загружен, но игра не дала канал (все заняты или громкость 0)" : "гудок играет";
             }
-            sound?.Play(1f, "ui".ToIdentifier());
+            catch (Exception ex)
+            {
+                status = $"ошибка звука: {ex.GetType().Name}: {ex.Message}";
+            }
         }
 #endif
     }
