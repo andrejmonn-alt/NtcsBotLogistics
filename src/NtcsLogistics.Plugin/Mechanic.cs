@@ -129,9 +129,9 @@ internal static class Mechanic
         if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
-        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
+        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == main && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
         if (Character.CharacterList.Any(c => c.IsHostile()
-                && DistanceToHull(sub, c.WorldPosition) < DangerRange))
+                && DistanceToHull(main, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
 
         return true;
