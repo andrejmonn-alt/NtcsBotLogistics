@@ -4,7 +4,8 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// A full crew, always: a few seconds into each round, every profession of the roster the crew lacks (players count) gets a new bot
+/// A full crew of bots, always: a few seconds into each round, every profession of the roster short of bots (players do not count — the
+/// bots are there whoever plays) gets a new bot
 /// of ours, at its own spawn point, with its job's gear and ID card — whatever the server's bot count says. The roster: one captain,
 /// engineer, medic and assistant, two mechanics and two security officers. They join the campaign crew and stay.
 /// </summary>
@@ -34,7 +35,7 @@ internal static class Staffing
         foreach (var (job, count) in Roster)
         {
             if (!JobPrefab.Prefabs.TryGet(job.ToIdentifier(), out var prefab)) continue;
-            for (var n = crew.Count(c => c.HasJob(job)); n < count; n++) Spawn(prefab, sub, crewManager, print);
+            for (var n = crew.Count(c => c.IsBot && c.HasJob(job)); n < count; n++) Spawn(prefab, sub, crewManager, print);
         }
     }
 
