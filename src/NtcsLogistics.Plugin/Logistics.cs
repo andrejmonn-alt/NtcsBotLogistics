@@ -472,7 +472,8 @@ internal sealed class Logistics
         {
             if (medic.AIController is not HumanAIController { ObjectiveManager.CurrentObjective: StayInMedbayObjective duty }) continue;
             if (medic.CurrentHull != duty.Medbay) continue;
-            var visitor = Character.CharacterList.FirstOrDefault(c => c != medic && c.IsHuman && !c.IsDead && c.IsOurCrew()
+            // Other medics work in the medbay too: they are not visitors to be examined.
+            var visitor = Character.CharacterList.FirstOrDefault(c => c != medic && c.IsHuman && !c.IsDead && c.IsOurCrew() && !c.HasJob("medicaldoctor")
                 && c.CurrentHull == duty.Medbay && Vector2.Distance(c.WorldPosition, medic.WorldPosition) < 250
                 && (!examinedAt.TryGetValue(c.Name, out var at) || now - at > 120));
             if (visitor is null) continue;

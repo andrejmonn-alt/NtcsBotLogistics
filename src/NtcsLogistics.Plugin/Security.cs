@@ -231,6 +231,15 @@ internal static class Security
     /// </summary>
     private static void ManTurrets(List<Character> bots, Submarine sub)
     {
+        // At an outpost: no gunnery (nor reports about it); the posts the mod gave out are dropped.
+        if (Level.IsLoadedOutpost || Outpost.Docked())
+        {
+            if (OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out _))
+                foreach (var b in bots.Where(b => b.CurrentOrders?.Any(o => o.Identifier == "operateweapons" && o.OrderGiver is null) == true))
+                    if (b.CurrentOrders!.First(o => o.Identifier == "operateweapons" && o.OrderGiver is null) is { } post)
+                        b.SetOrder(post.GetDismissal(), isNewOrder: true, speak: false, force: true);
+            return;
+        }
         var enemies = Character.CharacterList.Where(c => c.IsHostile()
                 && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f)
             .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).ToList();

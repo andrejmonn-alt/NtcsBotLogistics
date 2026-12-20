@@ -26,6 +26,7 @@ internal static class Captain
     private static bool hired, upgraded, routed, warned, departing, repaired, sold, supplied, briefed;
     /// <summary>What was done at this stop, for the briefing.</summary>
     private static readonly List<string> stopLog = new();
+    private static int lastMinuteSaid = int.MaxValue;
 
     internal static Character? Bot() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
@@ -37,6 +38,7 @@ internal static class Captain
         speed = 1;
         hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
         stopLog.Clear();
+        lastMinuteSaid = int.MaxValue;
     }
 
     /// <summary>The whole stop at once, 10× faster (testing): hiring, upgrades and route within 20 s, departure in a minute.</summary>
@@ -47,6 +49,7 @@ internal static class Captain
         speed = 10;
         hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
         stopLog.Clear();
+        lastMinuteSaid = int.MaxValue;
         return "капитан: найм через 15 с, улучшения через 17 с, маршрут через 18 с, отход через 60 с";
     }
 
@@ -66,6 +69,14 @@ internal static class Captain
             if (!upgraded && docked >= UpgradeAt) { upgraded = true; foreach (var l in Upgrade(campaign, sub, captain)) print(l, Color.LightBlue); }
             if (!supplied && docked >= SuppliesAt) { supplied = true; foreach (var l in Supplies(campaign, sub, captain)) print(l, Color.LightBlue); }
             if (!briefed && docked >= BriefAt) { briefed = true; Brief(campaign, captain, print); }
+            // Every whole minute left before undocking, said aloud (9 … 1).
+            var minutesLeft = (int)Math.Ceiling((StopSeconds - docked) / 60f);
+            if (minutesLeft >= 1 && minutesLeft < lastMinuteSaid && docked > 1)
+            {
+                lastMinuteSaid = minutesLeft;
+                captain.Report($"До отстыковки {minutesLeft} мин.", channel: Channel.Command,
+                    identifier: $"ntcslogistics.departmin.{minutesLeft}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            }
             if (!warned && docked >= StopSeconds - 30)
             {
                 warned = true;
