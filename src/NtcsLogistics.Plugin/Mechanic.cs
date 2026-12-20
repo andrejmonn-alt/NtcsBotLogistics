@@ -25,6 +25,13 @@ internal static class Mechanic
     internal static IEnumerable<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job));
 
+    /// <summary>Just above the game's own "get back to safety" while outside (emergency − 10 = 80).</summary>
+    internal const float OutsidePriority = AIObjectiveManager.EmergencyObjectivePriority - 9;
+
+    /// <summary>Safe in open water: a suit with air that holds the depth here.</summary>
+    internal static bool SafeOutside(Character c) =>
+        c.IsProtectedFromPressure && !c.IsLowInOxygen && HumanAIController.HasDivingSuit(c);
+
     /// <summary>The console output, for the mining trip's messages (set on every update).</summary>
     internal static Action<string, Color?> Log { get; private set; } = (_, _) => { };
 
@@ -91,7 +98,10 @@ internal static class Mechanic
             return false;
         }
 
-        var minerals = Minerals(sub).Take(MiningObjective.MaxPerTrip).ToList();
+        // Never the minerals another mechanic is already going for: before, every idle mechanic was sent for the same ones and the
+        // rest milled about at the airlock while the first swam off with them.
+        var taken = Taken();
+        var minerals = Minerals(sub).Where(m => !taken.Contains(m)).Take(MiningObjective.MaxPerTrip).ToList();
         if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет"; return false; }
 
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
@@ -134,7 +144,19 @@ internal static class Mechanic
         if (Character.CharacterList.Any(c => c.IsHostile()
                 && DistanceToHull(main, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
-
+        // Deeper than the best suit aboard can take: the pressure would crush him (and the game turns him back at the hatch anyway).
+        var depth = Level.Loaded?.GetRealWorldDepth(main.WorldPosition.Y) ?? 0;
+        var bestSuit = Item.ItemList
+            .Where(i => !i.Removed && (i.Submarine == main || i.GetRootInventoryOwner() == mechanic))
+            .Select(i => i.GetComponent<Wearable>()?.PressureProtection ?? 0)
+            .DefaultIfEmpty(0).Max();
+        if (bestSuit > 0 && bestSuit < depth)
+        {
+            line = $"слишком глубоко: лучший скафандр на борту держит {bestSuit:0} м, здесь {depth:0} м";
+            mechanic.Report($"Выход за борт невозможен: глубина {depth:0} м, скафандры держат {bestSuit:0} м.",
+                identifier: "ntcslogistics.toodeep".ToIdentifier(), minDurationBetweenSimilar: 300);
+            return false;
+        }
         return true;
     }
 
@@ -285,6 +307,10 @@ internal sealed class MiningObjective : AIObjective
         // so a diver does not drift off to small chores in open water.
         var miner = home == Submarine.MainSub && Mechanic.Bots().FirstOrDefault() == character;
         var basePriority = miner ? 72 : character.Submarine is null ? 30 : FabricateObjective.JobPriority;
+        // Outside, the game's own safety check pulls back at priority 80 anyone whose task it does not know (it knows only its own
+        // go-to orders, rescue, combat and exploring). That was the dance at the airlock: out, pulled back in, out again. While he
+        // is safe out there (suit, air, the suit holds the depth) the trip outranks it; when he is not, it does not, and he goes in.
+        if (character.CurrentHull is null && Mechanic.SafeOutside(character)) basePriority = Mechanic.OutsidePriority;
         Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, basePriority);
         return Priority;
     }
@@ -303,6 +329,7 @@ internal sealed class MiningObjective : AIObjective
             else if (targets.Count == 0 && bodies.Count == 0) Return(haul.Count > 0 ? "добыча собрана" : "до добычи не добраться");
             else if (DangerNear() is { } monster) Return($"рядом {monster}");
             else if (OxygenLow() is { } o2) Return($"кислород в баллоне {o2}%");
+            else if (character.CurrentHull is null && !character.IsProtectedFromPressure) Return("скафандр не держит давление на этой глубине");
         }
         // The sub is leaving: faster than 20 km/h, or more than 500 m away from him. Back at once, whatever the haul.
         if (!returning && SubLeaving() is { } why)

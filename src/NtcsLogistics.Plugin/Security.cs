@@ -499,7 +499,8 @@ internal sealed class EscortObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : 76;
+        // Outside, above the game's own "back to safety" (80) while his suit keeps him safe, or it pulls him back at the hatch.
+        Priority = Abandon || IsCompleted ? 0 : character.CurrentHull is null && Mechanic.SafeOutside(character) ? Mechanic.OutsidePriority : 76;
         return Priority;
     }
 
