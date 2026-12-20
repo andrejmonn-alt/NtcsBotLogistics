@@ -763,6 +763,7 @@ internal abstract class RkkfVisit
 
     private Submarine? prey;
     private float fireAt;
+    private double nextChaseRoute;
     private static readonly System.Reflection.FieldInfo? TurretTarget =
         typeof(Turret).GetField("targetRotation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
     private static readonly System.Reflection.FieldInfo? TurretPending =
@@ -807,9 +808,24 @@ internal abstract class RkkfVisit
             Say(kind == "coalition" ? "hunt_coalition" : "hunt_pirates");
             Print($"РККФ: «{Name}» атакует «{Ustav.CallSign(prey)}» ({(kind == "coalition" ? "Коалиция" : "пираты")})", Color.OrangeRed);
         }
-        var away = Sub.WorldPosition - prey.WorldPosition;
-        away = away.LengthSquared() > 1 ? Vector2.Normalize(away) : Vector2.UnitY;
-        HoldAt(prey.WorldPosition + away * 4000);
+        // Far off: along the main passage towards it (holding position straight at a point 500 m away runs the sub into the rock);
+        // within 80 m: closes to 40 m and holds there, guns firing.
+        var distance = Vector2.Distance(Sub.WorldPosition, prey.WorldPosition);
+        if (distance > 8000)
+        {
+            if (Timing.TotalTime >= nextChaseRoute)
+            {
+                nextChaseRoute = Timing.TotalTime + 15;
+                Travel(Rkkf.Road(Sub.WorldPosition, Rkkf.OnPath(prey.WorldPosition)));
+            }
+            else Travel();
+        }
+        else
+        {
+            var away = Sub.WorldPosition - prey.WorldPosition;
+            away = away.LengthSquared() > 1 ? Vector2.Normalize(away) : Vector2.UnitY;
+            HoldAt(prey.WorldPosition + away * 4000);
+        }
         Gunnery(prey);
         return true;
     }
