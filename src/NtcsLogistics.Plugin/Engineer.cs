@@ -30,7 +30,9 @@ internal static class Engineer
     private static float timer;
 
     internal static IEnumerable<Character> Bots() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job));
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
+        // An RKKF intern engineer aboard (this round only) works with ours.
+        .Concat(Practice.Engineers);
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {

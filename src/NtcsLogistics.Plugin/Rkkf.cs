@@ -40,6 +40,7 @@ internal static class Rkkf
     internal static void OnRoundStarted()
     {
         RkkfLang.Reset();
+        Practice.Reset();
         diagnosed = false;
         roundTime = 0;
         clock = 0;
@@ -158,6 +159,7 @@ internal static class Rkkf
         deltaTime = tick;
         tick = 0;
         PrepareRoute(deltaTime);
+        Practice.Update(deltaTime);
         if (GameMain.GameSession?.Campaign is null || Submarine.MainSub is null || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
             return;
         roundTime += deltaTime;
@@ -199,6 +201,29 @@ internal static class Rkkf
     }
 
     private static float statusTimer;
+    private static readonly List<double> ourDeaths = new();
+    private static readonly HashSet<Character> deathsSeen = new();
+
+    /// <summary>
+    /// A real disaster aboard our sub, worth the RKKF dropping everything: three of us dead within a minute, three quarters of the sub
+    /// under water, the hull as a whole badly torn (over 35% of all its strength gone), or fire in four places. Null when it is not.
+    /// </summary>
+    internal static string? Disaster(Submarine us)
+    {
+        var now = Timing.TotalTime;
+        foreach (var c in Character.CharacterList.Where(c => c.IsDead && c.IsHuman && c.IsOurCrew() && deathsSeen.Add(c))) ourDeaths.Add(now);
+        ourDeaths.RemoveAll(t => now - t > 60);
+        if (ourDeaths.Count >= 3) return $"за минуту погибли {ourDeaths.Count} человека";
+        var flooding = RkkfVisit.Flooding(us);
+        if (flooding >= 0.75f) return $"затопление {(int)(flooding * 100)}%";
+        float damage = 0, strength = 0;
+        foreach (var wall in Structure.WallList.Where(w => w.Submarine == us && w.MaxHealth > 0))
+            for (var i = 0; i < wall.SectionCount; i++) { damage += wall.SectionDamage(i); strength += wall.MaxHealth; }
+        if (strength > 0 && damage / strength > 0.35f) return $"корпус разрушен на {(int)(damage / strength * 100)}%";
+        var fires = Hull.HullList.Where(h => h.Submarine == us).Sum(h => h.FireSources.Count);
+        if (fires >= 4) return $"пожар в {fires} местах";
+        return null;
+    }
 
     /// <summary>
     /// Every 3 minutes while an RKKF sub is in the level, our navigator says on the radio what it is doing and how far it is —
@@ -245,6 +270,7 @@ internal static class Rkkf
             "rkkfkomarik" => new KomarikVisit(mission, print),
             "rkkfzhuchara" => new ZhucharaVisit(mission, print),
             "rkkfseimanus" => new SeimanusVisit(mission, print),
+            "rkkflegat" => new LegatVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
@@ -472,8 +498,8 @@ internal abstract class RkkfVisit
 
     /// <summary>
     /// Their own trouble and ours. Flooding past a third: a distress call. Past 60%, or one man left standing: one of them swims over to us
-    /// and comes aboard through our hatches. Our sub in a terrible state (a third under water, five holes, or two of us down) while they
-    /// are still afloat and in the level: they come alongside, their mechanics and engineers weld our holes, their medic treats our people.
+    /// and comes aboard through our hatches. Our sub in a real disaster while they
+    /// are still afloat and in the level (see <see cref="Rkkf.Disaster"/>): they come alongside, their mechanics and engineers weld our holes, their medic treats our people.
     /// True while helping us (their own plan waits).
     /// </summary>
     protected bool Emergency(Submarine us)
@@ -504,19 +530,19 @@ internal abstract class RkkfVisit
         var ours = Flooding(us);
         var leaks = Leaks(us);
         var down = Character.CharacterList.Count(c => c.IsOurCrew() && c.IsHuman && !c.IsDead && c.IsIncapacitated);
-        if (!aiding && (ours > 0.3f || leaks.Count >= 5 || down >= 2))
+        if (!aiding && Rkkf.Disaster(us) is { } why)
         {
             aiding = true;
             aidStart = Timing.TotalTime;
             Say("aid_coming");
-            Print($"РККФ: «{Name}» идёт к нам на помощь — затопление {(int)(ours * 100)}%, пробоин {leaks.Count}, без сознания {down}", Color.LightGreen);
+            Print($"РККФ: «{Name}» идёт к нам на помощь — {why}", Color.LightGreen);
             foreach (var (id, who) in new[] { ("weldingtool", "mechanic"), ("weldingfueltank", "mechanic"), ("wrench", "engineer") })
                 if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var tool))
                     foreach (var c in Crew.Where(c => !c.IsDead && c.HasJob(who) && c.Inventory?.FindItemByIdentifier(tool.Identifier, recursive: true) is null))
                         Entity.Spawner?.AddItemToSpawnQueue(tool, c.Inventory);
         }
         if (!aiding) return false;
-        if (ours < 0.05f && leaks.Count == 0 && down == 0 && Timing.TotalTime - aidStart > 60) { EndAid(); return false; }
+        if (ours < 0.05f && leaks.Count == 0 && down == 0 && Timing.TotalTime - aidStart > 60 || Timing.TotalTime - aidStart > 480) { EndAid(); return false; }
 
         var side = Sub.WorldPosition - us.WorldPosition;
         side = side.LengthSquared() > 1 ? Vector2.Normalize(side) : Vector2.UnitY;
@@ -961,6 +987,7 @@ internal sealed class KomarikVisit : RkkfVisit
                         _ => "docked_normal",
                     });
                     Print($"РККФ: «{Name}» пристыковался", Color.LightBlue);
+                    SendPractice(us);
                     Go(Phase.Docked);
                 }
                 else if (Elapsed > 180) Leave(us, "стыковка не удалась");
@@ -997,6 +1024,38 @@ internal sealed class KomarikVisit : RkkfVisit
             cmd.Report($"Челнок «{Name}», код {Ustav.Code(Sub)} подтверждаю. Стыковку разрешаю. На время стыковки — повышенная готовность: шлюз, связь, досмотр.",
                 delay: 5, identifier: "ntcslogistics.rkkfok".ToIdentifier(), minDurationBetweenSimilar: 30);
         Print($"РККФ: «{Name}» вышел на связь — {RkkfLang.T(RkkfLanguage.Russian, purpose)}; язык на борту — {RkkfLang.Title(Lang)}", Color.LightBlue);
+    }
+
+    /// <summary>Bad terms with the Coalition: below this reputation the shuttle sends its soldiers over.</summary>
+    private const float CoalitionBad = -20;
+
+    /// <summary>
+    /// On docking: its intern (the second engineer or medic aboard) always comes over for this round; with our reputation with the
+    /// Coalition below −20 its five soldiers (every guard but the first) come too and take our guns.
+    /// </summary>
+    private void SendPractice(Submarine us)
+    {
+        var lang = Lang;
+        var alive = Crew.Where(c => !c.IsDead && !c.IsIncapacitated).OrderBy(c => c.ID).ToList();
+        var intern = alive.Where(c => c.HasJob("engineer")).Skip(1).Concat(alive.Where(c => c.HasJob("medicaldoctor")).Skip(1)).FirstOrDefault();
+        if (intern is not null)
+        {
+            Crew.Remove(intern);
+            Practice.Join(intern, soldier: false, lang, us);
+            Say("practice_intern", Word(intern.HasJob("engineer") ? "w_engineer" : "w_medic"), intern.Name);
+            Print($"РККФ: стажёр {Rank(intern)} {intern.Name} ({(intern.HasJob("engineer") ? "инженер" : "медик")}) с «{Name}» на практике у нас до конца раунда", Color.LightGreen);
+        }
+        var coalition = GameMain.GameSession?.Campaign?.GetFaction("coalition".ToIdentifier())?.Reputation.Value ?? 0;
+        if (coalition >= CoalitionBad) return;
+        var soldiers = alive.Where(c => c.HasJob("securityofficer")).Skip(1).ToList();
+        if (soldiers.Count == 0) return;
+        foreach (var s in soldiers)
+        {
+            Crew.Remove(s);
+            Practice.Join(s, soldier: true, lang, us);
+        }
+        Say("practice_soldiers", soldiers.Count);
+        Print($"РККФ: {soldiers.Count} краснофлотцев с «{Name}» переходят к нам на орудия до конца раунда (отношения с Коалицией {coalition:0})", Color.LightGreen);
     }
 
     private void Docked(Submarine us)
@@ -1392,5 +1451,181 @@ internal sealed class EvacuateObjective : AIObjective
     {
         base.Reset();
         go = null;
+    }
+}
+
+/// <summary>
+/// ЛЕГАТ-3, the RKKF staff sub (30 men): out by the start outpost, along the main passage to far past the end outpost. Its 15 guards
+/// man every gun all the way; the rest (but the commander and the medics) go out in armed parties against any threat near it —
+/// monsters, pirates, the Coalition. Hunts pirates and the Coalition like the others, helps us in a disaster.
+/// </summary>
+internal sealed class LegatVisit : RkkfVisit
+{
+    private enum Phase { Transit, Attack }
+    private Phase phase;
+    private bool hailed;
+    private float sortieTimer;
+    private static readonly string[] SortieGear = ["smg", "smgmagazine", "smgmagazine"];
+
+    internal LegatVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
+
+    internal override string State => phase == Phase.Transit
+        ? $"идёт транзитом, орудия укомплектованы, за бортом {Crew.Count(c => !c.IsDead && c.Submarine is null)}"
+        : "атакует";
+    internal override bool HoldsUs => false;
+
+    private IEnumerable<Character> Guards => Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c.HasJob("securityofficer"));
+    private IEnumerable<Character> Party => Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander
+        && !c.HasJob("securityofficer") && !c.HasJob("medicaldoctor"));
+
+    protected override bool Place()
+    {
+        if (Submarine.MainSub is null || Rkkf.MainPath().Count < 2) return false;
+        var start = Rkkf.StartPoint();
+        Sub.SetPosition(start);
+        CrewOrdersOff();
+        // The landing parties carry their own guns.
+        foreach (var c in Party)
+            foreach (var id in SortieGear)
+                if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p)) Entity.Spawner?.AddItemToSpawnQueue(p, c.Inventory);
+        if (StartWar()) { phase = Phase.Attack; return true; }
+        Travel(Rkkf.ExitRoad(start));
+        phase = Phase.Transit;
+        return true;
+    }
+
+    internal override void OnOffended()
+    {
+        if (Rkkf.Current != Rkkf.Stance.War || phase == Phase.Attack) return;
+        Say("attacked");
+        TurnHostile();
+        phase = Phase.Attack;
+    }
+
+    internal override void Update(float deltaTime)
+    {
+        if (Submarine.MainSub is not { } us) { Hide(); return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
+        if (phase == Phase.Attack) return;
+        CrewOrdersOff();
+        ManAllGuns();
+        Hail(us);
+        Sorties(deltaTime);
+        if (Emergency(us) || Hunt()) return;
+        if (Travel()) Hide();
+    }
+
+    /// <summary>Every working turret gets a guard (the game's own gunner AI then fires at whatever is hostile).</summary>
+    private void ManAllGuns()
+    {
+        if (!OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
+        var turrets = Item.ItemList.Where(i => i.Submarine == Sub && i.Condition > 0 && i.GetComponent<Turret>() is not null).ToList();
+        var manned = Crew.SelectMany(c => c.CurrentOrders ?? new List<Order>()).Where(o => o.Identifier == "operateweapons")
+            .Select(o => o.TargetItemComponent?.Item).ToHashSet();
+        foreach (var guard in Guards.Where(g => g.CurrentOrders?.Any(o => o.Identifier == "operateweapons") != true))
+        {
+            var turret = turrets.FirstOrDefault(t => !manned.Contains(t));
+            if (turret is null) return;
+            manned.Add(turret);
+            guard.SetOrder(new Order(prefab, turret, turret.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+                isNewOrder: true, speak: false, force: true);
+        }
+    }
+
+    /// <summary>A threat within 150 m of the sub: the landing party goes out after it, each man at the nearest one.</summary>
+    private void Sorties(float deltaTime)
+    {
+        sortieTimer -= deltaTime;
+        if (sortieTimer > 0) return;
+        sortieTimer = 3;
+        var foes = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && Mechanic.DistanceToHull(Sub, c.WorldPosition) < 15000
+            && (c.IsHostile() || c.Submarine is { } s && EnemyKind(s) is not null && !c.IsOurCrew())).ToList();
+        if (foes.Count == 0) return;
+        var sent = 0;
+        foreach (var c in Party)
+        {
+            if (c.AIController is not HumanAIController ai || ai.ObjectiveManager.Objectives.Any(o => o is AIObjectiveCombat)) continue;
+            var foe = foes.OrderBy(f => Vector2.DistanceSquared(f.WorldPosition, c.WorldPosition)).First();
+            ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(c, foe, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
+            sent++;
+        }
+        if (sent > 0) Say("sortie", foes[0].IsHuman ? Ustav.ContactName(foes[0]) : foes[0].DisplayName.Value);
+    }
+
+    private void Hail(Submarine us)
+    {
+        if (hailed || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > 8000) return;
+        hailed = true;
+        Say("hail_legat", Ustav.CallSign(us), Name, Ustav.Code(Sub));
+        OurCommander?.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Проход разрешаю.", delay: 5,
+            identifier: "ntcslogistics.rkkfpass".ToIdentifier(), minDurationBetweenSimilar: 30);
+        Print($"РККФ: «{Name}» вышел на связь — {State}", Color.LightBlue);
+    }
+}
+
+/// <summary>
+/// RKKF men on practice aboard our sub, for this round only: the Komarik's soldiers (when we are on bad terms with the Coalition) take
+/// our guns — we give them no orders; they talk about Marxism and class consciousness and sing — and its intern, an engineer or a medic,
+/// works with our crew (the engineer with ours, the medic treats our people). If they die there are no consequences.
+/// </summary>
+internal static class Practice
+{
+    internal static readonly HashSet<Character> Soldiers = new();
+    internal static readonly HashSet<Character> Interns = new();
+    private static readonly Dictionary<Character, RkkfLanguage> languages = new();
+    private static float talkTimer = 60;
+    private static readonly Random random = new();
+
+    internal static void Reset()
+    {
+        Soldiers.Clear();
+        Interns.Clear();
+        languages.Clear();
+        talkTimer = 60;
+    }
+
+    internal static void Join(Character c, bool soldier, RkkfLanguage lang, Submarine us)
+    {
+        (soldier ? Soldiers : Interns).Add(c);
+        languages[c] = lang;
+        if (c.AIController is HumanAIController ai) ai.ObjectiveManager.AddObjective(new EvacuateObjective(c, ai.ObjectiveManager, us));
+    }
+
+    /// <summary>The practising engineers, for our engineer's work.</summary>
+    internal static IEnumerable<Character> Engineers => Interns.Where(c => !c.IsDead && !c.Removed && !c.IsIncapacitated && c.HasJob("engineer")
+        && c.Submarine == Submarine.MainSub);
+
+    internal static void Update(float deltaTime)
+    {
+        Soldiers.RemoveWhere(c => c.Removed);
+        Interns.RemoveWhere(c => c.Removed);
+        if (Submarine.MainSub is not { } us) return;
+        var aboard = Soldiers.Where(c => !c.IsDead && !c.IsIncapacitated && c.Submarine == us).ToList();
+        if (aboard.Count == 0) return;
+        // Our guns: one soldier on each, the rest stand by.
+        if (OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab))
+        {
+            var turrets = Item.ItemList.Where(i => i.Submarine == us && i.Condition > 0 && i.GetComponent<Turret>() is not null).ToList();
+            var manned = Character.CharacterList.SelectMany(c => c.CurrentOrders ?? new List<Order>()).Where(o => o.Identifier == "operateweapons")
+                .Select(o => o.TargetItemComponent?.Item).ToHashSet();
+            foreach (var s in aboard.Where(s => s.CurrentOrders?.Any(o => o.Identifier == "operateweapons") != true))
+            {
+                var turret = turrets.FirstOrDefault(t => !manned.Contains(t));
+                if (turret is null) break;
+                manned.Add(turret);
+                s.SetOrder(new Order(prefab, turret, turret.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+                    isNewOrder: true, speak: false, force: true);
+            }
+        }
+        // Talk: now and then one of them speaks of Marxism, or they sing.
+        talkTimer -= deltaTime;
+        if (talkTimer > 0) return;
+        talkTimer = 75 + random.Next(60);
+        var speaker = aboard[random.Next(aboard.Count)];
+        var lang = languages.GetValueOrDefault(speaker, RkkfLanguage.Russian);
+        var roll = random.Next(6);
+        var key = roll switch { 0 => "song_internationale", 1 => "song_forward", _ => $"marx_{random.Next(4) + 1}" };
+        speaker.Speak($"{RkkfVisit.Rank(speaker)} {speaker.Name}: {RkkfLang.T(lang, key)}",
+            identifier: $"ntcslogistics.practice.{key}".ToIdentifier(), minDurationBetweenSimilar: 120);
     }
 }

@@ -107,6 +107,71 @@ internal static class RkkfLang
             "Atak na załogę RKKF! Odpowiadamy ogniem.",
             "Напад на экіпаж РККФ! Адказваем агнём.",
             "Angriff auf die Besatzung der RKKF! Wir erwidern das Feuer."],
+        ["hail_legat"] = [
+            "Подлодка «{0}», я штабная подлодка РККФ «{1}», код {2}. Проходим маршрутом, отряды могут выходить за борт против угроз. Стыковка не требуется.",
+            "Povandeninis laive „{0}“, čia RKKF štabo povandeninis laivas „{1}“, kodas {2}. Plaukiame maršrutu, būriai gali išeiti už borto prieš grėsmes. Švartuotis nereikia.",
+            "Okręt „{0}”, tu okręt sztabowy RKKF „{1}”, kod {2}. Przechodzimy trasą, oddziały mogą wychodzić za burtę przeciw zagrożeniom. Dokowanie niepotrzebne.",
+            "Падлодка «{0}», я штабная падлодка РККФ «{1}», код {2}. Праходзім маршрутам, атрады могуць выходзіць за борт супраць пагроз. Стыкоўка не патрабуецца.",
+            "U-Boot „{0}“, hier Stabs-U-Boot der RKKF „{1}“, Code {2}. Wir passieren die Route, Trupps können gegen Bedrohungen außenbords gehen. Kein Andocken erforderlich."],
+        ["sortie"] = [
+            "Отряд — за борт! Цель: {0}.",
+            "Būrys — už borto! Taikinys: {0}.",
+            "Oddział za burtę! Cel: {0}.",
+            "Атрад — за борт! Мэта: {0}.",
+            "Trupp von Bord! Ziel: {0}."],
+        ["practice_intern"] = [
+            "Курсант-{0} {1} переходит к вам на практику до конца стоянки.",
+            "Kursantas {0} {1} pereina pas jus praktikai iki stovėjimo pabaigos.",
+            "Kursant-{0} {1} przechodzi do was na praktykę do końca postoju.",
+            "Курсант-{0} {1} пераходзіць да вас на практыку да канца стаянкі.",
+            "Kadett ({0}) {1} kommt bis zum Ende des Aufenthalts zu euch ins Praktikum."],
+        ["w_engineer"] = ["инженер", "inžinierius", "inżynier", "інжынер", "Ingenieur"],
+        ["w_medic"] = ["медик", "medikas", "medyk", "медык", "Sanitäter"],
+        ["practice_soldiers"] = [
+            "Отделение краснофлотцев, {0} человек, переходит к вам на практику — займём ваши орудия.",
+            "Raudonųjų jūreivių skyrius, {0} žmonės, pereina pas jus praktikai — užimsime jūsų pabūklus.",
+            "Drużyna czerwonoflotowców, {0} ludzi, przechodzi do was na praktykę — obsadzimy wasze działa.",
+            "Аддзяленне чырвонафлоцкіх, {0} чалавек, пераходзіць да вас на практыку — зоймем вашы гарматы.",
+            "Ein Trupp Rotflottisten, {0} Mann, kommt zu euch ins Praktikum — wir besetzen eure Geschütze."],
+        ["marx_1"] = [
+            "Товарищи, классовое сознание — наш главный щит, крепче любой обшивки.",
+            "Draugai, klasinė sąmonė — mūsų pagrindinis skydas, tvirtesnis už bet kokį korpusą.",
+            "Towarzysze, świadomość klasowa to nasza główna tarcza, mocniejsza niż każde poszycie.",
+            "Таварышы, класавая свядомасць — наш галоўны шчыт, мацнейшы за любую абшыўку.",
+            "Genossen, Klassenbewusstsein ist unser wichtigster Schild, stärker als jede Panzerung."],
+        ["marx_2"] = [
+            "Средства производства — тому, кто их обслуживает. Реактор принадлежит экипажу!",
+            "Gamybos priemonės — tiems, kurie jas prižiūri. Reaktorius priklauso įgulai!",
+            "Środki produkcji dla tych, którzy je obsługują. Reaktor należy do załogi!",
+            "Сродкі вытворчасці — таму, хто іх абслугоўвае. Рэактар належыць экіпажу!",
+            "Die Produktionsmittel denen, die sie bedienen. Der Reaktor gehört der Besatzung!"],
+        ["marx_3"] = [
+            "Коалиция торгует нашей кровью. Мы держим вахту за весь трудовой народ Европы.",
+            "Koalicija prekiauja mūsų krauju. Mes budime už visą Europos darbo liaudį.",
+            "Koalicja handluje naszą krwią. Trzymamy wachtę za cały lud pracujący Europy.",
+            "Кааліцыя гандлюе нашай крывёю. Мы нясём вахту за ўвесь працоўны народ Еўропы.",
+            "Die Koalition handelt mit unserem Blut. Wir halten Wache für das ganze arbeitende Volk Europas."],
+        ["marx_4"] = [
+            "Бытие определяет сознание: кто стоит у насоса, тот знает цену воздуху.",
+            "Būtis lemia sąmonę: kas stovi prie siurblio, tas žino oro kainą.",
+            "Byt określa świadomość: kto stoi przy pompie, ten zna cenę powietrza.",
+            "Быццё вызначае свядомасць: хто стаіць ля помпы, той ведае цану паветру.",
+            "Das Sein bestimmt das Bewusstsein: Wer an der Pumpe steht, kennt den Preis der Luft."],
+        // «Интернационал»: Эжен Потье (1871); русский текст — Аркадий Коц (1902), польский — Болеслав Червенский (1880-е),
+        // немецкий — Эмиль Лукхардт (1910): общественное достояние. Литовские и белорусские экипажи поют русский текст.
+        ["song_internationale"] = [
+            "♪ Вставай, проклятьем заклеймённый, весь мир голодных и рабов! Кипит наш разум возмущённый и в смертный бой вести готов. ♪",
+            "♪ Вставай, проклятьем заклеймённый, весь мир голодных и рабов! Кипит наш разум возмущённый и в смертный бой вести готов. ♪",
+            "♪ Wyklęty powstań ludu ziemi, powstańcie, których dręczy głód! Myśl nowa blaski promiennemi dziś wiedzie nas na bój, na trud. ♪",
+            "♪ Вставай, проклятьем заклеймённый, весь мир голодных и рабов! Кипит наш разум возмущённый и в смертный бой вести готов. ♪",
+            "♪ Wacht auf, Verdammte dieser Erde, die stets man noch zum Hungern zwingt! Das Recht wie Glut im Kraterherde nun mit Macht zum Durchbruch dringt. ♪"],
+        // «Краснофлотцы, вперёд!» — свой текст мода.
+        ["song_forward"] = [
+            "♪ Краснофлотцы, вперёд! Сквозь глубины и лёд нас Устав и товарищ ведёт! ♪",
+            "♪ Raudonieji jūreiviai, pirmyn! Per gelmes ir ledą mus Statutas ir draugas veda! ♪",
+            "♪ Czerwonoflotowcy, naprzód! Przez głębiny i lód Statut i towarzysz nas wiodą! ♪",
+            "♪ Чырвонафлоцкія, наперад! Праз глыбіні і лёд нас Статут і таварыш вядзе! ♪",
+            "♪ Rotflottisten, voran! Durch die Tiefe und Eis führen Satzung und Genosse uns an! ♪"],
         ["mayday"] = [
             "Сигнал бедствия! Код {0}, затопление {1}%. Всем, кто слышит, — нужна помощь!",
             "Nelaimės signalas! Kodas {0}, užlieta {1}%. Visiems, kas girdi, — reikia pagalbos!",

@@ -33,10 +33,12 @@
     </SubmarineTypes>
     <Characters>
       <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
-      <Character typeidentifier="rkkfguard" minamount="2" maxamount="2"/>
+      <Character typeidentifier="rkkfguard" minamount="1" maxamount="1"/>
       <Character typeidentifier="rkkfmechanic" minamount="1" maxamount="1"/>
       <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
       <Character typeidentifier="rkkfmedic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfsoldier" minamount="5" maxamount="5"/>
+      <Character typeidentifier="rkkfintern" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="rkkfcaptain">
@@ -55,6 +57,14 @@
       <CharacterType typeidentifier="rkkfmedic">
         <Character identifier="separatistmedicaldoctorrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
         <Character identifier="separatistmedicaldoctorveteran" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfsoldier">
+        <Character identifier="separatistsecuritygunner" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
+        <Character identifier="separatistsecuritybrute" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfintern">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="45"/>
+        <Character identifier="separatistmedicaldoctorrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="55"/>
       </CharacterType>
     </CharacterTypes>
     <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
@@ -154,10 +164,10 @@
     </SubmarineTypes>
     <Characters>
       <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
-      <Character typeidentifier="rkkfguard" minamount="2" maxamount="2"/>
-      <Character typeidentifier="rkkfmechanic" minamount="2" maxamount="2"/>
-      <Character typeidentifier="rkkfengineer" minamount="1" maxamount="1"/>
-      <Character typeidentifier="rkkfmedic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="rkkfmechanic" minamount="7" maxamount="7"/>
+      <Character typeidentifier="rkkfengineer" minamount="2" maxamount="2"/>
+      <Character typeidentifier="rkkfmedic" minamount="2" maxamount="2"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="rkkfcaptain">
@@ -170,6 +180,68 @@
       <CharacterType typeidentifier="rkkfmechanic">
         <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
         <Character identifier="separatistmechanicveteran" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfengineer">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmedic">
+        <Character identifier="separatistmedicaldoctorrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+        <Character identifier="separatistmedicaldoctorveteran" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <!--
+    ЛЕГАТ-3 — штабная подлодка РККФ, 30 человек. Passes along the main passage from the start outpost to far past the end one;
+    its 15 guards man every gun, the rest go out in armed parties against monsters, pirates and the Coalition near it.
+    Needs the "ЛЕГАТ-3" package.
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="rkkflegat"
+    tags="rkkf,rkkfsub,rkkfencounter,rkkflegat"
+    faction="rkkf"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Transport"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir%/Rkkf/Subs/ЛЕГАТ-3.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="rkkfguard" minamount="15" maxamount="15"/>
+      <Character typeidentifier="rkkfmechanic" minamount="5" maxamount="5"/>
+      <Character typeidentifier="rkkfengineer" minamount="5" maxamount="5"/>
+      <Character typeidentifier="rkkfmedic" minamount="4" maxamount="4"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="rkkfcaptain">
+        <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfguard">
+        <Character identifier="separatistsecuritygunner" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
+        <Character identifier="separatistsecuritybrute" from="combatmissionseparatistnpcs" preferreddifficulty="70"/>
+        <Character identifier="separatistsecurityelite" from="combatmissionseparatistnpcs" preferreddifficulty="90"/>
+      </CharacterType>
+      <CharacterType typeidentifier="rkkfmechanic">
+        <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
       </CharacterType>
       <CharacterType typeidentifier="rkkfengineer">
         <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
