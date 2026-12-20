@@ -230,7 +230,7 @@ internal static class Rkkf
     private static readonly HashSet<Character> deathsSeen = new();
 
     /// <summary>
-    /// A real disaster aboard our sub, worth the RKKF dropping everything: three of us dead within a minute, three quarters of the sub
+    /// A real disaster aboard our sub, worth the RKKF dropping everything: three of us dead within a minute, 65% of the sub
     /// under water, the hull as a whole badly torn (over 35% of all its strength gone), or fire in four places. Null when it is not.
     /// </summary>
     internal static string? Disaster(Submarine us)
@@ -240,7 +240,7 @@ internal static class Rkkf
         ourDeaths.RemoveAll(t => now - t > 60);
         if (ourDeaths.Count >= 3) return $"за минуту погибли {ourDeaths.Count} человека";
         var flooding = RkkfVisit.Flooding(us);
-        if (flooding >= 0.75f) return $"затопление {(int)(flooding * 100)}%";
+        if (flooding >= 0.65f) return $"затопление {(int)(flooding * 100)}%";
         float damage = 0, strength = 0;
         foreach (var wall in Structure.WallList.Where(w => w.Submarine == us && w.MaxHealth > 0))
             for (var i = 0; i < wall.SectionCount; i++) { damage += wall.SectionDamage(i); strength += wall.MaxHealth; }
@@ -609,7 +609,9 @@ internal abstract class RkkfVisit
 
     // ---- distress and mutual aid ----
 
-    private bool maydaySent, evacSent, evacReported, beaconSent, aiding;
+    private bool evacSent, evacReported, beaconSent, aiding;
+    private int maydayStep;
+    private static readonly float[] MaydaySteps = [0.35f, 0.5f, 0.65f, 0.8f];
     private double aidStart;
     private Character? evacuee;
     private static readonly Dictionary<Character, string> ranks = new();
@@ -658,7 +660,7 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>
-    /// Their own trouble and ours. Flooding past 65%: a distress call. Past 80%, or one man left standing: one of them swims over to us
+    /// Their own trouble and ours. Flooding past 35%: a distress call, repeated at 50, 65 and 80%. Past 60%, or one man left standing: one of them swims over to us
     /// and comes aboard through our hatches. Our sub in a real disaster while they
     /// are still afloat and in the level (see <see cref="Rkkf.Disaster"/>): they come alongside, their mechanics and engineers weld our holes, their medic treats our people.
     /// True while helping us (their own plan waits).
@@ -666,15 +668,17 @@ internal abstract class RkkfVisit
     protected bool Emergency(Submarine us)
     {
         var own = Flooding(Sub);
-        if (own > 0.65f && !maydaySent)
+        // Distress calls at 35%, and again at 50, 65 and 80% as it gets worse.
+        var step = MaydaySteps.Count(t => own > t);
+        if (step > maydayStep)
         {
-            maydaySent = true;
+            maydayStep = step;
             Say("mayday", Ustav.Code(Sub), (int)(own * 100));
             OurRadio?.Report($"Принят сигнал бедствия РККФ «{Name}», код {Ustav.Code(Sub)}: затопление {(int)(own * 100)}%.", channel: Channel.Emergency,
-                identifier: $"ntcslogistics.rkkfmayday.{Sub.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+                identifier: $"ntcslogistics.rkkfmayday.{Sub.ID}.{step}".ToIdentifier(), minDurationBetweenSimilar: 60);
             Print($"РККФ: «{Name}» тонет — затопление {(int)(own * 100)}%, сигнал бедствия", Color.OrangeRed);
         }
-        if (!evacSent && (own > 0.8f || Crew.Count(c => !c.IsDead && !c.IsIncapacitated) <= 1)) StartEvacuee(us);
+        if (!evacSent && (own > 0.6f || Crew.Count(c => !c.IsDead && !c.IsIncapacitated) <= 1)) StartEvacuee(us);
         if (evacuee is { } e && !evacReported && e.Submarine == us)
         {
             evacReported = true;
