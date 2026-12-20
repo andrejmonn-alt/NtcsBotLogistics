@@ -380,14 +380,18 @@ internal static class Diagnosis
         "o_negative", "o_positive", "a_negative", "a_positive", "b_negative", "b_positive", "ab_negative", "ab_positive",
     };
 
+    /// <summary>Harmful afflictions a scanner would show (strongest of each kind), strongest first.</summary>
+    internal static List<Affliction> Findings(Character patient) => patient.CharacterHealth.GetAllAfflictions()
+        .Where(a => !a.Prefab.IsBuff && !Hidden.Contains(a.Prefab.Identifier.Value)
+            && a.Strength >= Math.Max(5f, a.Prefab.ShowInHealthScannerThreshold) && a.ShouldShowIcon(patient))
+        .GroupBy(a => a.Prefab.Identifier)
+        .Select(g => g.OrderByDescending(a => a.Strength).First())
+        .OrderByDescending(a => a.Strength)
+        .ToList();
+
     internal static string Of(Character patient)
     {
-        var found = patient.CharacterHealth.GetAllAfflictions()
-            .Where(a => !a.Prefab.IsBuff && !Hidden.Contains(a.Prefab.Identifier.Value)
-                && a.Strength >= Math.Max(5f, a.Prefab.ShowInHealthScannerThreshold) && a.ShouldShowIcon(patient))
-            .GroupBy(a => a.Prefab.Identifier)
-            .Select(g => g.OrderByDescending(a => a.Strength).First())
-            .OrderByDescending(a => a.Strength)
+        var found = Findings(patient)
             .Take(4)
             .Select(a => $"{a.Prefab.Name.Value} ({(int)a.Strength})")
             .ToList();

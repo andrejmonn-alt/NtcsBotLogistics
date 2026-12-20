@@ -84,6 +84,7 @@ internal sealed class Logistics
         Rkkf.Update(deltaTime, print);
         Treasury.Update(deltaTime, print);
         Storm.Update(deltaTime, print);
+        Sickbay.Update(deltaTime);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 
