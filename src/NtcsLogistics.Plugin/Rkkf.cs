@@ -460,7 +460,8 @@ internal abstract class RkkfVisit
     {
         if (Commander is not { } cmd) return;
         var text = RkkfLang.T(Lang, key, args);
-        Ustav.Radio(cmd, $"[К1] «{Name}», {Rank(cmd)} {cmd.Name}: {text}", 1, identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        if (Ustav.Radio(cmd, $"[К1] «{Name}», {Rank(cmd)} {cmd.Name}: {text}", 1, identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20))
+            Ustav.Banner($"РККФ «{Name}», {Rank(cmd)} {cmd.Name}: {text}");
     }
 
     /// <summary>A word or phrase in the sub's language (for the parts of a line).</summary>

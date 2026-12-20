@@ -62,6 +62,7 @@ internal sealed class Logistics
         Treasury.Reset();
         Staffing.Reset();
         Storm.Reset();
+        Sobering.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -71,6 +72,9 @@ internal sealed class Logistics
 
     internal void Update(float deltaTime)
     {
+#if CLIENT
+        Ustav.Alarm.Update();
+#endif
         if (!RunsAi) return;
         clock += deltaTime;
         Ledger.Update(deltaTime);
@@ -86,6 +90,7 @@ internal sealed class Logistics
         Treasury.Update(deltaTime, print);
         Storm.Update(deltaTime, print);
         Sickbay.Update(deltaTime);
+        Sobering.Update(deltaTime, print);
         Staffing.Update(deltaTime, print);
         Music.Update(deltaTime);
         Visit.Update(deltaTime, VisitContext);

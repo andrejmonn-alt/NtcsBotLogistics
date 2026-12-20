@@ -54,9 +54,10 @@ internal static class Readiness
         var change = !announced || wanted > level || (wanted < level && now - calmSince > 30);
         if (change && (wanted != level || !announced))
         {
+            var raised = wanted > level || !announced;
             level = wanted;
             announced = true;
-            Declare(cmd, level, reason);
+            Declare(cmd, level, reason, raised);
             print($"готовность: {Names[(int)level]} — {reason}", Color.Orange);
         }
 
@@ -72,8 +73,11 @@ internal static class Readiness
             "Навигатору — манёвр уклонения; гвардии — огонь по готовности; механикам — герметизация; медикам — эвакуация раненых.", print);
     }
 
-    /// <summary>Art. 33: level, reason, first orders on channel 0; the blocks confirm on theirs.</summary>
-    private static void Declare(Character cmd, Grade lvl, string reason)
+    /// <summary>
+    /// Art. 33: level, reason, first orders on channel 0, and the notice on every screen; a raised level sounds the alert horn (the
+    /// players' games play it on seeing the notice). The blocks no longer confirm one by one.
+    /// </summary>
+    private static void Declare(Character cmd, Grade lvl, string reason, bool raised)
     {
         var orders = lvl switch
         {
@@ -82,10 +86,10 @@ internal static class Readiness
             Grade.Повышенная => "Гвардии — занять боевые посты; медикам — развернуть приём раненых; инженерам — готовность энергетики; механикам — готовность к срочному ремонту.",
             _ => "Всему экипажу — надеть скафандры. Переходы и работы — с приоритетом герметичности и сохранения жизни.",
         };
-        cmd.Report($"Объявляю {Names[(int)lvl]}. Причина: {reason}. {orders}", channel: Channel.Emergency,
-            identifier: $"ntcslogistics.level.{lvl}".ToIdentifier(), minDurationBetweenSimilar: 5);
-        if (lvl == Grade.Отбой) return;
-        Confirm($"уровень {Names[(int)lvl]} принят", cmd);
+        var head = raised && lvl != Grade.Отбой ? $"Объявляю {Names[(int)lvl]}" : $"Готовность снижена: {Names[(int)lvl]}";
+        if (cmd.Report($"{head}. Причина: {reason}. {orders}", channel: Channel.Emergency,
+                identifier: $"ntcslogistics.level.{lvl}".ToIdentifier(), minDurationBetweenSimilar: 5))
+            Ustav.Banner($"{head}. Причина: {reason}.");
     }
 
     /// <summary>Art. 39: «ПЛАН &lt;название&gt»» + reason + first orders, once per plan while its cause lasts.</summary>
@@ -96,21 +100,7 @@ internal static class Readiness
         cmd.Report($"ПЛАН «{name}». Причина: {reason}. {orders}", channel: Channel.Emergency,
             identifier: $"ntcslogistics.plan.{name}".ToIdentifier(), minDurationBetweenSimilar: 10);
         print($"план «{name}»: {reason}", Color.Orange);
-        Confirm($"план «{name}» принят", cmd);
-    }
-
-    /// <summary>One bot of each block confirms on its channel, a few seconds apart.</summary>
-    private static void Confirm(string what, Character cmd)
-    {
-        var delay = 2f;
-        foreach (var job in new[] { "securityofficer", "medicaldoctor", "engineer", "mechanic", "assistant" })
-        {
-            var bot = Character.CharacterList.Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(job) && c != cmd)
-                .OrderBy(c => c.ID).FirstOrDefault();
-            if (bot is null) continue;
-            bot.Report($"{what}, к выполнению.", delay: delay, identifier: $"ntcslogistics.confirm.{job}".ToIdentifier(), minDurationBetweenSimilar: 3);
-            delay += 1.5f;
-        }
+        Ustav.Banner($"ПЛАН «{name}». Причина: {reason}.");
     }
 
     internal static string Describe() => $"готовность: {Names[(int)level]}{(plans.Count > 0 ? "; планы: " + string.Join(", ", plans) : "")}";

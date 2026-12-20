@@ -63,13 +63,13 @@ internal static class Ustav
     internal static string ContactName(Character c) => c.IsHuman ? $"враждебный экипаж ({c.Name})" : c.DisplayName;
 
     /// <summary>A report on the radio by the charter: «[К2] КомКор Иванов: …».</summary>
-    internal static void Report(this Character c, string text, Channel? channel = null, float delay = 0, Identifier identifier = default,
+    internal static bool Report(this Character c, string text, Channel? channel = null, float delay = 0, Identifier identifier = default,
         float minDurationBetweenSimilar = 0)
     {
         var ch = channel ?? ChannelOf(c);
         // Someone not of our crew (an RKKF sub's mechanic on a mining trip): marked as such, so nobody takes him for one of ours.
         var who = c.IsOurCrew() ? $"{Title(c)} {c.Name}" : $"РККФ, {Title(c).ToLowerInvariant()} {c.Name}";
-        Radio(c, $"[К{(int)ch}] {who}: {text}", (int)ch, delay, identifier, minDurationBetweenSimilar);
+        return Radio(c, $"[К{(int)ch}] {who}: {text}", (int)ch, delay, identifier, minDurationBetweenSimilar);
     }
 
     private static readonly Dictionary<(ushort, Identifier), double> lastSaid = new();
@@ -79,21 +79,81 @@ internal static class Ustav
     /// (channel 0 hears everything). In multiplayer it goes to each such player by name; in single player the local player's headset
     /// decides. Repeats of the same line within <paramref name="minDurationBetweenSimilar"/> seconds are dropped.
     /// </summary>
-    internal static void Radio(Character speaker, string text, int channel, float delay = 0, Identifier identifier = default, float minDurationBetweenSimilar = 0)
+    internal static bool Radio(Character speaker, string text, int channel, float delay = 0, Identifier identifier = default, float minDurationBetweenSimilar = 0)
     {
         if (!identifier.IsEmpty)
         {
             var key = (speaker.ID, identifier);
-            if (lastSaid.TryGetValue(key, out var at) && Timing.TotalTime - at < minDurationBetweenSimilar) return;
+            if (lastSaid.TryGetValue(key, out var at) && Timing.TotalTime - at < minDurationBetweenSimilar) return false;
             lastSaid[key] = Timing.TotalTime;
         }
         if (delay > 0) CoroutineManager.Invoke(() => Deliver(speaker, text, channel), delay);
         else Deliver(speaker, text, channel);
+        return true;
+    }
+
+    /// <summary>
+    /// A notice that slides in on every player's screen like the game's own mission and event notices (the in-game message box), on
+    /// any headset channel. The game's server-message parser treats '/', '=' and '~' as markup, so they are replaced.
+    /// </summary>
+    internal static void Banner(string text)
+    {
+        text = text.Replace('/', '∕').Replace('=', '-').Replace('~', '-');
+#if SERVER
+        if (GameMain.Server is { } server)
+        {
+            foreach (var client in server.ConnectedClients)
+            {
+                var msg = ChatMessage.Create("", text, ChatMessageType.ServerMessageBoxInGame, null);
+                msg.IconStyle = "";
+                server.SendDirectChatMessage(msg, client);
+            }
+            return;
+        }
+#endif
+#if CLIENT
+        if (GameMain.NetworkMember is null)
+            _ = new GUIMessageBox("", text, Array.Empty<LocalizedString>(), type: GUIMessageBox.Type.InGame);
+#endif
     }
 
     /// <summary>The channel of a character's headset; null without one.</summary>
     internal static int? HeadsetChannel(Character c) =>
         c.Inventory?.GetItemInLimbSlot(InvSlotType.Headset)?.GetComponent<WifiComponent>()?.Channel;
+
+    /// <summary>
+    /// The alert horn (content/Sounds/alert.ogg, one blast) when the readiness level goes up. Every player's own game plays it: the
+    /// server's notice reaches each client as an in-game message box, and this watches for a new one that declares a level.
+    /// </summary>
+    internal static class Alarm
+    {
+        internal const string Marker = "Объявляю «";
+#if CLIENT
+        private static readonly HashSet<GUIComponent> seen = new();
+        private static Barotrauma.Sounds.Sound? sound;
+        private static bool loaded;
+
+        internal static void Update()
+        {
+            if (GUIMessageBox.MessageBoxes.Count == 0) { seen.Clear(); return; }
+            foreach (var box in GUIMessageBox.MessageBoxes)
+                if (seen.Add(box) && box is GUIMessageBox { Text.Text.SanitizedValue: { } text } && text.Contains(Marker)) Play();
+            seen.RemoveWhere(b => !GUIMessageBox.MessageBoxes.Contains(b));
+        }
+
+        private static void Play()
+        {
+            if (!loaded)
+            {
+                loaded = true;
+                var dir = ContentPackageManager.EnabledPackages.All.FirstOrDefault(p => p.Name == "NTCS Bot Logistics")?.Dir;
+                var path = dir is null ? null : System.IO.Path.Combine(dir, "Sounds", "alert.ogg");
+                if (path is not null && System.IO.File.Exists(path) && GameMain.SoundManager is { } manager) sound = manager.LoadSound(path);
+            }
+            sound?.Play(1f, "ui".ToIdentifier());
+        }
+#endif
+    }
 
     private static void Deliver(Character speaker, string text, int channel)
     {
