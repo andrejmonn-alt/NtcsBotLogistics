@@ -169,6 +169,9 @@ internal sealed class SurgeryStep : IStepHandler
     /// Before a stage that requires an operable patient: the mod requires analgesia or unconsciousness, and a long procedure on an awake patient
     /// only with safe anesthesia. With the site open it does not wait for the anesthetic (AnesthesiaPlan): gives the analgesic or closes.
     /// </summary>
+    /// <summary>Fentanyl in Neurotrauma: the stronger opiate (75% analgesia, more overdose).</summary>
+    private const string Fentanyl = "antidama2";
+
     private static StepResult? Anesthetize(StepContext ctx, SurgeryState state, ProcedureDef procedure, ISurgeryProfile profile, PatientSnapshot patient)
     {
         // Items are only looked up if the decision depends on them: the wait for anesthesia runs every frame.
@@ -177,9 +180,16 @@ internal sealed class SurgeryStep : IStepHandler
         var medic = DutyReader.MedicProfileOf(ctx.Medic, ctx.Patient, ctx.Manager);
         bool Has(string id) => (items ??= SurgeryReader.Items(ctx)).Any(o => o.ItemId == id && o.Ready)
             && DrugGuard.Refusal(ctx.Round.ActiveCatalog, id, patient, medic, ctx.Round.Doses, ctx.Now) is null;
-        var shortProcedure = procedure.ShockLoad < ProcedureSelector.AwakeShockLimit;
-        var action = AnesthesiaPlan.Decide(profile, patient, Unconscious(patient), shortProcedure, procedure.Open(patient, state.Site), Has,
+        // NTCS Bot Logistics (Семинар медслужбы): an urgent, life-saving operation goes under an opiate — morphine, or fentanyl when
+        // there is no morphine; a planned one under propofol, and under morphine when there is no propofol.
+        var urgent = procedure.LifeSaving;
+        var shortProcedure = procedure.ShockLoad < ProcedureSelector.AwakeShockLimit || urgent;
+        // Looked up only when the decision needs it (this runs every frame while waiting for the anesthesia).
+        string Analgesic() => Has(profile.AnalgesicItemId) ? profile.AnalgesicItemId : Has(Fentanyl) ? Fentanyl : profile.AnalgesicItemId;
+        bool HasDrug(string id) => id == profile.AnalgesicItemId ? Has(Analgesic()) : Has(id);
+        var action = AnesthesiaPlan.Decide(profile, patient, Unconscious(patient), shortProcedure, procedure.Open(patient, state.Site), HasDrug,
             medicating: ctx.Now - state.MedicatedAt < MedicationSeconds);
+        if (action == AnesthesiaAction.Unavailable && !urgent && Has(Analgesic())) action = AnesthesiaAction.GiveAnalgesic;
         if (action != AnesthesiaAction.Wait) state.AnesthesiaWaitSince = null;
         switch (action)
         {
@@ -199,7 +209,7 @@ internal sealed class SurgeryStep : IStepHandler
                 return StepResult.Running();
         }
         if (ctx.Now - state.MedicatedAt < MedicationSeconds) return Stay(ctx);
-        var drug = action == AnesthesiaAction.GiveAnesthetic ? profile.AnestheticItemId : profile.AnalgesicItemId;
+        var drug = action == AnesthesiaAction.GiveAnesthetic ? profile.AnestheticItemId : Analgesic();
         switch (Obtain(ctx, state, [drug], null, out var item))
         {
             case Supply.Fetching: return StepResult.Running();

@@ -12,6 +12,8 @@ public sealed class HemorrhagePack : IProtocolPack
     private const float DamageRise = 5;
     private const float OpenWoundMin = 0.1f;
     private const float RedoseSeconds = 6;
+    /// <summary>Open wounds (all kinds together on one site) still worth a stitch.</summary>
+    private const float OpenWoundFinding = 3;
 
     private static readonly BodySite[] Extremities = [BodySite.LeftArm, BodySite.RightArm, BodySite.LeftLeg, BodySite.RightLeg];
     private static readonly BodySite[] Limbs = [BodySite.Head, BodySite.Torso, .. Extremities];
@@ -25,6 +27,10 @@ public sealed class HemorrhagePack : IProtocolPack
             (ctx, site) => ctx.Patient.Get(NtIds.ArterialCut, site) > 0 && ctx.Patient.Get(NtIds.Tourniqueted, site) < 1 ? ArterialThreat : 0),
         new("limb_bleeding", Tier.M, Limbs, [NtIds.Bleeding],
             (ctx, site) => ctx.Patient.Get(NtIds.Bleeding, site) is var b && b >= BleedingMin ? Math.Clamp(b / BleedingThreatDivisor, 0.1f, 0.8f) : 0),
+        // NTCS Bot Logistics (Семинар медслужбы: «раны латать до 100%»): an open wound stays a finding until it is sewn shut, not only
+        // while it bleeds — before, the suture stopped after the first stitch, once the bleeding fell under 2, and the wound stayed open.
+        new("open_wound", Tier.O, Limbs, OpenWounds,
+            (ctx, site) => OpenWounds.Sum(w => ctx.Patient.Get(w, site)) is var open && open >= OpenWoundFinding ? Math.Clamp(open / 200, 0.05f, 0.35f) : 0),
     ];
 
     public IReadOnlyList<InterventionDef> Interventions { get; } =
@@ -44,11 +50,14 @@ public sealed class HemorrhagePack : IProtocolPack
         Bandage("bandage", NtIds.AntiBleeding1, requiredSkill: 10, benefit: 0.45f),
         new()
         {
-            Id = "suture", Treats = ["limb_bleeding"], ItemIds = [NtIds.Suture],
+            Id = "suture", Treats = ["limb_bleeding", "open_wound"], ItemIds = [NtIds.Suture],
             Formula = SkillFormula.Linear, RequiredSkill = 30, Benefit = 0.7f, FailureHarm = 0.2f, ApplySeconds = 3, RedoseSeconds = RedoseSeconds,
             RequiredAfflictionIds = [NtIds.SuturedWound, NtIds.InternalDamage, .. OpenWounds], UsesProfileHandler = true,
             Blocker = ctx => OpenWounds.All(w => ctx.Patient.Get(w, ctx.Site) <= OpenWoundMin) ? "no open wound" : null,
-            Evidence = e => e.After.Get(NtIds.SuturedWound, e.Site) > 0 && e.Before.Get(NtIds.SuturedWound, e.Site) <= 0 ? ExecutionSignal.Triggered
+            // Every stitch closes part of the wound: a second and third stitch on a site already sewn count as done too (before, only
+            // the first one did, so the rest looked like failures and the medic gave up on the wound).
+            Evidence = e => (e.After.Get(NtIds.SuturedWound, e.Site) > 0 && e.Before.Get(NtIds.SuturedWound, e.Site) <= 0)
+                    || OpenWounds.Sum(w => e.Before.Get(w, e.Site) - e.After.Get(w, e.Site)) >= 1 ? ExecutionSignal.Triggered
                 : Rise(e, NtIds.InternalDamage) >= DamageRise ? ExecutionSignal.Failed
                 : ExecutionSignal.None,
         },

@@ -49,7 +49,28 @@ internal sealed class SecureStep : IStepHandler
 
     /// <summary>Incapacitated patient in a dangerous hull, or suffocating in a suit without oxygen.</summary>
     internal static bool Needed(Character medic, Character patient) =>
-        patient != medic && (Incapacitated(patient) && HullUnsafe(medic, patient) || SuitNeedsHelp(patient));
+        patient != medic && (Incapacitated(patient) && (HullUnsafe(medic, patient) || ToMedbay(medic, patient)) || SuitNeedsHelp(patient));
+
+    // NTCS Bot Logistics (Семинар медслужбы): someone unconscious is carried to the medbay first and treated there; the conscious are
+    // treated where they are. Not in cardiac arrest (CPR cannot wait for the walk), not when the medbay itself is dangerous, and
+    // after a failed carry (no path, patient left behind) the patient is treated where he lies for two minutes.
+    private const double MedbayGiveUpSeconds = 120;
+    private const float ArrestFrom = 0.1f;
+    private static readonly Dictionary<ushort, double> medbayGiveUp = new();
+
+    internal static Hull? Medbay(Character medic, Character patient)
+    {
+        if (patient.Submarine is not { } sub || sub != Submarine.MainSub || medic.Submarine != sub) return null;
+        if (medbayGiveUp.TryGetValue(patient.ID, out var until) && RoundCoordinator.Now < until) return null;
+        if (NtcsLogistics.Logistics.FindMedbay(medic) is not { } medbay) return null;
+        return UnsafeFor(patient, medbay, here: false) ? null : medbay;
+    }
+
+    private static bool ToMedbay(Character medic, Character patient) =>
+        patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < ArrestFrom
+        && Medbay(medic, patient) is { } medbay && patient.CurrentHull is { } here && here != medbay;
+
+    private static void GiveUpMedbay(Character patient) => medbayGiveUp[patient.ID] = RoundCoordinator.Now + MedbayGiveUpSeconds;
 
     /// <summary>Time to secure: danger outside the wait after an attempt, or suit without air (the criterion of the fetch step and of surgery).</summary>
     internal static bool Due(StepContext ctx) =>
@@ -101,7 +122,8 @@ internal sealed class SecureStep : IStepHandler
 
         // Drags to a safer hull; when there is none (or the drag ended), the current one stays. The game only drags
         // someone who is unconscious.
-        if (Incapacitated(ctx.Patient) && HullUnsafe(ctx.Medic, ctx.Patient) && session.SafeHullId != ctx.Patient.CurrentHull?.ID) return Drag(ctx);
+        if (Incapacitated(ctx.Patient) && (HullUnsafe(ctx.Medic, ctx.Patient) || ToMedbay(ctx.Medic, ctx.Patient))
+            && session.SafeHullId != ctx.Patient.CurrentHull?.ID) return Drag(ctx);
 
         if (suit is not null)
         {
@@ -209,7 +231,9 @@ internal sealed class SecureStep : IStepHandler
 
         if (session.SafeHullId is null)
         {
-            var target = NearestSafeHull(ctx.Medic, ctx.Patient, session.UnreachableHulls) ?? ctx.Patient.CurrentHull;
+            var medbay = ToMedbay(ctx.Medic, ctx.Patient) ? Medbay(ctx.Medic, ctx.Patient) : null;
+            if (medbay is not null && session.UnreachableHulls.Contains(medbay.ID)) medbay = null;
+            var target = medbay ?? NearestSafeHull(ctx.Medic, ctx.Patient, session.UnreachableHulls) ?? ctx.Patient.CurrentHull;
             session.SafeHullId = target?.ID;
             ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"secure: carry to {target?.DisplayName}");
         }
@@ -232,6 +256,7 @@ internal sealed class SecureStep : IStepHandler
         var drag = ctx.RunChild($"goto-safe:{safeHull.ID}", () => new AIObjectiveGoTo(safeHull, ctx.Medic, ctx.Manager, repeat: false, getDivingGearIfNeeded: true, ctx.PriorityModifier));
         // No path to this destination (locked door), tries the next safe one; with none, or if the medic arrived and the patient was left
         // behind, the patient's hull counts as safe, as in the base game.
+        if (drag == ChildState.Failed && safeHull == NtcsLogistics.Logistics.FindMedbay(ctx.Medic)) GiveUpMedbay(ctx.Patient);
         if (drag == ChildState.Failed && safeHull != ctx.Patient.CurrentHull && session.UnreachableHulls.Add(safeHull.ID))
         {
             ctx.CancelChildren();
@@ -239,7 +264,12 @@ internal sealed class SecureStep : IStepHandler
             ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"secure: no path to {safeHull.DisplayName}, another destination");
             return StepResult.Running();
         }
-        if (drag != ChildState.Running) session.SafeHullId = ctx.Patient.CurrentHull?.ID;
+        if (drag != ChildState.Running)
+        {
+            // Arrived but the patient did not come along: no more carrying to the medbay for a while, treat him here.
+            if (safeHull != ctx.Patient.CurrentHull && safeHull == NtcsLogistics.Logistics.FindMedbay(ctx.Medic)) GiveUpMedbay(ctx.Patient);
+            session.SafeHullId = ctx.Patient.CurrentHull?.ID;
+        }
         return StepResult.Running();
     }
 
