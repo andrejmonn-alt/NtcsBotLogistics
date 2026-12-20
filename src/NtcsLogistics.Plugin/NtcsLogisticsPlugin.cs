@@ -312,16 +312,27 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         console?.NewMessage(message, color);
         // Also into a file in the game folder (NtcsLogistics_Server.log / _Client.log): the server's console is hidden from a host
         // playing from the menu, and the file shows what the mod did. Started anew at each launch.
-        try
-        {
-            if (!logStarted) { logStarted = true; System.IO.File.WriteAllText(LogPath, ""); }
-            System.IO.File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
-        }
-        catch { /* the log is a convenience */ }
+        FileLog(LogPath, message);
     }
 
     private static readonly string LogPath = $"NtcsLogistics_{Side}.log";
-    private static bool logStarted;
+    /// <summary>The medic AI's decisions, one line each (NtcsLogistics_Medic_Server.log).</summary>
+    internal static readonly string MedicLogPath = $"NtcsLogistics_Medic_{Side}.log";
+    private static readonly HashSet<string> started = new();
+
+    /// <summary>A line into one of the mod's log files in the game folder (each started anew at launch).</summary>
+    internal static void FileLog(string path, string message)
+    {
+        try
+        {
+            lock (started)
+            {
+                if (started.Add(path)) System.IO.File.WriteAllText(path, "");
+                System.IO.File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
+            }
+        }
+        catch { /* the log is a convenience */ }
+    }
 
     /// <summary>Runs a game callback; an exception is printed instead of crashing the game.</summary>
     private void Safe(string area, Action action)

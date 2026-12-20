@@ -265,7 +265,7 @@
     type="Encounter"
     team="FriendlyNPC"
     identifier="ntcscoalitionpatrol"
-    tags="coalitionpatrol,ntcsvisit"
+    tags="ntcspatrol,ntcsvisit"
     faction="coalition"
     difficulty="1"
     commonness="100"

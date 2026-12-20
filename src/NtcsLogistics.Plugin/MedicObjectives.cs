@@ -374,6 +374,15 @@ internal sealed class StayInMedbayObjective : MedicChore
                 onAbandon: () => Fail("не могу дойти до медотсека"));
             return;
         }
+        // Someone hurt or down in the medbay: on his feet, not on a chair (sitting down and being pulled up for treatment over and over
+        // was the "jumping on the chair"); and after being pulled up, 30 s before sitting again.
+        var patientHere = Character.CharacterList.Any(c => c != character && c.IsHuman && !c.IsDead && c.CurrentHull == Medbay
+            && (c.IsIncapacitated || Diagnosis.Findings(c).Any(a => a.Strength >= 20)));
+        if (patientHere || Timing.TotalTime - stoodUpAt < 30)
+        {
+            Seats.Release(character);
+            return;
+        }
         // Nothing to do in the medbay: sits down on a chair or lies on a bed there, if a free one is at hand.
         if (Seats.IsSeat(character.SelectedItem)) return;
         if (Seats.Free(Medbay, character) is not { } seat) return;
@@ -388,9 +397,12 @@ internal sealed class StayInMedbayObjective : MedicChore
         seat.TryInteract(character, ignoreRequiredItems: true, forceSelectKey: true);
     }
 
+    private double stoodUpAt = double.MinValue;
+
     /// <summary>Called to work: up from the chair first.</summary>
     public override void OnDeselected()
     {
+        if (Seats.IsSeat(character.SelectedItem)) stoodUpAt = Timing.TotalTime;
         Seats.Release(character);
         base.OnDeselected();
     }

@@ -20,7 +20,7 @@ internal static class Rkkf
 
     internal static readonly Identifier Tag = "rkkfsub".ToIdentifier();
     /// <summary>The Coalition's patrol shuttle: on a route level instead of the RKKF sub, never together with it.</summary>
-    internal static readonly Identifier PatrolTag = "coalitionpatrol".ToIdentifier();
+    internal static readonly Identifier PatrolTag = "ntcspatrol".ToIdentifier();
     internal const float SpawnInterval = 600;
     /// <summary>Chance that a crossing gets the Coalition patrol instead of an RKKF sub.</summary>
     internal const double PatrolChance = 0.5;

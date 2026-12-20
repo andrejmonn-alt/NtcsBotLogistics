@@ -18,6 +18,7 @@ internal sealed class Trace
         if (!byMedic.TryGetValue(medicId, out var ring)) byMedic[medicId] = ring = new Queue<string>(EntriesPerMedic);
         if (ring.Count == EntriesPerMedic) ring.Dequeue();
         ring.Enqueue($"{RoundCoordinator.Now:0.0} s, {NameOf(patientId)}: {message}");
+        NtcsLogistics.NtcsLogisticsPlugin.FileLog(NtcsLogistics.NtcsLogisticsPlugin.MedicLogPath, $"{NameOf(medicId)} → {NameOf(patientId)}: {message}");
     }
 
     internal IReadOnlyList<string> ForMedic(int medicId) => byMedic.TryGetValue(medicId, out var ring) ? ring.ToList() : [];

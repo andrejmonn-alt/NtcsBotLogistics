@@ -60,6 +60,8 @@ internal static class Runtime
         DegradedReason = reason;
         DegradedByBreaker = byBreaker;
         Log.Warn("degraded", $"degraded mode: {reason}");
+        // Said aloud: a medic who silently stopped treating looked like a bug of its own.
+        NtcsLogistics.Ustav.Banner($"ИИ медика отключился{(byBreaker ? " до конца раунда" : "")}: слишком много ошибок. Причина записана в NtcsLogistics_Medic_Server.log.");
     }
 
     /// <summary>Round start after a circuit-breaker degradation: the breaker lasts for one round.</summary>
