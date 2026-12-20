@@ -658,7 +658,7 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>
-    /// Their own trouble and ours. Flooding past a third: a distress call. Past 60%, or one man left standing: one of them swims over to us
+    /// Their own trouble and ours. Flooding past 65%: a distress call. Past 80%, or one man left standing: one of them swims over to us
     /// and comes aboard through our hatches. Our sub in a real disaster while they
     /// are still afloat and in the level (see <see cref="Rkkf.Disaster"/>): they come alongside, their mechanics and engineers weld our holes, their medic treats our people.
     /// True while helping us (their own plan waits).
@@ -666,7 +666,7 @@ internal abstract class RkkfVisit
     protected bool Emergency(Submarine us)
     {
         var own = Flooding(Sub);
-        if (own > 0.35f && !maydaySent)
+        if (own > 0.65f && !maydaySent)
         {
             maydaySent = true;
             Say("mayday", Ustav.Code(Sub), (int)(own * 100));
@@ -674,7 +674,7 @@ internal abstract class RkkfVisit
                 identifier: $"ntcslogistics.rkkfmayday.{Sub.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             Print($"РККФ: «{Name}» тонет — затопление {(int)(own * 100)}%, сигнал бедствия", Color.OrangeRed);
         }
-        if (!evacSent && (own > 0.6f || Crew.Count(c => !c.IsDead && !c.IsIncapacitated) <= 1)) StartEvacuee(us);
+        if (!evacSent && (own > 0.8f || Crew.Count(c => !c.IsDead && !c.IsIncapacitated) <= 1)) StartEvacuee(us);
         if (evacuee is { } e && !evacReported && e.Submarine == us)
         {
             evacReported = true;
