@@ -19,6 +19,12 @@ if ((Test-Path $dest) -and -not (Select-String -Path "$dest\filelist.xml" -Patte
     throw "$dest exists and is not NTCS Bot Logistics. Nothing was changed."
 }
 
+# Steam Workshop number the game wrote into the installed filelist.xml on publishing: kept, or the next publish would make a second item.
+$workshopId = $null
+if (Test-Path "$dest\filelist.xml") {
+    $m = Select-String -Path "$dest\filelist.xml" -Pattern 'steamworkshopid="(\d+)"'
+    if ($m) { $workshopId = $m.Matches[0].Groups[1].Value }
+}
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 New-Item -ItemType Directory -Force "$dest\bin\Client", "$dest\bin\Server" | Out-Null
 Copy-Item "$root\content\*" $dest -Recurse -Force
@@ -43,6 +49,16 @@ if (Test-Path $subList) {
     $fl = "$dest\filelist.xml"
     $text = [System.IO.File]::ReadAllText($fl, [System.Text.Encoding]::UTF8).Replace('<!--RKKF-SUBS-->', ($subLines -join "`r`n"))
     [System.IO.File]::WriteAllText($fl, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
+if ($workshopId) {
+    $fl = "$dest\filelist.xml"
+    $text = [System.IO.File]::ReadAllText($fl, [System.Text.Encoding]::UTF8)
+    if ($text -notmatch 'steamworkshopid=') {
+        $text = $text.Replace('<contentpackage name="NTCS Bot Logistics"', "<contentpackage name=""NTCS Bot Logistics"" steamworkshopid=""$workshopId""")
+        [System.IO.File]::WriteAllText($fl, $text, (New-Object System.Text.UTF8Encoding $false))
+    }
+    Write-Host "Steam Workshop id kept: $workshopId"
 }
 
 foreach ($side in 'Client', 'Server') {

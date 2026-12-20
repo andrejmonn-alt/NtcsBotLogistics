@@ -1,0 +1,44 @@
+[RU]
+NTCS Bot Logistics — боты экипажа ведут подлодку сами. Тестовая версия.
+
+• Медик (Neurotrauma): лечит по сортировке, носит раненых в медотсек, кладёт на хирургический стол и оперирует, следит за запасами медицины, крафтит недостающее.
+• Механики: добывают минералы за бортом и обыскивают затонувшие подлодки, выходят только в скафандре по глубине.
+• Инженер, навигатор, СБ: ремонт и реактор, путь к цели и стыковка, турели, спасение за бортом, зачистка гнёзд.
+• Капитан на аванпосте: ремонт, продажа добычи, наём, маршрут, улучшения и снабжение, отсчёт до отстыковки.
+• Флот РККФ: подлодки со своими экипажами (русский, литовский, польский, белорусский, немецкий языки), охота на пиратов, сигналы бедствия, помощь нам.
+• Рация по каналам: канал гарнитуры N показывает только [КN], канал 0 — всё.
+
+Нужно: Neurotrauma CS (для медика). Отключите NTCS Bot AI Support — его медицинский движок уже встроен в этот мод.
+В мультиплеере ботами управляет сервер; мод нужен всем игрокам.
+
+Медицинский движок взят из NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), лицензия MIT — файл LICENSE-NTCS-Bot-AI-Support.txt в папке мода.
+
+[PL]
+NTCS Bot Logistics — boty załogi same prowadzą okręt. Wersja testowa.
+
+• Medyk (Neurotrauma): leczy według segregacji, nosi rannych do ambulatorium, kładzie na stół operacyjny i operuje, pilnuje zapasów leków, wytwarza brakujące.
+• Mechanicy: wydobywają minerały na zewnątrz i przeszukują zatopione okręty, wychodzą tylko w skafandrze dobranym do głębokości.
+• Inżynier, nawigator, ochrona: naprawy i reaktor, droga do celu i dokowanie, wieżyczki, ratowanie na zewnątrz, czyszczenie gniazd.
+• Kapitan na posterunku: naprawy, sprzedaż łupów, rekrutacja, trasa, ulepszenia i zaopatrzenie, odliczanie do odcumowania.
+• Flota RKKF: okręty z własnymi załogami (rosyjski, litewski, polski, białoruski, niemiecki), polowanie na piratów, sygnały alarmowe, pomoc dla nas.
+• Radio na kanałach: kanał N w słuchawkach pokazuje tylko [KN], kanał 0 — wszystko.
+
+Wymagane: Neurotrauma CS (dla medyka). Wyłącz NTCS Bot AI Support — jego silnik medyczny jest już wbudowany w ten mod.
+W trybie wieloosobowym botami steruje serwer; mod musi mieć każdy gracz.
+
+Silnik medyczny pochodzi z NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), licencja MIT — plik LICENSE-NTCS-Bot-AI-Support.txt w folderze moda.
+
+[EN]
+NTCS Bot Logistics — the crew bots run the submarine by themselves. Test version.
+
+• Medic (Neurotrauma): triage, carries the wounded to the medbay, puts them on the operating table and operates, keeps medical stock and crafts what is missing.
+• Mechanics: mine minerals outside and loot sunken subs, going out only in a suit rated for the depth.
+• Engineer, navigator, security: repairs and reactor, route to the target and docking, turrets, rescue outside, clearing nests.
+• Captain at outposts: repairs, sells loot, hires, picks the route, buys upgrades and supplies, counts down to undocking.
+• RKKF fleet: submarines with their own crews (Russian, Lithuanian, Polish, Belarusian, German), hunting pirates, distress calls, helping you.
+• Radio channels: headset channel N shows only [KN], channel 0 shows everything.
+
+Requires: Neurotrauma CS (for the medic). Disable NTCS Bot AI Support — its medical engine is already built into this mod.
+In multiplayer the server runs the bots; every player needs the mod.
+
+Medical engine from NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), MIT License — see LICENSE-NTCS-Bot-AI-Support.txt in the mod folder.
