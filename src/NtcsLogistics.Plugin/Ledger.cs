@@ -108,6 +108,7 @@ internal static class Ledger
                 var category = DeathFines.Classify(cause?.Type.ToString() ?? "Unknown", cause?.Affliction?.Identifier.Value);
                 var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
                 Deaths.Add((character.Name, category.Fine, what));
+                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {cause?.Killer?.Name ?? "нет (по данным игры)"}", null);
                 if (cause?.Killer is { } killer && killer != character && killer.IsHuman && killer.IsOurCrew()) Security.OnKilled(character, killer);
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
@@ -174,10 +175,19 @@ internal static class Ledger
     private static bool OnBoard(Character character) =>
         Submarine.MainSub is { } sub && character.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where));
 
+    private static readonly Dictionary<(ushort, ushort), double> attackTrace = new();
+
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {
-        if (attacker is null || attacker == victim || !Ustav.Hurt(attacker, result)) return;
+        if (attacker is null || attacker == victim) return;
         if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
+        var hurt = Ustav.Hurt(attacker, result);
+        if (!attackTrace.TryGetValue((attacker.ID, victim.ID), out var at) || Timing.TotalTime - at > 5)
+        {
+            attackTrace[(attacker.ID, victim.ID)] = Timing.TotalTime;
+            Rkkf.Log($"удар: {attacker.Name} → {victim.Name} (урон {result.Damage:0.#}, ран: {string.Join(", ", result.Afflictions?.Select(a => $"{a.Prefab.Identifier} {a.Strength:0.#}") ?? [])}){(hurt ? "" : " — не засчитан")}", null);
+        }
+        if (!hurt) return;
         AttackerOf[victim.Name] = attacker.Name;
         Security.OnAttacked(victim, attacker);
     }

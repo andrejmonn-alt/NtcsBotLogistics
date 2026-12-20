@@ -52,7 +52,11 @@ internal static class Security
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
     internal static void OnAttacked(Character victim, Character attacker)
     {
-        if (attacker.IsBot || attacker.HasJob(Job) || sentenced.Contains(attacker)) return;
+        if (attacker.IsBot || attacker.HasJob(Job) || sentenced.Contains(attacker))
+        {
+            log($"СБ: удар {attacker.Name} → {victim.Name} не разбирается: {(attacker.IsBot ? "бьёт бот" : attacker.HasJob(Job) ? "бьёт сам СБшник" : "уже осуждён в этом раунде")}", null);
+            return;
+        }
         var now = Timing.TotalTime;
         var selfDefence = StruckFirst(victim, attacker, now);
         Hit(attacker, victim, now);
@@ -98,7 +102,11 @@ internal static class Security
         var count = incidents[attacker] = incidents.GetValueOrDefault(attacker) + 1;
 
         var officer = Bots().OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
-        if (officer is null) return;
+        if (officer is null)
+        {
+            log($"СБ: некому разбирать — нет живого СБшника-бота", Color.Orange);
+            return;
+        }
         log($"СБ: {attacker.Name} {(killed ? "убил" : "ударил")} {victim.Name} — нарушение {count}/{Strikes}", Color.Orange);
         if (!killed && count < Strikes)
         {
