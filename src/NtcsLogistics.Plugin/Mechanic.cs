@@ -160,6 +160,9 @@ internal static class Mechanic
         return true;
     }
 
+    /// <summary>Marks loot brought from a wreck (kept with the item in the save): the captain sells it at the next outpost.</summary>
+    internal static readonly Identifier SalvageTag = "ntcs_salvage".ToIdentifier();
+
     /// <summary>How far from our hull a wreck's loot and dead are fetched: 300 m.</summary>
     internal const float WreckRange = 30000;
     /// <summary>Loot worth less than this (base price, mk) stays in the wreck: no swimming for a bandage.</summary>
@@ -417,6 +420,7 @@ internal sealed class MiningObjective : AIObjective
             if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot))
             {
                 haul.Add(target);
+                if (!target.HasTag(Mechanic.SalvageTag)) target.AddTag(Mechanic.SalvageTag);
                 pocketFails = 0;
             }
             else if (++pocketFails >= 3) Return("карманы полны");

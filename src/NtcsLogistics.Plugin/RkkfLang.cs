@@ -107,6 +107,24 @@ internal static class RkkfLang
             "Atak na załogę RKKF! Odpowiadamy ogniem.",
             "Напад на экіпаж РККФ! Адказваем агнём.",
             "Angriff auf die Besatzung der RKKF! Wir erwidern das Feuer."],
+        ["hunt_pirates"] = [
+            "Цель — пираты. Идём на перехват, огонь на поражение!",
+            "Taikinys — piratai. Einame perimti, šaudome!",
+            "Cel: piraci. Idziemy na przechwycenie, ogień!",
+            "Мэта — піраты. Ідзём на перахоп, агонь на паражэнне!",
+            "Ziel: Piraten. Wir fangen sie ab, Feuer frei!"],
+        ["hunt_coalition"] = [
+            "Подлодка Коалиции в районе. Атакуем!",
+            "Koalicijos povandeninis laivas rajone. Atakuojame!",
+            "Okręt Koalicji w rejonie. Atakujemy!",
+            "Падлодка Кааліцыі ў раёне. Атакуем!",
+            "U-Boot der Koalition im Gebiet. Angriff!"],
+        ["hunt_done"] = [
+            "Цель подавлена. Возвращаемся к заданию.",
+            "Taikinys sunaikintas. Grįžtame prie užduoties.",
+            "Cel zneutralizowany. Wracamy do zadania.",
+            "Мэта падаўлена. Вяртаемся да задання.",
+            "Ziel ausgeschaltet. Zurück zum Auftrag."],
         ["research_arrive"] = [
             "Прибыли в район исследований. Работаем, дистанция — безопасная.",
             "Atvykome į tyrimų rajoną. Dirbame, atstumas saugus.",

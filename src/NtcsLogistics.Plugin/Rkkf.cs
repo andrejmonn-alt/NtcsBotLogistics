@@ -397,6 +397,84 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>The autopilot's hold-position control pulls the sub to the point, slowing down as it gets close.</summary>
+    // ---- hunting pirates and the Coalition ----
+
+    private Submarine? prey;
+    private float fireAt;
+    private static readonly System.Reflection.FieldInfo? TurretTarget =
+        typeof(Turret).GetField("targetRotation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+    private static readonly System.Reflection.FieldInfo? TurretPending =
+        typeof(Turret).GetField("updatePending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    /// <summary>A sub of the Coalition (its mission says faction="coalition") or of pirates, with a living crew aboard.</summary>
+    internal static string? EnemyKind(Submarine s)
+    {
+        if (s.Removed || s == Submarine.MainSub || s.Info is not { } info) return null;
+        if (info.Type is SubmarineType.Outpost or SubmarineType.OutpostModule or SubmarineType.Wreck or SubmarineType.BeaconStation or SubmarineType.Ruin) return null;
+        var crew = Character.CharacterList.Where(c => c.Submarine == s && c.IsHuman && !c.IsDead && !c.Removed && !c.IsOurCrew()).ToList();
+        if (crew.Count == 0) return null;
+        var missions = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).OfType<SubmarineEncounterMission>().Where(m => m.MissionSub == s).ToList();
+        if (missions.Any(m => m.Prefab.Tags.Contains(Rkkf.Tag))) return null;   // another RKKF sub
+        if (missions.Any(m => m.Prefab.ConfigElement.GetAttributeIdentifier("faction", Identifier.Empty) == "coalition".ToIdentifier())) return "coalition";
+        return crew.Any(c => c.TeamID is CharacterTeamType.Team2 or CharacterTeamType.None) ? "pirates" : null;
+    }
+
+    /// <summary>Docked to us, at war with us, or mid-manoeuvre: no hunting now.</summary>
+    protected virtual bool CanHunt => true;
+
+    /// <summary>
+    /// The RKKF fights pirates and the Coalition on sight, anywhere in the level: drops what it was doing, closes to 40 m and opens fire
+    /// with its own turrets (aimed by the plugin: the game's turret AI takes the Coalition for friends). True while hunting.
+    /// </summary>
+    protected bool Hunt()
+    {
+        if (!CanHunt || Rkkf.Current == Rkkf.Stance.War) return false;
+        if (prey is not null && EnemyKind(prey) is null)
+        {
+            Say("hunt_done");
+            Print($"РККФ: «{Name}» — цель «{Ustav.CallSign(prey)}» подавлена", Color.LightGreen);
+            prey = null;
+            return false;
+        }
+        if (prey is null)
+        {
+            prey = Submarine.Loaded.Where(s => s != Sub && EnemyKind(s) is not null)
+                .OrderBy(s => Vector2.DistanceSquared(s.WorldPosition, Sub.WorldPosition)).FirstOrDefault();
+            if (prey is null) return false;
+            var kind = EnemyKind(prey);
+            Say(kind == "coalition" ? "hunt_coalition" : "hunt_pirates");
+            Print($"РККФ: «{Name}» атакует «{Ustav.CallSign(prey)}» ({(kind == "coalition" ? "Коалиция" : "пираты")})", Color.OrangeRed);
+        }
+        var away = Sub.WorldPosition - prey.WorldPosition;
+        away = away.LengthSquared() > 1 ? Vector2.Normalize(away) : Vector2.UnitY;
+        HoldAt(prey.WorldPosition + away * 4000);
+        Gunnery(prey);
+        return true;
+    }
+
+    /// <summary>Every working turret within 60 m swings at the prey's nearest room and fires when it points there (never across our sub).</summary>
+    private void Gunnery(Submarine target)
+    {
+        if (TurretTarget is null || Timing.TotalTime < fireAt) return;
+        fireAt = (float)Timing.TotalTime + 0.5f;
+        foreach (var t in Item.ItemList.Where(i => i.Submarine == Sub && i.Condition > 0).Select(i => i.GetComponent<Turret>()).Where(t => t is not null))
+        {
+            var turret = t!;
+            var aim = Hull.HullList.Where(h => h.Submarine == target)
+                .Select(h => h.WorldPosition).OrderBy(p => Vector2.DistanceSquared(p, turret.Item.WorldPosition)).Cast<Vector2?>().FirstOrDefault();
+            if (aim is not { } point || Vector2.Distance(point, turret.Item.WorldPosition) > 6000 || !turret.IsWithinAimingRadius(point)) continue;
+            var angle = MathUtils.WrapAngleTwoPi(-MathUtils.VectorToAngle(point - turret.Item.WorldPosition));
+            TurretTarget.SetValue(turret, angle);
+            TurretPending?.SetValue(turret, true);
+            turret.IsActive = true;
+            var toTarget = Vector2.Normalize(point - turret.Item.WorldPosition);
+            if (Vector2.Dot(turret.GetFiringDirection(), toTarget) < 0.97f) continue;
+            if (Submarine.MainSub is { } us && Enumerable.Range(1, 9).Any(k => Mechanic.DistanceToHull(us,
+                    Vector2.Lerp(turret.Item.WorldPosition, point, k / 10f)) < 100)) continue;
+            turret.Use(0.5f);
+        }
+    }
+
     protected void HoldAt(Vector2 point)
     {
         if (Helm is null) return;
@@ -544,6 +622,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
         CrewOrdersOff();
         ArmTurrets();
         Hail(us);
+        if (Hunt()) return;
 
         switch (phase)
         {
@@ -602,6 +681,9 @@ internal sealed class ZhucharaVisit : RkkfVisit
 internal sealed class KomarikVisit : RkkfVisit
 {
     private enum Phase { Approach, Hail, Align, Descend, Docked, Leave, Attack }
+
+    /// <summary>Only on the way: never while lining up, docked to us or fighting us.</summary>
+    protected override bool CanHunt => phase is Phase.Approach or Phase.Leave;
     private Phase phase;
     private Rkkf.Stance stance;
     private double phaseStart;
@@ -653,6 +735,7 @@ internal sealed class KomarikVisit : RkkfVisit
         {
             CrewOrdersOff();
             ArmTurrets();
+            if (Hunt()) return;
         }
 
         switch (phase)
@@ -1022,6 +1105,8 @@ internal sealed class SeimanusVisit : RkkfVisit
         CrewOrdersOff();
         ArmTurrets();
         Hail(us);
+        // Mechanics outside: no chase until they are back aboard.
+        if (phase != Phase.Mining && Hunt()) return;
         // A whole level's worth of mining at most: 25 minutes, then off it goes.
         if (Timing.TotalTime - visitStart > 1500 && phase == Phase.Travel && stops.Count > 1)
         {

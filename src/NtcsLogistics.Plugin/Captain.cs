@@ -1,6 +1,7 @@
 using Barotrauma;
 using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
+using NtcsLogistics.Core;
 
 namespace NtcsLogistics;
 
@@ -14,14 +15,17 @@ internal static class Captain
 {
     private const string Job = "captain";
     internal const float StopSeconds = 600;
-    private const float HireAt = 150, UpgradeAt = 165, RouteAt = 180;
+    // Repairs and sales first; the route before the upgrades and supplies (they depend on how deep the next route goes); the briefing last.
+    private const float RepairAt = 120, SellAt = 135, HireAt = 150, RouteAt = 160, UpgradeAt = 170, SuppliesAt = 175, BriefAt = 190;
     private const double UpgradeShare = 0.3;
 
     private static float docked = -1;
     private static float speed = 1;
     private static float timer;
     private static float waitTalk;
-    private static bool hired, upgraded, routed, warned, departing;
+    private static bool hired, upgraded, routed, warned, departing, repaired, sold, supplied, briefed;
+    /// <summary>What was done at this stop, for the briefing.</summary>
+    private static readonly List<string> stopLog = new();
 
     internal static Character? Bot() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
@@ -31,7 +35,8 @@ internal static class Captain
     {
         docked = -1;
         speed = 1;
-        hired = upgraded = routed = warned = departing = false;
+        hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
+        stopLog.Clear();
     }
 
     /// <summary>The whole stop at once, 10× faster (testing): hiring, upgrades and route within 20 s, departure in a minute.</summary>
@@ -40,7 +45,8 @@ internal static class Captain
         if (!Outpost.Docked()) return "капитан: проверка работает только у аванпоста";
         docked = 0;
         speed = 10;
-        hired = upgraded = routed = warned = departing = false;
+        hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
+        stopLog.Clear();
         return "капитан: найм через 15 с, улучшения через 17 с, маршрут через 18 с, отход через 60 с";
     }
 
@@ -53,13 +59,21 @@ internal static class Captain
             if (docked < 0) docked = 0;
             var before = docked;
             docked += deltaTime * speed;
+            if (!repaired && docked >= RepairAt) { repaired = true; foreach (var l in Repair(campaign, sub)) print(l, Color.LightBlue); }
+            if (!sold && docked >= SellAt) { sold = true; foreach (var l in SellLoot(campaign, sub)) print(l, Color.LightBlue); }
             if (!hired && docked >= HireAt) { hired = true; foreach (var l in Hire(campaign, captain)) print(l, Color.LightBlue); }
-            if (!upgraded && docked >= UpgradeAt) { upgraded = true; foreach (var l in Upgrade(campaign, sub, captain)) print(l, Color.LightBlue); }
             if (!routed && docked >= RouteAt) { routed = true; print(PlanRoute(campaign, sub, captain), Color.LightBlue); }
+            if (!upgraded && docked >= UpgradeAt) { upgraded = true; foreach (var l in Upgrade(campaign, sub, captain)) print(l, Color.LightBlue); }
+            if (!supplied && docked >= SuppliesAt) { supplied = true; foreach (var l in Supplies(campaign, sub, captain)) print(l, Color.LightBlue); }
+            if (!briefed && docked >= BriefAt) { briefed = true; Brief(campaign, captain, print); }
             if (!warned && docked >= StopSeconds - 30)
             {
                 warned = true;
-                captain.Report("Через 30 секунд отстыковка. Экипажу — на борт.", channel: Channel.Emergency, identifier: "ntcslogistics.depart30".ToIdentifier(), minDurationBetweenSimilar: 20);
+                // Who is not aboard: named, not waited for (the sub leaves on time).
+                var away = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew()
+                    && !(c.Submarine is { } on && (on == sub || sub.DockedTo.Contains(on) && !on.Info.IsOutpost))).Select(c => c.Name).ToList();
+                captain.Report($"Через 30 секунд отстыковка. Экипажу — на борт.{(away.Count > 0 ? $" Не на борту: {string.Join(", ", away)}." : " Все на борту.")}",
+                    channel: Channel.Emergency, identifier: "ntcslogistics.depart30".ToIdentifier(), minDurationBetweenSimilar: 20);
             }
             if (docked >= StopSeconds) TryDepart(campaign, sub, captain, deltaTime, "стоянка окончена", print);
             return;
@@ -135,6 +149,142 @@ internal static class Captain
     /// The cheapest upgrade levels first, one level of each per stop, up to 30% of the money above the reserve. Levels that need
     /// materials are left to the players. They are fitted at the start of the next round.
     /// </summary>
+    /// <summary>The outpost's shipyard: hull, then devices, then lost shuttles — each only if the bank can pay for it (the reserve may go).</summary>
+    internal static IEnumerable<string> Repair(CampaignMode campaign, Submarine sub)
+    {
+        bool OurPart(Submarine? s) => s is not null && s.Info.Type == SubmarineType.Player && (s == sub || sub.DockedTo.Contains(s));
+        var hull = CampaignMode.GetHullRepairCost();
+        if (hull > 0 && campaign.Bank.TryDeduct(hull))
+        {
+            foreach (var wall in Structure.WallList.Where(w => OurPart(w.Submarine)))
+                for (var i = 0; i < wall.SectionCount; i++) wall.SetDamage(i, 0, createNetworkEvent: true, createExplosionEffect: false);
+            stopLog.Add($"корпус заделан ({hull} мк)");
+            yield return $"капитан, верфь: корпус заделан — {hull} мк";
+        }
+        else if (hull > 0) yield return $"капитан, верфь: заделка корпуса {hull} мк — денег нет";
+        var devices = CampaignMode.GetItemRepairCost();
+        if (devices > 0 && campaign.Bank.TryDeduct(devices))
+        {
+            foreach (var item in Item.ItemList.Where(i => OurPart(i.Submarine) && i.GetComponent<Repairable>() is not null && i.Condition < i.MaxCondition))
+                item.Condition = item.MaxCondition;
+            stopLog.Add($"устройства отремонтированы ({devices} мк)");
+            yield return $"капитан, верфь: устройства отремонтированы — {devices} мк";
+        }
+        else if (devices > 0) yield return $"капитан, верфь: ремонт устройств {devices} мк — денег нет";
+        if (sub.Info.LeftBehindDockingPortIDs.Count > 0 && !campaign.PurchasedLostShuttles
+            && Budget.Spendable(campaign, urgent: false) >= CampaignMode.ShuttleReplaceCost && campaign.Bank.TryDeduct(CampaignMode.ShuttleReplaceCost))
+        {
+            campaign.PurchasedLostShuttles = true;
+            stopLog.Add($"потерянные шаттлы заказаны ({CampaignMode.ShuttleReplaceCost} мк)");
+            yield return $"капитан, верфь: потерянные шаттлы вернут к следующему выходу — {CampaignMode.ShuttleReplaceCost} мк";
+        }
+    }
+
+    /// <summary>Minerals kept aboard (each kind), the rest sold; body parts kept (each kind).</summary>
+    private const int KeepMinerals = 8, KeepParts = 2;
+    private static readonly string[] KeepTags = ["weapon", "gun", "ammo", "diving", "oxygensource", "medical", "tool", "weldingtoolfuel"];
+
+    /// <summary>
+    /// Sells what the sorties brought in: minerals above <see cref="KeepMinerals"/> of a kind, body parts above <see cref="KeepParts"/>,
+    /// and wreck loot (marked when picked up) except weapons, ammo, gear, medicine and tools. Each kind to the store that pays most.
+    /// </summary>
+    internal static IEnumerable<string> SellLoot(CampaignMode campaign, Submarine sub)
+    {
+        if (campaign.Map?.CurrentLocation?.Stores is not { Count: > 0 } storeMap) yield break;
+        var stores = storeMap.Values.ToList();
+        var parts = Harvest.Parts.Select(p => p.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var loose = Item.ItemList.Where(i => Shop.Aboard(i, sub) && i.GetRootInventoryOwner() is not Character && i.Condition > 0).ToList();
+        var toSell = new List<Item>();
+        foreach (var group in loose.GroupBy(i => i.Prefab.Identifier.Value))
+        {
+            var id = group.Key;
+            if (SalvageRules.Minerals.Contains(id)) toSell.AddRange(group.Skip(KeepMinerals));
+            else if (parts.Contains(id)) toSell.AddRange(group.Skip(KeepParts));
+            else toSell.AddRange(group.Where(i => i.HasTag(Mechanic.SalvageTag) && !KeepTags.Any(t => i.HasTag(t.ToIdentifier()))));
+        }
+        var total = 0;
+        var lines = new List<string>();
+        foreach (var kind in toSell.GroupBy(i => i.Prefab))
+        {
+            var best = stores.Select(s => (Store: s, Price: s.GetAdjustedItemSellPrice(kind.Key))).Where(x => x.Price > 0)
+                .OrderByDescending(x => x.Price).FirstOrDefault();
+            if (best.Store is null) continue;
+            var units = kind.Take(Math.Min(kind.Count(), best.Store.Balance / best.Price)).ToList();
+            if (units.Count == 0) continue;
+            foreach (var u in units) Entity.Spawner?.AddItemToRemoveQueue(u);
+            var sum = units.Count * best.Price;
+            best.Store.Balance -= sum;
+            campaign.Bank.Give(sum);
+            total += sum;
+            lines.Add($"{kind.Key.Name.Value} ×{units.Count}");
+        }
+        if (total == 0) yield break;
+        stopLog.Add($"продана добыча на {total} мк");
+        yield return $"капитан, продажа добычи на {total} мк в общий банк: {string.Join(", ", lines)}";
+    }
+
+    /// <summary>The deepest point of the chosen route, in metres (0 when no route is chosen).</summary>
+    internal static float NextRouteDepth(CampaignMode campaign)
+    {
+        if (campaign.Map?.SelectedConnection?.LevelData is not { } next) return 0;
+        return (next.InitialDepth + next.Size.Y) * Physics.DisplayToRealWorldRatio;
+    }
+
+    /// <summary>A suit's rating (metres) from its prefab.</summary>
+    private static float Rating(ItemPrefab p) => p.ConfigElement.GetChildElements("Wearable")
+        .Select(e => e.GetAttributeFloat("pressureprotection", 0)).DefaultIfEmpty(0).Max();
+
+    /// <summary>
+    /// Supplies for the trips outside: oxygen tanks, welding fuel, fuel for the plasma cutter, and diving suits that hold the next route's depth.
+    /// </summary>
+    internal static IEnumerable<string> Supplies(CampaignMode campaign, Submarine sub, Character captain)
+    {
+        var divers = Math.Max(2, Mechanic.Bots().Count() + Security.Bots().Count());
+        var aboard = Item.ItemList.Where(i => Shop.Aboard(i, sub) && i.Condition > 10).ToList();
+        void Deliver(ItemPrefab p) => Entity.Spawner?.AddItemToSpawnQueue(p, captain.WorldPosition, onSpawned: Census.MarkOwned);
+        IEnumerable<string> Need(string what, int have, int want, Func<ItemPrefab, bool> match, bool urgent)
+        {
+            if (have >= want) yield break;
+            var b = Shop.Buy(campaign, match, want - have, urgent, Deliver);
+            if (b is null) { yield return $"капитан, снабжение: {what} ({have} из {want}) — на станции не продают"; yield break; }
+            if (b.Value.Count == 0) { yield return $"капитан, снабжение: {what} ({have} из {want}) — нет денег"; yield break; }
+            stopLog.Add($"{b.Value.Name} ×{b.Value.Count}");
+            yield return $"капитан, снабжение: {b.Value.Name} ×{b.Value.Count} за {b.Value.Paid} мк ({what}: было {have}, нужно {want})";
+        }
+
+        var oxygen = aboard.Count(i => i.Prefab.Identifier == "oxygentank");
+        foreach (var l in Need("кислородные баллоны", oxygen, 2 * divers, p => p.Identifier == "oxygentank", urgent: oxygen == 0)) yield return l;
+        var welding = aboard.Count(i => i.Prefab.Identifier == "weldingfueltank");
+        foreach (var l in Need("топливо для сварки", welding, Math.Max(3, 2 * Mechanic.Bots().Count()), p => p.Identifier == "weldingfueltank", urgent: false)) yield return l;
+        if (Item.ItemList.FirstOrDefault(i => Shop.Aboard(i, sub) && i.Prefab.Identifier == MiningObjective.Cutter)?.GetComponent<ItemContainer>() is { } cutter)
+        {
+            var fuel = aboard.Count(i => cutter.CanBeContained(i.Prefab) && i.Prefab.Identifier != "oxygentank");
+            foreach (var l in Need("топливо для плазменного резака", fuel, 2 * Math.Max(1, Mechanic.Bots().Count()),
+                         p => cutter.CanBeContained(p) && p.Identifier != "oxygentank", urgent: false)) yield return l;
+        }
+        // Suits for the deepest point of the next route (and never for less than where we stand now).
+        var depth = Math.Max(NextRouteDepth(campaign), Level.Loaded?.GetRealWorldDepth(sub.WorldPosition.Y) ?? 0);
+        if (depth > 0)
+        {
+            var suits = aboard.Count(i => (i.GetComponent<Wearable>()?.PressureProtection ?? 0) >= depth);
+            foreach (var l in Need($"скафандры на {depth:0} м", suits, divers, p => Rating(p) >= depth, urgent: false)) yield return l;
+        }
+    }
+
+    /// <summary>The briefing on the radio: the plan and what the stop cost (for the players: the console is the server's).</summary>
+    private static void Brief(CampaignMode campaign, Character captain, Action<string, Color?> print)
+    {
+        var map = campaign.Map;
+        var route = map?.SelectedLocation is { } dest && dest != map.CurrentLocation ? dest.DisplayName.Value : "не выбран";
+        var missions = map?.CurrentLocation?.SelectedMissions.Count(m => m.Prefab.ShowInMenus) ?? 0;
+        var depth = NextRouteDepth(campaign);
+        var line = $"План стоянки и похода: курс — {route}, заданий {missions}{(depth > 0 ? $", глубина до {depth:0} м" : "")}. "
+            + (stopLog.Count > 0 ? $"Сделано: {string.Join("; ", stopLog)}. " : "")
+            + $"Банк {campaign.Bank.Balance} мк. Отход через {(int)Math.Max(0, (StopSeconds - docked) / 60)} мин.";
+        captain.Report(line, channel: Channel.Command, identifier: "ntcslogistics.brief".ToIdentifier(), minDurationBetweenSimilar: 30);
+        print($"капитан, доклад: {line}", Color.LightBlue);
+    }
+
     internal static IEnumerable<string> Upgrade(CampaignMode campaign, Submarine sub, Character captain)
     {
         var manager = campaign.UpgradeManager;
@@ -152,6 +302,16 @@ internal static class Captain
             .Where(o => o.Price > 0)
             .OrderBy(o => o.Price)
             .ToList();
+        // The next route goes deeper than the hull holds: the hull upgrade (it raises the crush depth) comes first, even above the 30% share.
+        var deep = NextRouteDepth(campaign) > sub.RealWorldCrushDepth - 200;
+        var wall = options.FirstOrDefault(o => o.Prefab.Identifier == "increasewallhealth");
+        if (deep && wall.Prefab is not null)
+        {
+            options.Remove(wall);
+            options.Insert(0, wall);
+            budget = Math.Max(budget, Math.Min(wall.Price, Budget.Spendable(campaign, urgent: false)));
+            yield return $"капитан, улучшения: следующий маршрут до {NextRouteDepth(campaign):0} м, корпус держит {sub.RealWorldCrushDepth:0} м — сначала корпус";
+        }
 
         var spent = 0;
         var bought = new List<string>();
@@ -170,6 +330,7 @@ internal static class Captain
             yield break;
         }
         (campaign as MultiPlayerCampaign)?.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.UpgradeManager);
+        stopLog.Add($"улучшения на {spent} мк");
         captain.Report($"Улучшения подлодки утверждены: {bought.Count} поз. на {spent} мк, статья «ремонт». Основание — устойчивость систем.", identifier: "ntcslogistics.upgrades".ToIdentifier(), minDurationBetweenSimilar: 10);
         yield return $"капитан, улучшения на {spent} мк (поставят в начале следующего раунда): {string.Join("; ", bought)}";
     }
