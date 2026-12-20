@@ -203,7 +203,7 @@ internal static class Ustav
         {
             try
             {
-                var channel = sound!.Play(1f, "ui".ToIdentifier());
+                var channel = sound!.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryDefault);
                 status = channel is null ? "игра не дала звуковой канал (громкость звука 0 или все каналы заняты)" : "гудок играет";
             }
             catch (Exception ex)

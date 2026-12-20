@@ -16,13 +16,22 @@ internal static class Sobering
     private const float SightRange = 1500;
 
     private static float timer;
-    private static readonly HashSet<ushort> held = new();
+    private static readonly Dictionary<ushort, double> held = new();
     private static readonly HashSet<ushort> equipped = new();
+
+    /// <summary>Attackers of our own people or of the outpost's, waiting for an officer (attacker → victim's name).</summary>
+    private static readonly Dictionary<ushort, string> assaults = new();
+    private static readonly HashSet<ushort> watched = new();
+
+    /// <summary>Arrested for an attack: held at least this long, then freed once sober.</summary>
+    private const double MinHoldSeconds = 120;
 
     internal static void Reset()
     {
         held.Clear();
         equipped.Clear();
+        assaults.Clear();
+        watched.Clear();
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -32,23 +41,63 @@ internal static class Sobering
         timer = 3;
         if (Submarine.MainSub is null) return;
         EquipSecurity();
+        Watch();
         Release(print);
-
+        Punish(print);
         var captains = Character.CharacterList.Where(c => !c.IsDead && !c.IsIncapacitated && c.IsHuman && c.IsOurCrew() && c.HasJob("captain")).ToList();
         if (captains.Count == 0) return;
-        foreach (var drunk in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && Drunk(c) >= DrunkFrom && !held.Contains(c.ID)).ToList())
+        foreach (var drunk in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && Drunk(c) >= DrunkFrom && !held.ContainsKey(c.ID)).ToList())
         {
+            if (drunk.IsHandcuffed) continue;
             if (captains.FirstOrDefault(c => c != drunk && Sees(c, drunk)) is not { } captain) continue;
             if (Security.Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.OfType<DrunkArrestObjective>().Any(o => o.Target == drunk)))
                 continue;
             var officer = Security.Bots().Where(b => b != drunk && !b.IsIncapacitated && b.HasBothHands)
                 .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
             if (officer?.AIController is not HumanAIController ai) continue;
-            ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print));
+            ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print, "пьян на службе", sedate: true));
             if (captain.IsBot)
                 captain.Report($"{drunk.Name} пьян на службе. Гвардии — задержать и усыпить до вытрезвления.", channel: Channel.Command,
                     identifier: $"ntcslogistics.drunk.{drunk.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             print($"вытрезвление: {drunk.Name} пьян ({Drunk(drunk):0}) на глазах у капитана {captain.Name} — задерживает {officer.Name}", Color.Orange);
+        }
+    }
+
+    // NTCS Bot Logistics: an attack on one of our own, or on an outpost's people, by one of our crew (player or bot) — the nearest
+    // security bot arrests the attacker (stun, handcuffs; no propofol). Not an officer's own stun shots at whom he is arresting, not
+    // a blow back at someone who struck first, not at enemies.
+    private static void Watch()
+    {
+        foreach (var c in Character.CharacterList)
+        {
+            if (c.IsDead || !c.IsHuman || !(c.IsOurCrew() || c.TeamID == CharacterTeamType.FriendlyNPC) || !watched.Add(c.ID)) continue;
+            var victim = c;
+            c.OnAttacked += (attacker, result) =>
+            {
+                if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman || !attacker.IsOurCrew()) return;
+                if (result.Damage <= 0 || victim.IsHostile() || victim.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
+                if (assaults.ContainsKey(victim.ID)) return;                         // he struck first
+                if (attacker.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o =>
+                        o is AIObjectiveCombat { Mode: AIObjectiveCombat.CombatMode.Arrest } a && a.Enemy == victim || o is DrunkArrestObjective d && d.Target == victim))
+                    return;                                                          // an officer arresting him
+                assaults.TryAdd(attacker.ID, victim.Name);
+            };
+        }
+    }
+
+    private static void Punish(Action<string, Color?> print)
+    {
+        foreach (var (id, victimName) in assaults.ToList())
+        {
+            if (Entity.FindEntityByID(id) is not Character attacker || attacker.Removed || attacker.IsDead || attacker.IsHandcuffed) { assaults.Remove(id); continue; }
+            if (Security.Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.OfType<DrunkArrestObjective>().Any(o => o.Target == attacker)))
+            { assaults.Remove(id); continue; }
+            var officer = Security.Bots().Where(b => b != attacker && !b.IsIncapacitated && b.HasBothHands)
+                .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
+            if (officer?.AIController is not HumanAIController ai) continue;
+            assaults.Remove(id);
+            ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, attacker, print, $"напал на {victimName}", sedate: false));
+            print($"СБ: {attacker.Name} напал на {victimName} — задерживает {officer.Name}", Color.Orange);
         }
     }
 
@@ -57,19 +106,26 @@ internal static class Sobering
         captain.CurrentHull is { } h && h == drunk.CurrentHull
         || Vector2.Distance(captain.WorldPosition, drunk.WorldPosition) < SightRange && captain.CanSeeTarget(drunk);
 
-    internal static void Hold(Character target) => held.Add(target.ID);
+    internal static void Hold(Character target, bool forAssault) =>
+        held[target.ID] = Timing.TotalTime + (forAssault ? MinHoldSeconds : 0);
 
-    /// <summary>Fully sober: the handcuffs come off.</summary>
+    /// <summary>
+    /// Anyone of ours in handcuffs — arrested by us or by the game's own security — is freed once he is sober and awake (and, after an
+    /// attack, not before two minutes).
+    /// </summary>
     private static void Release(Action<string, Color?> print)
     {
-        foreach (var id in held.ToList())
+        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && c.IsHandcuffed && !held.ContainsKey(c.ID)))
+            held[c.ID] = Timing.TotalTime + MinHoldSeconds;
+        foreach (var (id, until) in held.ToList())
         {
             if (Entity.FindEntityByID(id) is not Character c || c.Removed || c.IsDead) { held.Remove(id); continue; }
-            if (Drunk(c) > SoberAt) continue;
+            if (!c.IsHandcuffed && Timing.TotalTime > until) { held.Remove(id); continue; }
+            if (Drunk(c) > SoberAt || c.IsUnconscious || Timing.TotalTime < until) continue;
             held.Remove(id);
             foreach (var cuffs in c.Inventory?.FindAllItems(i => i.HasTag(Tags.HandLockerItem), recursive: false).ToList() ?? [])
                 Entity.Spawner?.AddEntityToRemoveQueue(cuffs);
-            Security.Bots().FirstOrDefault()?.Report($"{c.Name} протрезвел — наручники сняты, к службе.", identifier: $"ntcslogistics.sober.free.{c.ID}".ToIdentifier(),
+            Security.Bots().FirstOrDefault()?.Report($"{c.Name} трезв — наручники сняты, к службе.", identifier: $"ntcslogistics.sober.free.{c.ID}".ToIdentifier(),
                 minDurationBetweenSimilar: 60);
             print($"вытрезвление: {c.Name} трезв, освобождён", Color.LightGreen);
         }
@@ -107,11 +163,16 @@ internal sealed class DrunkArrestObjective : AIObjective
     private bool spawning, warned;
     private float elapsed;
 
-    internal DrunkArrestObjective(Character character, AIObjectiveManager manager, Character target, Action<string, Color?> log)
+    private readonly string reason;
+    private readonly bool sedate;
+
+    internal DrunkArrestObjective(Character character, AIObjectiveManager manager, Character target, Action<string, Color?> log, string reason, bool sedate)
         : base(character, manager, priorityModifier: 1)
     {
         Target = target;
         this.log = log;
+        this.reason = reason;
+        this.sedate = sedate;
     }
 
     protected override float GetPriority()
@@ -142,13 +203,14 @@ internal sealed class DrunkArrestObjective : AIObjective
             if (!warned)
             {
                 warned = true;
-                character.Report($"{Target.Name}, пьяным на службе нельзя. Задерживаю.", identifier: $"ntcslogistics.drunk.arrest.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+                character.Report($"{Target.Name}: {reason}. Задерживаю.", identifier: $"ntcslogistics.drunk.arrest.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             }
             if (!objectiveManager.Objectives.OfType<AIObjectiveCombat>().Any(c => c.Enemy == Target && !c.Abandon && !c.IsCompleted))
                 objectiveManager.AddObjective(new AIObjectiveCombat(character, Target, AIObjectiveCombat.CombatMode.Arrest, objectiveManager));
             return;
         }
 
+        if (!sedate) { Done("задержан, в наручниках до разбора"); return; }
         if (propofol is null || propofol.Removed)
         {
             if (spawning) return;
@@ -171,7 +233,7 @@ internal sealed class DrunkArrestObjective : AIObjective
 
     private void Done(string what)
     {
-        Sobering.Hold(Target);
+        Sobering.Hold(Target, forAssault: !sedate);
         character.Report($"{Target.Name} {what}.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         log($"вытрезвление: {Target.Name} {what} ({character.Name})", Color.LightGreen);
         IsCompleted = true;
