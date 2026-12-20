@@ -175,7 +175,13 @@ internal static class Rkkf
         if (active is not null)
         {
             active.Update(deltaTime);
-            if (active.Done) active = null;
+            ReportStatus(deltaTime);
+            if (active.Done)
+            {
+                (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: подлодка РККФ «{active.Name}» ушла с уровня.", channel: Channel.Command,
+                    identifier: "ntcslogistics.rkkfgone".ToIdentifier(), minDurationBetweenSimilar: 30);
+                active = null;
+            }
             return;
         }
         if (visitedThisRound || Outpost.Docked()) return;
@@ -190,6 +196,22 @@ internal static class Rkkf
         (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
             ?.Speak($"[РККФ, диагностика] {result}", identifier: "ntcslogistics.rkkfspawnfail".ToIdentifier(), minDurationBetweenSimilar: 120);
         clock = SpawnInterval - 60;
+    }
+
+    private static float statusTimer;
+
+    /// <summary>
+    /// Every 3 minutes while an RKKF sub is in the level, our navigator says on the radio what it is doing and how far it is —
+    /// in multiplayer the console (ntcslog rkkf) is the server's, so this is how the players can follow it.
+    /// </summary>
+    private static void ReportStatus(float deltaTime)
+    {
+        statusTimer -= deltaTime;
+        if (statusTimer > 0 || active is null || Submarine.MainSub is not { } us) return;
+        statusTimer = 180;
+        var dist = (int)(Mechanic.DistanceToHull(us, active.Position) / 100);
+        (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: подлодка РККФ «{active.Name}» — {active.State}, {dist} м от нас.", channel: Channel.Command,
+            identifier: "ntcslogistics.rkkfstatus".ToIdentifier(), minDurationBetweenSimilar: 60);
     }
 
     private static IEnumerable<SubmarineEncounterMission> Waiting() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
@@ -334,6 +356,7 @@ internal abstract class RkkfVisit
     protected RkkfLanguage Lang => RkkfLang.Of(Sub);
 
     internal string Name => Sub.Info?.Name ?? Mission.Prefab.Identifier.Value;
+    internal Vector2 Position => Sub.WorldPosition;
     internal abstract string State { get; }
     internal abstract bool HoldsUs { get; }
     internal bool Done { get; private protected set; }
@@ -1191,6 +1214,7 @@ internal sealed class SeimanusVisit : RkkfVisit
     {
         Phase.Travel => $"идёт к следующей остановке (осталось {stops.Count}), вылазок {trips}",
         Phase.Mining => $"добыча на остановке, вылазок {trips}",
+        Phase.Exit => "уходит за конечный аванпост",
         _ => "атакует",
     };
     internal override bool HoldsUs => false;
@@ -1255,8 +1279,8 @@ internal sealed class SeimanusVisit : RkkfVisit
         Hail(us);
         // Mechanics outside: no chase until they are back aboard.
         if (Emergency(us) || phase != Phase.Mining && Hunt()) return;
-        // A whole level's worth of mining at most: 25 minutes, then off it goes.
-        if (Timing.TotalTime - visitStart > 1500 && phase == Phase.Travel && stops.Count > 1)
+        // A level's worth of mining at most: 15 minutes, then off it goes.
+        if (Timing.TotalTime - visitStart > 900 && phase == Phase.Travel && stops.Count > 1)
         {
             var end = stops.Last();
             stops.Clear();
@@ -1295,10 +1319,10 @@ internal sealed class SeimanusVisit : RkkfVisit
             case Phase.Mining:
                 HoldAt(Sub.WorldPosition);
                 var busy = Mechanics.Any(m => m.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o => o is MiningObjective));
-                if (!busy || Elapsed > 540)
+                if (!busy || Elapsed > 300)
                 {
                     // More within reach? Another round; otherwise move on.
-                    if (busy || Mechanic.Minerals(Sub).Count() == 0 || Elapsed > 540) NextStop();
+                    if (busy || Mechanic.Minerals(Sub).Count() == 0 || Elapsed > 300) NextStop();
                     else Go(Phase.Travel);
                 }
                 break;
