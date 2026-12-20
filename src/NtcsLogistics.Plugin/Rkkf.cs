@@ -200,6 +200,30 @@ internal static class Rkkf
         clock = SpawnInterval - 60;
     }
 
+    private static readonly Identifier IdCardTag = "identitycard".ToIdentifier();
+
+    /// <summary>
+    /// The RKKF may always open our doors and hatches: every access tag our sub's doors ask of an ID card is added to their cards
+    /// (a card is given to whoever has none). The game's own pathing then takes them through our airlocks like our own crew.
+    /// </summary>
+    internal static void GrantAccess(IEnumerable<Character> crew)
+    {
+        if (Submarine.MainSub is not { } us || !ItemPrefab.Prefabs.TryGet("idcard".ToIdentifier(), out var cardPrefab)) return;
+        var tags = Item.ItemList.Where(i => i.Submarine == us && i.GetComponent<Door>() is not null)
+            .SelectMany(i => i.Components)
+            .SelectMany(c => c.RequiredItems.Values.SelectMany(list => list))
+            .SelectMany(r => r.Identifiers)
+            .Where(t => t != IdCardTag && !t.IsEmpty)
+            .Distinct().ToList();
+        if (tags.Count == 0) return;
+        void Grant(Item card) { foreach (var t in tags) if (!card.HasTag(t)) card.AddTag(t); }
+        foreach (var c in crew.Where(c => !c.IsDead && !c.Removed && c.Inventory is not null))
+        {
+            if (c.Inventory.FindItem(i => i.HasTag(IdCardTag), recursive: true) is { } card) Grant(card);
+            else Entity.Spawner?.AddItemToSpawnQueue(cardPrefab, c.Inventory, onSpawned: Grant);
+        }
+    }
+
     private static float statusTimer;
     private static readonly List<double> ourDeaths = new();
     private static readonly HashSet<Character> deathsSeen = new();
@@ -401,6 +425,7 @@ internal abstract class RkkfVisit
         // The same sub (and crew) comes back after each visit: listen to each crew member only once.
         // Names of the sub's people (on the server; in multiplayer the radio lines carry them, the name tags may keep the old ones).
         RkkfLang.NameCrew(Crew, Lang, Named);
+        Rkkf.GrantAccess(Crew);
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
