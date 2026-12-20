@@ -29,7 +29,12 @@ internal static class Sickbay
     /// </summary>
     internal static void GaveUp(Character c) => lastVisit[c] = Timing.TotalTime + 420;
 
-    internal enum Severity { None, Light, Medium, Critical }
+    /// <summary>
+    /// Immediate: the seminar's first triage group — dies within minutes without help; never goes back to work, keeps calling, and the
+    /// captain raises the alarm when no medic comes. Critical: cannot wait but stable; calls, waits 3 minutes. Medium and Light: the
+    /// traumatologist's and self-help cases.
+    /// </summary>
+    internal enum Severity { None, Light, Medium, Critical, Immediate }
 
     internal readonly record struct Assessment(Severity Severity, string Complaint);
 
@@ -49,22 +54,24 @@ internal static class Sickbay
     internal static Assessment Assess(Character c)
     {
         // Cannot wait.
+        // The first triage group: dies within minutes without help.
         if (S(c, "arterialcut") > 0 || S(c, "carotidarterialcut") > 0 || S(c, "aorticrupture") > 0)
-            return new(Severity.Critical, "Кровь бьёт толчками!");
+            return new(Severity.Immediate, "Кровь бьёт толчками!");
         if (S(c, "bloodloss") >= 30 || S(c, "bloodpressure") is > 0 and < 55)
-            return new(Severity.Critical, "Голова кружится, в глазах темнеет, весь бледный.");
+            return new(Severity.Immediate, "Голова кружится, в глазах темнеет, весь бледный.");
         if (S(c, "pneumothorax") > 0 || S(c, "hypoxemia") >= 20 || S(c, "respiratoryarrest") > 0)
-            return new(Severity.Critical, "Дышать не могу, грудь сдавило.");
+            return new(Severity.Immediate, "Дышать не могу, грудь сдавило.");
         if (S(c, "tamponade") > 0 || S(c, "internalbleeding") >= 10)
-            return new(Severity.Critical, "Грудь и живот болят, слабость, кашляю.");
+            return new(Severity.Immediate, "Грудь и живот болят, слабость, кашляю.");
+        if (On(c, "gunshotwound").Any(x => IsCore(x.Limb)))
+            return new(Severity.Immediate, "Меня подстрелили — в корпус.");
+        // Cannot wait, but stable.
         if (S(c, "neurotrauma") >= 10 || S(c, "concussion") > 0 || S(c, "fracturedskull") > 0 || S(c, "stroke") > 0)
             return new(Severity.Critical, "Получил по голове — раскалывается, тошнит, путаюсь.");
         if (S(c, "spinalcordinjury") > 0 || S(c, "fracturedneck") > 0)
             return new(Severity.Critical, "Спину не чувствую, не двигаюсь.");
         if (On(c, "fracturedextremity").Any(x => IsLeg(x.Limb) && !Has(c, "plastercast", x.Limb)))
             return new(Severity.Critical, "Нога сломана, идти не могу.");
-        if (On(c, "gunshotwound").Any(x => IsCore(x.Limb)))
-            return new(Severity.Critical, "Меня подстрелили — в корпус.");
         if (S(c, "sepsis") >= 5) return new(Severity.Critical, "Жар, трясёт, рана воспалилась.");
         if (S(c, "cyanidepoisoning") > 0 || S(c, "sufforinpoisoning") > 0 || S(c, "morbusinepoisoning") > 0 || S(c, "deliriuminepoisoning") > 0)
             return new(Severity.Critical, "Отравился, мутит, всё плывёт.");
@@ -130,16 +137,17 @@ internal static class Sickbay
             if (lastVisit.TryGetValue(c, out var last) && now - last < 180) continue;
             if (severity == Severity.Light && manager.CurrentObjective is not (null or AIObjectiveIdle)) continue;
             var medbay = Logistics.FindMedbay(c);
-            if (severity != Severity.Critical && (medbay is null || c.CurrentHull == medbay)) continue;
+            var lying = severity >= Severity.Critical;
+            if (!lying && (medbay is null || c.CurrentHull == medbay)) continue;
             lastVisit[c] = now;
             manager.AddObjective(new SickbayObjective(c, manager, medbay, severity));
             var tail = severity switch
             {
-                Severity.Critical => "Медика сюда! Сам не дойду.",
+                Severity.Immediate or Severity.Critical => "Медика сюда! Сам не дойду.",
                 Severity.Medium => "Иду в медблок.",
                 _ => "Загляну в медблок, пока есть минута.",
             };
-            c.Report($"{complaint} {tail}", channel: severity == Severity.Critical ? Channel.Emergency : Channel.Medic,
+            c.Report($"{complaint} {tail}", channel: lying ? Channel.Emergency : Channel.Medic,
                 identifier: $"ntcslogistics.sickbay.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         }
         lastVisit.Keys.Where(k => k.Removed).ToList().ForEach(k => lastVisit.Remove(k));
@@ -158,8 +166,11 @@ internal sealed class SickbayObjective : AIObjective
     private AIObjectiveGoTo? walk;
     private float elapsed, callTimer = 60, unattended;
 
-    /// <summary>Waiting with no medic assigned to him for this long: the medic cannot help now.</summary>
+    /// <summary>Waiting with no medic assigned to him for this long: the medic cannot help now (light and medium cases).</summary>
     private const float GiveUpAfter = 75;
+    /// <summary>A critical but stable case waits longer: 3 minutes.</summary>
+    private const float CriticalWait = 180;
+    private float alarmTimer;
 
     /// <summary>Is a medic (the medical engine's dispatch) on his case right now?</summary>
     private bool Attended => NtcsBotAi.Runtime.Round?.AssignedMedic(character.ID) is not null;
@@ -179,7 +190,13 @@ internal sealed class SickbayObjective : AIObjective
             return Priority;
         }
         // Critical and medium: above orders and chores, below the game's emergencies (fire, flooding, combat — 80 and up). Light: just above idling.
-        Priority = Abandon || IsCompleted ? 0 : severity switch { Sickbay.Severity.Critical => 76, Sickbay.Severity.Medium => 72, _ => 22 };
+        Priority = Abandon || IsCompleted ? 0 : severity switch
+        {
+            Sickbay.Severity.Immediate => 78,
+            Sickbay.Severity.Critical => 76,
+            Sickbay.Severity.Medium => 72,
+            _ => 22,
+        };
         return Priority;
     }
 
@@ -189,22 +206,34 @@ internal sealed class SickbayObjective : AIObjective
     {
         elapsed += deltaTime;
         var now = Sickbay.Assess(character);
-        if (now.Severity == Sickbay.Severity.None || (severity != Sickbay.Severity.Critical && elapsed > 240)) { IsCompleted = true; return; }
-        // Where he waits (in place when critical, in the medbay otherwise), nobody coming: the medic cannot help now.
-        var waiting = severity == Sickbay.Severity.Critical || character.CurrentHull == medbay;
+        var lying = severity >= Sickbay.Severity.Critical;
+        if (now.Severity == Sickbay.Severity.None || (!lying && elapsed > 240)) { IsCompleted = true; return; }
+        // Where he waits (in place when he cannot walk, in the medbay otherwise), nobody coming: the medic cannot help now.
+        var waiting = lying || character.CurrentHull == medbay;
         unattended = waiting && !Attended ? unattended + deltaTime : 0;
-        if (unattended > GiveUpAfter)
+        if (severity == Sickbay.Severity.Immediate)
         {
-            character.Report(severity == Sickbay.Severity.Critical ? "Медик не идёт — держусь сам, работаю." : "Медик помочь не может — нечем лечить. Вернусь к работе.",
+            // Never back to work: no medic within 75 s — the captain raises the alarm for everyone (every 3 minutes while it lasts).
+            alarmTimer -= deltaTime;
+            if (unattended > GiveUpAfter && alarmTimer <= 0)
+            {
+                alarmTimer = 180;
+                (Captain.Bot() ?? Navigator.Bot())?.Report($"Тяжёлый раненый {character.Name}{(character.CurrentHull is { } h ? $" ({h.DisplayName.Value})" : "")}: {now.Complaint} Медик помочь не может — всем, кто рядом: жгут, бинт, стазис-мешок!",
+                    channel: Channel.Emergency, identifier: $"ntcslogistics.casualty.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 150);
+            }
+        }
+        else if (unattended > (severity == Sickbay.Severity.Critical ? CriticalWait : GiveUpAfter))
+        {
+            character.Report(lying ? "Медик не идёт — держусь сам, работаю." : "Медик помочь не может — нечем лечить. Вернусь к работе.",
                 channel: Channel.Medic, identifier: $"ntcslogistics.gaveup.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
             Sickbay.GaveUp(character);
             IsCompleted = true;
             return;
         }
-        if (severity == Sickbay.Severity.Critical)
+        if (lying)
         {
             // Lies low and calls until the medic comes (the medic's own engine sends him to whoever cannot wait).
-            if (now.Severity != Sickbay.Severity.Critical) { IsCompleted = true; return; }
+            if (now.Severity < Sickbay.Severity.Critical) { IsCompleted = true; return; }
             character.AIController.SteeringManager.Reset();
             callTimer -= deltaTime;
             if (callTimer <= 0)
