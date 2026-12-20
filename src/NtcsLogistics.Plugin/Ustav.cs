@@ -96,6 +96,35 @@ internal static class Ustav
     /// A notice that slides in on every player's screen like the game's own mission and event notices (the in-game message box), on
     /// any headset channel. The game's server-message parser treats '/', '=' and '~' as markup, so they are replaced.
     /// </summary>
+    /// <summary>
+    /// Was anyone hurt by this attack? NT's wounds are its own afflictions, some of which take no vitality, so the game's damage figure
+    /// can read 0 for a real blow: any affliction the attack left counts too.
+    /// </summary>
+    internal static bool Hurt(AttackResult result) => result.Damage > 0 || result.Afflictions?.Any(a => a.Strength > 0) == true;
+
+    /// <summary>A notice on one player's screen only (a warning to him), whatever his headset channel. A bot gets nothing.</summary>
+    internal static void Notice(Character player, string text)
+    {
+        if (player.IsBot) return;
+        text = text.Replace('/', '∕').Replace('=', '-').Replace('~', '-');
+#if SERVER
+        if (GameMain.Server is { } server)
+        {
+            if (server.ConnectedClients.FirstOrDefault(c => c.Character == player) is { } client)
+            {
+                var msg = ChatMessage.Create("", text, ChatMessageType.ServerMessageBoxInGame, null);
+                msg.IconStyle = "";
+                server.SendDirectChatMessage(msg, client);
+            }
+            return;
+        }
+#endif
+#if CLIENT
+        if (GameMain.NetworkMember is null && Character.Controlled == player)
+            _ = new GUIMessageBox("", text, Array.Empty<LocalizedString>(), type: GUIMessageBox.Type.InGame);
+#endif
+    }
+
     internal static void Banner(string text)
     {
         text = text.Replace('/', '∕').Replace('=', '-').Replace('~', '-');

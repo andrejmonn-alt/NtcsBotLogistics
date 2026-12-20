@@ -63,19 +63,19 @@ internal static class Sobering
         }
     }
 
-    // NTCS Bot Logistics: an attack on one of our own, or on an outpost's people, by one of our crew (player or bot) — the nearest
-    // security bot arrests the attacker (stun, handcuffs; no propofol). Not an officer's own stun shots at whom he is arresting, not
-    // a blow back at someone who struck first, not at enemies.
+    // NTCS Bot Logistics: an attack on an outpost's people by one of our crew (player or bot) — the nearest security bot arrests the
+    // attacker at once (stun, handcuffs; no propofol). Not an officer's own stun shots at whom he is arresting, not a blow back at
+    // someone who struck first, not at enemies. Attacks on our own crew go through Security's warnings and the ID card (Strike).
     private static void Watch()
     {
         foreach (var c in Character.CharacterList)
         {
-            if (c.IsDead || !c.IsHuman || !(c.IsOurCrew() || c.TeamID == CharacterTeamType.FriendlyNPC) || !watched.Add(c.ID)) continue;
+            if (c.IsDead || !c.IsHuman || c.TeamID != CharacterTeamType.FriendlyNPC || !watched.Add(c.ID)) continue;
             var victim = c;
             c.OnAttacked += (attacker, result) =>
             {
                 if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman || !attacker.IsOurCrew()) return;
-                if (result.Damage <= 0 || victim.IsHostile() || victim.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
+                if (!Ustav.Hurt(result) || victim.IsHostile() || victim.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
                 if (assaults.ContainsKey(victim.ID)) return;                         // he struck first
                 if (attacker.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o =>
                         o is AIObjectiveCombat { Mode: AIObjectiveCombat.CombatMode.Arrest } a && a.Enemy == victim || o is DrunkArrestObjective d && d.Target == victim))

@@ -387,7 +387,8 @@ internal sealed class Logistics
             print($"{medic.Name}: ID-карта «{card.OwnerName}» — такого живого члена экипажа не нашёл", Color.Orange);
             return true;
         }
-        if (Justice.CannotDonate(person.Name) is { } why)
+        // The once-per-10-stops limit is for giving oneself to medicine; a sentence (the card taken by security) is carried out anyway.
+        if (!Security.IsSentenced(person) && Justice.CannotDonate(person.Name) is { } why)
         {
             medic.Report($"{person.Name}: {why}.", identifier: $"ntcslogistics.donor.{giver.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             print($"{medic.Name}: ID-карта {person.Name} — {why}", Color.Orange);
@@ -399,6 +400,7 @@ internal sealed class Logistics
         {
             manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
             manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
+            if (!own) Ustav.Notice(person, $"Медблок, {medic.Name}: ваша ID-карта передана медицине — вы будете разобраны на органы.");
             print(own ? $"{medic.Name}: {giver.Name} отдал себя медицине (ID-карта)"
                       : $"{medic.Name}: {giver.Name} сдал медицине {person.Name} (его ID-карта)", Color.LightBlue);
         }

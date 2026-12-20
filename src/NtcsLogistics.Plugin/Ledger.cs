@@ -176,7 +176,7 @@ internal static class Ledger
 
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {
-        if (attacker is null || attacker == victim || result.Damage <= 0) return;
+        if (attacker is null || attacker == victim || !Ustav.Hurt(result)) return;
         if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
         AttackerOf[victim.Name] = attacker.Name;
         Security.OnAttacked(victim, attacker);

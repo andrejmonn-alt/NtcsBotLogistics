@@ -32,6 +32,9 @@ internal static class Security
     private static readonly Dictionary<Character, double> lastSwitch = new();
     private static Action<string, Color?> log = (_, _) => { };
 
+    /// <summary>Sentenced this round (the card was taken for violence or murder).</summary>
+    internal static bool IsSentenced(Character c) => sentenced.Contains(c);
+
     internal static List<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic)
         .OrderBy(c => c.ID).ToList();
@@ -100,7 +103,9 @@ internal static class Security
         {
             var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."
                                             : $"{attacker.Name}, прекратить драку! Предупреждение.";
-            officer.Report(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            // The radio goes by headset channel (the offender's may be another): the warning also comes up on his own screen.
+            if (officer.Report(text, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5))
+                Ustav.Notice(attacker, $"СБ, {officer.Name}: {text}");
             log($"СБ: {attacker.Name} ударил {victim.Name} — предупреждение {count}/{Strikes - 1}", Color.Orange);
             return;
         }
@@ -108,7 +113,9 @@ internal static class Security
         if (officer.AIController is HumanAIController { ObjectiveManager: var manager })
         {
             manager.AddObjective(new ConfiscateObjective(officer, manager, attacker, log));
-            officer.Report($"{attacker.Name}, стоять! Задержание по ст. 6 Устава — насилие против экипажа. Карточка изымается для разбора.", identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            var arrest = $"{attacker.Name}, стоять! Задержание по ст. 6 Устава — {(killed ? $"убийство {victim.Name}" : "насилие против экипажа")}. Карточка изымается для разбора.";
+            if (officer.Report(arrest, identifier: $"ntcslogistics.arrest.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5))
+                Ustav.Notice(attacker, $"СБ, {officer.Name}: {arrest}");
             log($"СБ: {attacker.Name} — {(killed ? "убил " + victim.Name : $"{count}-е нападение на экипаж")}; {officer.Name} идёт изымать ID-карту", Color.Orange);
         }
     }
