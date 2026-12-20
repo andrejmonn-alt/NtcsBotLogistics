@@ -16,7 +16,8 @@ internal static class Captain
     private const string Job = "captain";
     internal const float StopSeconds = 600;
     // Repairs and sales first; the route before the upgrades and supplies (they depend on how deep the next route goes); the briefing last.
-    private const float RepairAt = 120, SellAt = 135, HireAt = 150, RouteAt = 160, UpgradeAt = 170, SuppliesAt = 175, BriefAt = 190;
+    // The route right after the manager's missions are collected (MissionDesk, first 50 s), so it can take them.
+    private const float RepairAt = 120, SellAt = 135, HireAt = 150, RouteAt = 55, UpgradeAt = 170, SuppliesAt = 175, BriefAt = 190;
     private const double UpgradeShare = 0.3;
 
     private static float docked = -1;
@@ -34,6 +35,7 @@ internal static class Captain
 
     internal static void Reset()
     {
+        MissionDesk.Reset();
         docked = -1;
         speed = 1;
         hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
@@ -62,6 +64,7 @@ internal static class Captain
             if (docked < 0) docked = 0;
             var before = docked;
             docked += deltaTime * speed;
+            MissionDesk.Update(deltaTime * speed, docked, print);
             if (!repaired && docked >= RepairAt) { repaired = true; foreach (var l in Repair(campaign, sub)) print(l, Color.LightBlue); }
             if (!sold && docked >= SellAt) { sold = true; foreach (var l in SellLoot(campaign, sub)) print(l, Color.LightBlue); }
             if (!hired && docked >= HireAt) { hired = true; foreach (var l in Hire(campaign, captain)) print(l, Color.LightBlue); }
