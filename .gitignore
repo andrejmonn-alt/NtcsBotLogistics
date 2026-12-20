@@ -8,3 +8,6 @@ obj/
 TestResults/
 build/
 src/GameDir.props
+
+# The players own song texts for the RKKF soldiers (content/Rkkf/Songs/*.txt): kept local, never committed.
+content/Rkkf/Songs/

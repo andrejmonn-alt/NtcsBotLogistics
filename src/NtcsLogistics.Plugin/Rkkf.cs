@@ -1582,6 +1582,50 @@ internal static class Practice
         Interns.Clear();
         languages.Clear();
         talkTimer = 60;
+        songs = null;
+    }
+
+    /// <summary>
+    /// Songs of the player's own, from the mod's Rkkf/Songs folder (copied there from content/Rkkf/Songs by deploy.ps1): one .txt
+    /// file per song, UTF-8, verses and choruses separated by an empty line. Each time the soldiers sing, the next part of a song.
+    /// </summary>
+    private static List<(string Title, string[] Parts)>? songs;
+    private static readonly Dictionary<string, int> nextPart = new();
+
+    private static List<(string Title, string[] Parts)> Songs()
+    {
+        if (songs is not null) return songs;
+        songs = new();
+        var dirs = new List<string> { Path.Combine("LocalMods", "NtcsLogistics", "Rkkf", "Songs") };
+        var dll = typeof(Practice).Assembly.Location;
+        if (!string.IsNullOrEmpty(dll)) dirs.Insert(0, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(dll)!, "..", "..", "Rkkf", "Songs")));
+        foreach (var dir in dirs.Where(Directory.Exists))
+        {
+            foreach (var file in Directory.GetFiles(dir, "*.txt"))
+            {
+                try
+                {
+                    var text = File.ReadAllText(file, System.Text.Encoding.UTF8).Replace("\r", "");
+                    var parts = System.Text.RegularExpressions.Regex.Split(text, @"\n\s*\n")
+                        .Select(p => string.Join(" / ", p.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0)))
+                        .Where(p => p.Length > 0).ToArray();
+                    if (parts.Length > 0) songs.Add((Path.GetFileNameWithoutExtension(file), parts));
+                }
+                catch (Exception) { /* an unreadable file is skipped */ }
+            }
+            break;
+        }
+        return songs;
+    }
+
+    private static string? NextSongPart()
+    {
+        var list = Songs();
+        if (list.Count == 0) return null;
+        var (title, parts) = list[random.Next(list.Count)];
+        var i = nextPart.GetValueOrDefault(title);
+        nextPart[title] = (i + 1) % parts.Length;
+        return $"♪ {parts[i]} ♪";
     }
 
     internal static void Join(Character c, bool soldier, RkkfLanguage lang, Submarine us)
@@ -1625,7 +1669,9 @@ internal static class Practice
         var lang = languages.GetValueOrDefault(speaker, RkkfLanguage.Russian);
         var roll = random.Next(6);
         var key = roll switch { 0 => "song_internationale", 1 => "song_forward", _ => $"marx_{random.Next(4) + 1}" };
-        speaker.Speak($"{RkkfVisit.Rank(speaker)} {speaker.Name}: {RkkfLang.T(lang, key)}",
-            identifier: $"ntcslogistics.practice.{key}".ToIdentifier(), minDurationBetweenSimilar: 120);
+        // The player's own songs, when there are any, instead of the mod's two lines.
+        var line = key == "song_forward" && NextSongPart() is { } part ? part : RkkfLang.T(lang, key);
+        speaker.Speak($"{RkkfVisit.Rank(speaker)} {speaker.Name}: {line}",
+            identifier: $"ntcslogistics.practice.{line.GetHashCode()}".ToIdentifier(), minDurationBetweenSimilar: 120);
     }
 }
