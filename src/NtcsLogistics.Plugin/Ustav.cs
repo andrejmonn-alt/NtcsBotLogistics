@@ -140,8 +140,18 @@ internal static class Ustav
 
         private static string status = "звук ещё не загружался";
 
+        // The game loads an .ogg in the background (Sound.Loading): played at once after loading, it stayed silent. So the horn is loaded
+        // ahead, at the first update of the game, and a horn asked for while it still loads waits for it (up to 5 s).
+        private static double pendingUntil;
+
         internal static void Update()
         {
+            if (sound is null && status == "звук ещё не загружался") Load();
+            if (pendingUntil > 0)
+            {
+                if (sound is { Loading: false }) { pendingUntil = 0; Start(); }
+                else if (Timing.TotalTime > pendingUntil) { pendingUntil = 0; status = "звук не успел загрузиться за 5 с"; }
+            }
             if (GUIMessageBox.MessageBoxes.Count == 0) { seen.Clear(); return; }
             foreach (var box in GUIMessageBox.MessageBoxes)
             {
@@ -163,21 +173,38 @@ internal static class Ustav
             return $"тревога, проверка: {status}";
         }
 
-        private static void Play()
+        private static void Load()
         {
             try
             {
-                if (sound is null)
-                {
-                    var dir = ContentPackageManager.EnabledPackages.All.FirstOrDefault(p => p.Name == "NTCS Bot Logistics")?.Dir;
-                    var path = dir is null ? null : System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "Sounds", "alert.ogg"));
-                    if (path is null) { status = "пакет NTCS Bot Logistics не найден среди включённых"; return; }
-                    if (!System.IO.File.Exists(path)) { status = $"нет файла {path} — переустанови мод (deploy.ps1)"; return; }
-                    if (GameMain.SoundManager is not { Disabled: false } manager) { status = "звук в игре выключен"; return; }
-                    sound = manager.LoadSound(path);
-                }
-                var channel = sound.Play(1f, "ui".ToIdentifier());
-                status = channel is null ? "звук загружен, но игра не дала канал (все заняты или громкость 0)" : "гудок играет";
+                var dir = ContentPackageManager.EnabledPackages.All.FirstOrDefault(p => p.Name == "NTCS Bot Logistics")?.Dir;
+                var path = dir is null ? null : System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "Sounds", "alert.ogg"));
+                if (path is null) { status = "пакет NTCS Bot Logistics не найден среди включённых"; return; }
+                if (!System.IO.File.Exists(path)) { status = $"нет файла {path} — переустанови мод (deploy.ps1)"; return; }
+                if (GameMain.SoundManager is not { Disabled: false } manager) { status = "звук в игре выключен"; return; }
+                sound = manager.LoadSound(path);
+                status = "звук загружен";
+            }
+            catch (Exception ex)
+            {
+                status = $"ошибка загрузки звука: {ex.GetType().Name}: {ex.Message}";
+            }
+        }
+
+        private static void Play()
+        {
+            if (sound is null) Load();
+            if (sound is null) return;
+            if (sound.Loading) { pendingUntil = Timing.TotalTime + 5; status = "звук догружается, гудок через миг"; return; }
+            Start();
+        }
+
+        private static void Start()
+        {
+            try
+            {
+                var channel = sound!.Play(1f, "ui".ToIdentifier());
+                status = channel is null ? "игра не дала звуковой канал (громкость звука 0 или все каналы заняты)" : "гудок играет";
             }
             catch (Exception ex)
             {
