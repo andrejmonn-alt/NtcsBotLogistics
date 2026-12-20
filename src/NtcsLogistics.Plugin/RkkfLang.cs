@@ -107,6 +107,30 @@ internal static class RkkfLang
             "Atak na załogę RKKF! Odpowiadamy ogniem.",
             "Напад на экіпаж РККФ! Адказваем агнём.",
             "Angriff auf die Besatzung der RKKF! Wir erwidern das Feuer."],
+        ["mayday"] = [
+            "Сигнал бедствия! Код {0}, затопление {1}%. Всем, кто слышит, — нужна помощь!",
+            "Nelaimės signalas! Kodas {0}, užlieta {1}%. Visiems, kas girdi, — reikia pagalbos!",
+            "Sygnał alarmowy! Kod {0}, zalanie {1}%. Do wszystkich, którzy słyszą — potrzebujemy pomocy!",
+            "Сігнал бедства! Код {0}, затапленне {1}%. Усім, хто чуе, — патрэбна дапамога!",
+            "Notruf! Code {0}, Flutung {1} %. An alle, die uns hören — wir brauchen Hilfe!"],
+        ["evac_plea"] = [
+            "«{0}», наша подлодка тонет! Плыву к вам, откройте люк, примите на борт!",
+            "„{0}“, mūsų laivas skęsta! Plaukiu pas jus, atidarykite liuką, priimkite į laivą!",
+            "„{0}”, nasz okręt tonie! Płynę do was, otwórzcie właz, przyjmijcie na pokład!",
+            "«{0}», наша падлодка тоне! Плыву да вас, адчыніце люк, прыміце на борт!",
+            "„{0}“, unser Boot sinkt! Ich schwimme zu euch, öffnet die Luke, nehmt mich an Bord!"],
+        ["aid_coming"] = [
+            "Видим ваше бедственное положение. Идём на помощь: ремонтная бригада и санитар — к вам.",
+            "Matome jūsų nelaimę. Skubame padėti: remonto brigada ir sanitaras — pas jus.",
+            "Widzimy, że jesteście w niebezpieczeństwie. Idziemy z pomocą: ekipa remontowa i sanitariusz do was.",
+            "Бачым вашае бядотнае становішча. Ідзём на дапамогу: рамонтная брыгада і санітар — да вас.",
+            "Wir sehen eure Notlage. Wir kommen zu Hilfe: Reparaturtrupp und Sanitäter zu euch."],
+        ["aid_done"] = [
+            "Помощь оказана. Возвращаемся на борт.",
+            "Pagalba suteikta. Grįžtame į laivą.",
+            "Pomoc udzielona. Wracamy na pokład.",
+            "Дапамога аказана. Вяртаемся на борт.",
+            "Hilfe geleistet. Wir kehren an Bord zurück."],
         ["hunt_pirates"] = [
             "Цель — пираты. Идём на перехват, огонь на поражение!",
             "Taikinys — piratai. Einame perimti, šaudome!",

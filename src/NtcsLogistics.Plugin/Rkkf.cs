@@ -383,7 +383,7 @@ internal abstract class RkkfVisit
     {
         if (Commander is not { } cmd) return;
         var text = RkkfLang.T(Lang, key, args);
-        cmd.Speak($"[К1] «{Name}», {cmd.Name}: {text}", identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        cmd.Speak($"[К1] «{Name}», {Rank(cmd)} {cmd.Name}: {text}", identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
     }
 
     /// <summary>A word or phrase in the sub's language (for the parts of a line).</summary>
@@ -397,6 +397,154 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>The autopilot's hold-position control pulls the sub to the point, slowing down as it gets close.</summary>
+    // ---- distress and mutual aid ----
+
+    private bool maydaySent, evacSent, evacReported, beaconSent, aiding;
+    private double aidStart;
+    private Character? evacuee;
+    private static readonly Dictionary<Character, string> ranks = new();
+
+    /// <summary>Share of the sub's room volume under water (0–1).</summary>
+    internal static float Flooding(Submarine s)
+    {
+        var hulls = Hull.HullList.Where(h => h.Submarine == s).ToList();
+        var volume = hulls.Sum(h => h.Volume);
+        return volume <= 0 ? 0 : hulls.Sum(h => h.WaterVolume) / volume;
+    }
+
+    /// <summary>Holes in a sub's hull (not open hatches).</summary>
+    internal static List<Gap> Leaks(Submarine s) =>
+        Gap.GapList.Where(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == s && g.ConnectedDoor is null).ToList();
+
+    /// <summary>The RKKF charter's rank of a crewman of theirs (Краснофлотцы РККФ), by post.</summary>
+    internal static string Rank(Character c)
+    {
+        if (ranks.TryGetValue(c, out var r)) return r;
+        r = c.Info?.Job?.Prefab.Identifier.Value switch
+        {
+            "captain" => "Старший лейтенант",
+            "medicaldoctor" => "Мичман",
+            "engineer" => "Старшина",
+            "mechanic" => "Старший Краснофлотец",
+            _ => "Краснофлотец",
+        };
+        ranks[c] = r;
+        return r;
+    }
+
+    /// <summary>Whoever of our bots speaks for us on the radio: the captain, else the navigator, else any.</summary>
+    protected static Character? OurRadio => Captain.Bot() ?? Navigator.Bot()
+        ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew());
+
+    /// <summary>The whole crew is dead: the sub's automatic beacon goes off (once).</summary>
+    protected void AutoBeacon()
+    {
+        if (beaconSent) return;
+        beaconSent = true;
+        var sunk = Flooding(Sub) > 0.5f;
+        OurRadio?.Report($"Принят автоматический сигнал бедствия: подлодка РККФ «{Name}», код {Ustav.Code(Sub)}{(sunk ? ", затоплена" : "")}. Экипаж не отвечает.",
+            channel: Channel.Emergency, identifier: $"ntcslogistics.rkkfbeacon.{Sub.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Print($"РККФ: «{Name}» — экипаж погиб{(sunk ? ", подлодка затоплена" : "")}; автоматический сигнал бедствия", Color.OrangeRed);
+    }
+
+    /// <summary>
+    /// Their own trouble and ours. Flooding past a third: a distress call. Past 60%, or one man left standing: one of them swims over to us
+    /// and comes aboard through our hatches. Our sub in a terrible state (a third under water, five holes, or two of us down) while they
+    /// are still afloat and in the level: they come alongside, their mechanics and engineers weld our holes, their medic treats our people.
+    /// True while helping us (their own plan waits).
+    /// </summary>
+    protected bool Emergency(Submarine us)
+    {
+        var own = Flooding(Sub);
+        if (own > 0.35f && !maydaySent)
+        {
+            maydaySent = true;
+            Say("mayday", Ustav.Code(Sub), (int)(own * 100));
+            OurRadio?.Report($"Принят сигнал бедствия РККФ «{Name}», код {Ustav.Code(Sub)}: затопление {(int)(own * 100)}%.", channel: Channel.Emergency,
+                identifier: $"ntcslogistics.rkkfmayday.{Sub.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            Print($"РККФ: «{Name}» тонет — затопление {(int)(own * 100)}%, сигнал бедствия", Color.OrangeRed);
+        }
+        if (!evacSent && (own > 0.6f || Crew.Count(c => !c.IsDead && !c.IsIncapacitated) <= 1)) StartEvacuee(us);
+        if (evacuee is { } e && !evacReported && e.Submarine == us)
+        {
+            evacReported = true;
+            OurRadio?.Report($"{Rank(e)} {e.Name} с подлодки РККФ «{Name}» принят на борт.", channel: Channel.Command,
+                identifier: $"ntcslogistics.rkkfevac.{e.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        }
+
+        // Help for us: only while they are afloat, not at war with us, and free to manoeuvre.
+        if (Rkkf.Current == Rkkf.Stance.War || own > 0.3f || !CanHunt)
+        {
+            if (aiding) EndAid();
+            return false;
+        }
+        var ours = Flooding(us);
+        var leaks = Leaks(us);
+        var down = Character.CharacterList.Count(c => c.IsOurCrew() && c.IsHuman && !c.IsDead && c.IsIncapacitated);
+        if (!aiding && (ours > 0.3f || leaks.Count >= 5 || down >= 2))
+        {
+            aiding = true;
+            aidStart = Timing.TotalTime;
+            Say("aid_coming");
+            Print($"РККФ: «{Name}» идёт к нам на помощь — затопление {(int)(ours * 100)}%, пробоин {leaks.Count}, без сознания {down}", Color.LightGreen);
+            foreach (var (id, who) in new[] { ("weldingtool", "mechanic"), ("weldingfueltank", "mechanic"), ("wrench", "engineer") })
+                if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var tool))
+                    foreach (var c in Crew.Where(c => !c.IsDead && c.HasJob(who) && c.Inventory?.FindItemByIdentifier(tool.Identifier, recursive: true) is null))
+                        Entity.Spawner?.AddItemToSpawnQueue(tool, c.Inventory);
+        }
+        if (!aiding) return false;
+        if (ours < 0.05f && leaks.Count == 0 && down == 0 && Timing.TotalTime - aidStart > 60) { EndAid(); return false; }
+
+        var side = Sub.WorldPosition - us.WorldPosition;
+        side = side.LengthSquared() > 1 ? Vector2.Normalize(side) : Vector2.UnitY;
+        HoldAt(us.WorldPosition + side * 3500);
+        foreach (var c in Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander && c != evacuee))
+        {
+            if (c.AIController is not HumanAIController ai) continue;
+            var manager = ai.ObjectiveManager;
+            if (c.HasJob("mechanic") || c.HasJob("engineer"))
+            {
+                if (manager.Objectives.Any(o => o is AIObjectiveFixLeak)) continue;
+                var leak = leaks.Where(g => !Crew.Any(o => o.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(x => x is AIObjectiveFixLeak f && f.Leak == g)))
+                    .OrderBy(g => Vector2.DistanceSquared(g.WorldPosition, c.WorldPosition)).FirstOrDefault();
+                if (leak is not null) manager.AddObjective(new AIObjectiveFixLeak(leak, c, manager, isPriority: true));
+            }
+            else if (c.HasJob("medicaldoctor") && c.Submarine != us && down > 0
+                     && !manager.Objectives.OfType<EvacuateObjective>().Any())
+            {
+                // Aboard our sub he counts as one of our medics and treats our wounded.
+                manager.AddObjective(new EvacuateObjective(c, manager, us));
+            }
+        }
+        return true;
+    }
+
+    private void EndAid()
+    {
+        aiding = false;
+        Say("aid_done");
+        Print($"РККФ: «{Name}» — помощь окончена, возвращается к своему делу", Color.LightBlue);
+        var home = Hull.HullList.FirstOrDefault(h => h.Submarine == Sub);
+        foreach (var c in Crew.Where(c => !c.IsDead && c != evacuee))
+        {
+            if (c.AIController is not HumanAIController ai) continue;
+            ai.ObjectiveManager.Objectives.RemoveAll(o => o is AIObjectiveFixLeak or EvacuateObjective);
+            if (home is not null && c.Submarine != Sub) ai.ObjectiveManager.AddObjective(new EvacuateObjective(c, ai.ObjectiveManager, Sub));
+        }
+    }
+
+    /// <summary>One of them (not the commander) swims to our sub and asks to be let in.</summary>
+    private void StartEvacuee(Submarine us)
+    {
+        evacSent = true;
+        evacuee = Crew.Where(c => !c.IsDead && !c.IsIncapacitated).OrderBy(c => c == Commander ? 1 : 0).FirstOrDefault();
+        if (evacuee?.AIController is not HumanAIController ai) return;
+        ai.ObjectiveManager.AddObjective(new EvacuateObjective(evacuee, ai.ObjectiveManager, us));
+        evacuee.Speak($"[К0] «{Name}», {Rank(evacuee)} {evacuee.Name}: {RkkfLang.T(Lang, "evac_plea", Ustav.CallSign(us))}",
+            identifier: $"ntcslogistics.rkkfplea.{evacuee.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Print($"РККФ: {Rank(evacuee)} {evacuee.Name} с «{Name}» плывёт к нам за помощью", Color.OrangeRed);
+    }
+
     // ---- hunting pirates and the Coalition ----
 
     private Submarine? prey;
@@ -617,12 +765,12 @@ internal sealed class ZhucharaVisit : RkkfVisit
     internal override void Update(float deltaTime)
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
-        if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
         if (phase == Phase.Attack) return;
         CrewOrdersOff();
         ArmTurrets();
         Hail(us);
-        if (Hunt()) return;
+        if (Emergency(us) || Hunt()) return;
 
         switch (phase)
         {
@@ -730,12 +878,12 @@ internal sealed class KomarikVisit : RkkfVisit
     internal override void Update(float deltaTime)
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
-        if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
         if (phase != Phase.Attack)
         {
             CrewOrdersOff();
             ArmTurrets();
-            if (Hunt()) return;
+            if (Emergency(us) || Hunt()) return;
         }
 
         switch (phase)
@@ -1100,13 +1248,13 @@ internal sealed class SeimanusVisit : RkkfVisit
     internal override void Update(float deltaTime)
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
-        if (Crew.All(c => c.IsDead || c.Removed)) { Done = true; return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
         if (phase == Phase.Attack) return;
         CrewOrdersOff();
         ArmTurrets();
         Hail(us);
         // Mechanics outside: no chase until they are back aboard.
-        if (phase != Phase.Mining && Hunt()) return;
+        if (Emergency(us) || phase != Phase.Mining && Hunt()) return;
         // A whole level's worth of mining at most: 25 minutes, then off it goes.
         if (Timing.TotalTime - visitStart > 1500 && phase == Phase.Travel && stops.Count > 1)
         {
@@ -1167,5 +1315,58 @@ internal sealed class SeimanusVisit : RkkfVisit
             cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Работайте, держим дистанцию.", delay: 5,
                 identifier: "ntcslogistics.rkkfmine".ToIdentifier(), minDurationBetweenSimilar: 30);
         Print($"РККФ: «{Name}» вышел на связь — добыча по маршруту", Color.LightBlue);
+    }
+}
+
+/// <summary>
+/// Swims over to a sub and gets aboard (the game's own pathing, through its hatches and airlocks); done once inside. Above the game's
+/// own "back to safety" outside (80), which would otherwise pull him back into his own flooded sub.
+/// </summary>
+internal sealed class EvacuateObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics evacuate".ToIdentifier();
+    protected override bool AllowOutsideSubmarine => true;
+    protected override bool AllowInAnySub => true;
+
+    private readonly Submarine target;
+    private AIObjectiveGoTo? go;
+
+    internal EvacuateObjective(Character character, AIObjectiveManager manager, Submarine target)
+        : base(character, manager, priorityModifier: 1) => this.target = target;
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 85;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState()
+    {
+        if (target.Removed) Abandon = true;
+        else if (character.Submarine == target && character.CurrentHull is not null) IsCompleted = true;
+        return IsCompleted;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        var hull = Hull.HullList.Where(h => h.Submarine == target)
+            .OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (hull is null) { Abandon = true; return; }
+        TryAddSubObjective(ref go,
+            constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager, getDivingGearIfNeeded: true) { AllowGoingOutside = true, CloseEnough = 100 },
+            onCompleted: () => RemoveSubObjective(ref go),
+            onAbandon: () => { RemoveSubObjective(ref go); Abandon = true; });
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        go = null;
     }
 }

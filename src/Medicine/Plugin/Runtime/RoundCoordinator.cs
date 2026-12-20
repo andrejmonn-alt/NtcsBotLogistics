@@ -461,7 +461,12 @@ internal sealed class RoundCoordinator
     /// </summary>
     internal static int CareTeam(Character c) =>
         c.Submarine is { Info.IsOutpost: true } && c.TeamID is CharacterTeamType.Team1 or CharacterTeamType.FriendlyNPC
-            ? (int)CharacterTeamType.FriendlyNPC : (int)c.TeamID;
+            ? (int)CharacterTeamType.FriendlyNPC
+        // A friendly NPC aboard our own sub (an RKKF man come to help, or rescued) is one of us for care: our medics treat him, and an
+        // RKKF medic who came over treats our wounded.
+        : c.TeamID == CharacterTeamType.FriendlyNPC && c.Submarine is { } on && on == Submarine.MainSub
+            ? (int)CharacterTeamType.Team1
+        : (int)c.TeamID;
 
     /// <summary>The team's medic (or acting medic) closest to the patient and able to act: who tells a player their injury is minor.</summary>
     private static Character? NoticeSpeaker(Character patient) =>
