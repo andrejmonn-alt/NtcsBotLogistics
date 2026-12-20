@@ -55,6 +55,7 @@ internal static class Mechanic
         timer = Interval;
         foreach (var mechanic in Bots())
         {
+            ReportOutsideWelding(mechanic);
             ReportInterruption(mechanic);
             KeepFixLeaksOrder(mechanic);
             if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
@@ -82,6 +83,17 @@ internal static class Mechanic
         };
         mechanic.Report($"Вылазка прервана: {what}.", identifier: "ntcslogistics.interrupted".ToIdentifier(), minDurationBetweenSimilar: 60);
         Log($"{mechanic.Name}: вылазка прервана — {current.GetType().Name}", Color.Orange);
+    }
+
+    /// <summary>
+    /// The game's own leak fixing sends a mechanic outside to weld a hole from the hull's outer side: said on the radio, so nobody
+    /// wonders why he went out (it is not a mining trip).
+    /// </summary>
+    private static void ReportOutsideWelding(Character mechanic)
+    {
+        if (mechanic.Submarine is not null || mechanic.AIController is not HumanAIController ai) return;
+        if (ai.ObjectiveManager.CurrentObjective is not (AIObjectiveFixLeaks or AIObjectiveFixLeak)) return;
+        mechanic.Report("За бортом: заделываю пробоину снаружи корпуса.", identifier: "ntcslogistics.weldoutside".ToIdentifier(), minDurationBetweenSimilar: 90);
     }
 
     /// <summary>The standing order to fix leaks, given again if it was dismissed or replaced.</summary>
