@@ -11,7 +11,10 @@ internal static class Shop
     /// Buys up to <paramref name="want"/> of the cheapest item on sale that <paramref name="match"/> accepts and hands each to
     /// <paramref name="deliver"/> (it spawns it where it should go). Nothing when nothing matches or there is no money.
     /// </summary>
-    internal static Bought? Buy(CampaignMode campaign, Func<ItemPrefab, bool> match, int want, bool urgent, Action<ItemPrefab> deliver)
+    /// <param name="spendable">How much may be spent (default: the bank above its reserve, all of it when urgent).</param>
+    /// <param name="take">Takes the money (default: from the bank).</param>
+    internal static Bought? Buy(CampaignMode campaign, Func<ItemPrefab, bool> match, int want, bool urgent, Action<ItemPrefab> deliver,
+        Func<bool, int>? spendable = null, Func<int, bool>? take = null)
     {
         if (want <= 0 || campaign.Map?.CurrentLocation?.Stores is not { Count: > 0 } stores) return null;
         var offer = stores.Values
@@ -22,8 +25,9 @@ internal static class Shop
             .FirstOrDefault();
         if (offer.Store is null) return null;
 
-        var count = Math.Min(Math.Min(want, offer.Stock.Quantity), Budget.Spendable(campaign, urgent) / offer.Price);
-        if (count <= 0 || !campaign.Bank.TryDeduct(count * offer.Price)) return new Bought(offer.Stock.ItemPrefab.Name.Value, 0, 0);
+        var budget = spendable?.Invoke(urgent) ?? Budget.Spendable(campaign, urgent);
+        var count = Math.Min(Math.Min(want, offer.Stock.Quantity), budget / offer.Price);
+        if (count <= 0 || !(take?.Invoke(count * offer.Price) ?? campaign.Bank.TryDeduct(count * offer.Price))) return new Bought(offer.Stock.ItemPrefab.Name.Value, 0, 0);
         offer.Store.Balance += count * offer.Price;
         var prefab = offer.Stock.ItemPrefab;
         offer.Store.RemoveStock([new PurchasedItem(prefab, count, 0)]);

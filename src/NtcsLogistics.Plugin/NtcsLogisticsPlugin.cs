@@ -20,7 +20,24 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 
     private const string CommandName = "ntcslog";
 
-    internal static string Version => typeof(NtcsLogisticsPlugin).Assembly.GetName().Version?.ToString(3) ?? "?";
+    /// <summary>The mod's version as its filelist says (modversion); the assembly's own number was never kept up.</summary>
+    internal static string Version
+    {
+        get
+        {
+            try
+            {
+                if (Ustav.ModDir() is { } dir)
+                {
+                    var file = System.IO.Path.Combine(dir, "filelist.xml");
+                    var v = System.Xml.Linq.XDocument.Load(file).Root?.Attribute("modversion")?.Value;
+                    if (!string.IsNullOrEmpty(v)) return v;
+                }
+            }
+            catch { /* fall back */ }
+            return typeof(NtcsLogisticsPlugin).Assembly.GetName().Version?.ToString(3) ?? "?";
+        }
+    }
 
     private IDebugConsole? console;
     private ISimpleHookService? hooks;

@@ -264,7 +264,7 @@
   <SubmarineEncounterMission
     type="Encounter"
     team="FriendlyNPC"
-    identifier="coalitionpatrol"
+    identifier="ntcscoalitionpatrol"
     tags="coalitionpatrol,ntcsvisit"
     faction="coalition"
     difficulty="1"

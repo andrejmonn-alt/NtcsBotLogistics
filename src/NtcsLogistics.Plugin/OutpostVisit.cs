@@ -60,6 +60,9 @@ internal sealed class OutpostVisit
             if (step == OutpostSchedule.Step.Buy) RolePurchases();
             if (context() is { } c) Run(step, c.Medic, c.Policy, c.Stock, c.Plans);
             else if (step == OutpostSchedule.Step.Fines) print("стоянка: нет бота-медика — медицинские дела пропущены", Color.Orange);
+            // The organ payouts do not wait for a medic.
+            else if (step == OutpostSchedule.Step.PayDonors)
+                foreach (var line in Justice.PayStop()) print("стоянка, " + line, Color.LightGreen);
             if (step == OutpostSchedule.Step.DrawBlood) Finish();
         }
     }
@@ -67,12 +70,19 @@ internal sealed class OutpostVisit
     /// <summary>Engineer: fuel rods; security: turret ammunition and revolvers for the unarmed. All from the crew's bank, above its reserve.</summary>
     private void RolePurchases()
     {
-        if (GameMain.GameSession?.Campaign is not { } campaign || !HasStores(campaign)) return;
+        if (GameMain.GameSession?.Campaign is not { } campaign) return;
+        var stores = HasStores(campaign);
         foreach (var line in Treasury.Tax(campaign)) print(line, Color.LightGreen);
+        // The Defence Fund: its subsidy, then (in this order) turret ammunition, personal weapons, the officers' pay.
+        if (Defense.Subsidize(campaign) is { } subsidy) print(subsidy, Color.LightGreen);
         Security.Bought.Clear();
-        if (Engineer.BuyFuel(campaign) is { } fuel) print(fuel, null);
-        foreach (var line in Security.BuyAmmo(campaign)) print(line, null);
-        foreach (var line in Security.BuyArms(campaign)) print(line, null);
+        if (stores)
+        {
+            if (Engineer.BuyFuel(campaign) is { } fuel) print(fuel, null);
+            foreach (var line in Security.BuyAmmo(campaign)) print(line, null);
+            foreach (var line in Security.BuyArms(campaign)) print(line, null);
+        }
+        foreach (var line in Defense.PaySalaries()) print(line, Color.LightGreen);
         // One line in chat, so the players see it (in multiplayer the console is the server's).
         if (Security.Bought.Count > 0 && (Security.Bots().FirstOrDefault() ?? Captain.Bot()
                 ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman)) is { } herald)

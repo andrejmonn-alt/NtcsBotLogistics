@@ -171,6 +171,7 @@ internal static class Captain
                 for (var i = 0; i < wall.SectionCount; i++) wall.SetDamage(i, 0, createNetworkEvent: true, createExplosionEffect: false);
             stopLog.Add($"корпус заделан ({hull} мк)");
             yield return $"капитан, верфь: корпус заделан — {hull} мк";
+            foreach (var line in Treasury.HullFine(campaign, hull)) yield return line;
         }
         else if (hull > 0) yield return $"капитан, верфь: заделка корпуса {hull} мк — денег нет";
         var devices = CampaignMode.GetItemRepairCost();

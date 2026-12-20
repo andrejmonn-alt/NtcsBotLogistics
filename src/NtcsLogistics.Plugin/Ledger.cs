@@ -255,6 +255,7 @@ internal static class Ledger
     {
         var element = new XElement(SaveElement, new XAttribute("fund", Fund));
         Justice.Save(element);
+        Defense.Save(element);
         Rkkf.Save(element);
         save.Add(element);
     }
@@ -267,12 +268,14 @@ internal static class Ledger
         var element = loaded?.DescendantsAndSelf(SaveElement).FirstOrDefault();
         if (element is not null && int.TryParse(element.Attribute("fund")?.Value, out var fund)) Fund = fund;
         Justice.Load(element);
+        Defense.Load(element);
         Rkkf.Load(element);
     }
 
     internal static IEnumerable<string> Describe()
     {
         yield return $"медфонд: {Fund} мк";
+        yield return $"Фонд обороны: {Defense.Fund} мк" + (Defense.Earned.Count > 0 ? "; к выплате за уничтоженных: " + string.Join(", ", Defense.Earned.Select(e => $"{e.Key} {e.Value}")) : "");
         foreach (var (patient, cost) in TreatmentCost.OrderBy(c => c.Key))
         {
             var notes = new List<string>();

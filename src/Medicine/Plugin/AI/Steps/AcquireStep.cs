@@ -133,7 +133,11 @@ internal sealed class AcquireStep : IStepHandler
     private static void ReportDeclined(StepContext ctx, ProcedureSelection selection)
     {
         if (selection.Rejected.FirstOrDefault(r => r.Reason != "failed recently") is not { Id: { } id } rejected) return;
-        NtcsLogistics.Ustav.Report(ctx.Medic, $"пациенту {ctx.Patient.Name} нужна операция ({ProcedureName(id)}), но не делаю: {ReasonRu(rejected.Reason)}.",
+        // On himself: nobody operates on himself — he asks for another surgeon instead of "not allowed".
+        var text = ctx.Medic == ctx.Patient && rejected.Reason == "cannot operate"
+            ? $"мне самому нужна операция ({ProcedureName(id)}) — себя не прооперирую, нужен другой медик."
+            : $"пациенту {ctx.Patient.Name} нужна операция ({ProcedureName(id)}), но не делаю: {ReasonRu(rejected.Reason)}.";
+        NtcsLogistics.Ustav.Report(ctx.Medic, text,
             NtcsLogistics.Channel.Medic, identifier: $"ntcslogistics.surgerydeclined.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
     }
 

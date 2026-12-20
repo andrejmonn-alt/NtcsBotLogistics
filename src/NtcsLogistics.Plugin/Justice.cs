@@ -14,7 +14,9 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class Justice
 {
-    internal sealed record Payout(string Donor, int BodyValue, int Left);
+    /// <param name="Owed">The donor's shares not yet paid (he was not on the server at a stop): paid when he is back.</param>
+    /// <param name="Convict">Taken apart by sentence: his half goes to the bank, not to him.</param>
+    internal sealed record Payout(string Donor, int BodyValue, int Left, int Owed = 0, bool Convict = false);
 
     internal static int Round { get; private set; }
     internal static readonly List<Payout> Payouts = new();
@@ -57,11 +59,13 @@ internal static class Justice
         Blood.AddAffliction(donor, "brainremoved", 100, medic);
 
         DonatedInRound[donor.Name] = Round;
-        if (value > 0) Payouts.Add(new Payout(donor.Name, value, value));
+        var convict = Security.IsSentenced(donor);
+        if (value > 0) Payouts.Add(new Payout(donor.Name, value, value, 0, convict));
         var first = Harvest.Split(Harvest.Installment(value, value));
         var what = taken.Count > 0 ? string.Join(", ", taken) : "ничего пригодного";
-        return $"{donor.Name}: изъято — {what}; стоимость тела {value} мк, 10 стоянок по ~{first.Donor + first.Fund + first.Bank} мк: " +
-               $"{donor.Name} {first.Donor}, медфонд {first.Fund}, общий банк {first.Bank}";
+        return $"{donor.Name}{(convict ? " (по приговору)" : "")}: изъято — {what}; стоимость тела {value} мк, 10 стоянок по ~{first.Donor + first.Fund + first.Bank} мк: " +
+               (convict ? $"медфонд {first.Fund}, общий банк {first.Bank + first.Donor} (доля осуждённого — в банк)"
+                        : $"{donor.Name} {first.Donor}, медфонд {first.Fund}, общий банк {first.Bank}");
     }
 
     /// <summary>Pays a person: multiplayer — into their own wallet, when they are on the server; single player — the bank, the only purse.</summary>
@@ -92,20 +96,33 @@ internal static class Justice
         for (var i = Payouts.Count - 1; i >= 0; i--)
         {
             var payout = Payouts[i];
-            var payment = Harvest.Installment(payout.BodyValue, payout.Left);
+            var payment = payout.Left > 0 ? Harvest.Installment(payout.BodyValue, payout.Left) : 0;
             var shares = Harvest.Split(payment);
-            // The donor's half waits for him if he is not on the server; the fund's and the bank's are paid anyway.
-            if (!PayPerson(campaign, payout.Donor, shares.Donor))
-            {
-                lines.Add($"донор {payout.Donor}: его {shares.Donor} мк ждут (нет на сервере)");
-                continue;
-            }
+            // The fund's and the bank's quarters are paid every stop. The donor's half: a convict's goes to the bank; anyone else's
+            // to him, or it waits (with whatever is already owed) until he is on the server.
             Ledger.Fund += shares.Fund;
             campaign.Bank.Give(shares.Bank);
-            var left = payout.Left - payment;
-            if (left <= 0) Payouts.RemoveAt(i);
-            else Payouts[i] = payout with { Left = left };
-            lines.Add($"донор {payout.Donor}: {payment} мк — ему {shares.Donor}, медфонд {shares.Fund}, общий банк {shares.Bank}; осталось {Math.Max(0, left)} мк");
+            var owed = payout.Owed;
+            string mine;
+            if (payout.Convict)
+            {
+                campaign.Bank.Give(shares.Donor);
+                mine = $"доля осуждённого {shares.Donor} — в банк";
+            }
+            else if (PayPerson(campaign, payout.Donor, shares.Donor + owed))
+            {
+                mine = $"ему {shares.Donor + owed}{(owed > 0 ? $" (с долгом {owed})" : "")}";
+                owed = 0;
+            }
+            else
+            {
+                owed += shares.Donor;
+                mine = $"его {shares.Donor} мк ждут (нет на сервере), долг ему {owed}";
+            }
+            var left = Math.Max(0, payout.Left - payment);
+            if (left <= 0 && owed <= 0) Payouts.RemoveAt(i);
+            else Payouts[i] = payout with { Left = left, Owed = owed };
+            lines.Add($"донор {payout.Donor}: {payment} мк — {mine}, медфонд {shares.Fund}, общий банк {shares.Bank}; осталось {left} мк");
         }
         return lines;
     }
@@ -122,7 +139,8 @@ internal static class Justice
     {
         root.SetAttributeValue("round", Round);
         foreach (var p in Payouts)
-            root.Add(new XElement("payout", new XAttribute("name", p.Donor), new XAttribute("value", p.BodyValue), new XAttribute("left", p.Left)));
+            root.Add(new XElement("payout", new XAttribute("name", p.Donor), new XAttribute("value", p.BodyValue), new XAttribute("left", p.Left),
+                new XAttribute("owed", p.Owed), new XAttribute("convict", p.Convict)));
         foreach (var (name, round) in DonatedInRound) root.Add(new XElement("donated", new XAttribute("name", name), new XAttribute("round", round)));
     }
 
@@ -135,7 +153,8 @@ internal static class Justice
         Round = int.TryParse(root.Attribute("round")?.Value, out var r) ? r : 0;
         foreach (var e in root.Elements("payout"))
             if (int.TryParse(e.Attribute("value")?.Value, out var v) && int.TryParse(e.Attribute("left")?.Value, out var l))
-                Payouts.Add(new Payout(e.Attribute("name")?.Value ?? "", v, l));
+                Payouts.Add(new Payout(e.Attribute("name")?.Value ?? "", v, l,
+                    int.TryParse(e.Attribute("owed")?.Value, out var o) ? o : 0, bool.TryParse(e.Attribute("convict")?.Value, out var cv) && cv));
         foreach (var e in root.Elements("donated"))
             if (int.TryParse(e.Attribute("round")?.Value, out var dr)) DonatedInRound[e.Attribute("name")?.Value ?? ""] = dr;
     }
@@ -143,6 +162,7 @@ internal static class Justice
     internal static IEnumerable<string> Describe()
     {
         yield return $"стоянок у аванпостов (счёт для доноров): {Round}";
-        foreach (var p in Payouts) yield return $"  донор {p.Donor}: стоимость тела {p.BodyValue} мк, осталось выплатить {p.Left} мк";
+        foreach (var p in Payouts)
+            yield return $"  донор {p.Donor}{(p.Convict ? " (по приговору)" : "")}: стоимость тела {p.BodyValue} мк, осталось выплатить {p.Left} мк{(p.Owed > 0 ? $", долг ему {p.Owed}" : "")}";
     }
 }

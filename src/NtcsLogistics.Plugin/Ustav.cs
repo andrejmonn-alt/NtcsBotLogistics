@@ -165,6 +165,22 @@ internal static class Ustav
     /// The alert horn (content/Sounds/alert.ogg, one blast) when the readiness level goes up. Every player's own game plays it: the
     /// server's notice reaches each client as an in-game message box, and this watches for a new one that declares a level.
     /// </summary>
+    /// <summary>
+    /// The mod's own folder among the enabled packages. Found by its files, not its name: on the Workshop it is called «РККФ», and the
+    /// old lookup by "NTCS Bot Logistics" found nothing there — so the horn never loaded.
+    /// </summary>
+    internal static string? ModDir()
+    {
+        foreach (var p in ContentPackageManager.EnabledPackages.All)
+        {
+            var dir = p.Dir;
+            if (string.IsNullOrEmpty(dir)) continue;
+            if (System.IO.File.Exists(System.IO.Path.Combine(dir, "Rkkf", "missions.xml")) && System.IO.Directory.Exists(System.IO.Path.Combine(dir, "Sounds")))
+                return System.IO.Path.GetFullPath(dir);
+        }
+        return null;
+    }
+
     internal static class Alarm
     {
         internal const string Marker = "Объявляю «";
@@ -217,9 +233,9 @@ internal static class Ustav
         {
             try
             {
-                var dir = ContentPackageManager.EnabledPackages.All.FirstOrDefault(p => p.Name == "NTCS Bot Logistics")?.Dir;
-                var path = dir is null ? null : System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "Sounds", "alert.ogg"));
-                if (path is null) { status = "пакет NTCS Bot Logistics не найден среди включённых"; return; }
+                var dir = ModDir();
+                var path = dir is null ? null : System.IO.Path.Combine(dir, "Sounds", "alert.ogg");
+                if (path is null) { status = "папка мода не найдена среди включённых пакетов"; return; }
                 if (!System.IO.File.Exists(path)) { status = $"нет файла {path} — переустанови мод (deploy.ps1)"; return; }
                 if (GameMain.SoundManager is not { Disabled: false } manager) { status = "звук в игре выключен"; return; }
                 sound = manager.LoadSound(path);

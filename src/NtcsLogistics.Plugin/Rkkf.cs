@@ -329,13 +329,13 @@ internal static class Rkkf
         var hidden = waiting.Where(m => Hidden(m.MissionSub!)).ToList();
         var pool = hidden.Count > 0 ? hidden : waiting;
         var mission = pool[random.Next(pool.Count)];
-        RkkfVisit? visit = mission.Prefab.Identifier.Value switch
+        // The patrol by its tag: the game may number an identifier (it named ours "coalitionpatrol1").
+        RkkfVisit? visit = mission.Prefab.Tags.Contains(PatrolTag) ? new PatrolVisit(mission, print) : mission.Prefab.Identifier.Value switch
         {
             "rkkfkomarik" => new KomarikVisit(mission, print),
             "rkkfzhuchara" => new ZhucharaVisit(mission, print),
             "rkkfseimanus" => new SeimanusVisit(mission, print),
             "rkkflegat" => new LegatVisit(mission, print),
-            "coalitionpatrol" => new PatrolVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
@@ -481,7 +481,7 @@ internal abstract class RkkfVisit
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
-                if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Active?.CrewHurt(attacker, c);
+                if (attacker is not null && attacker.IsOurCrew() && Ustav.Hurt(attacker, result)) Rkkf.Active?.CrewHurt(attacker, c);
             };
         Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
         if (Helm is null) { Failure = "на подлодке нет штурвала (навигационного терминала), вести её нечем"; return false; }

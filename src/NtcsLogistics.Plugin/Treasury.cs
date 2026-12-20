@@ -15,7 +15,7 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class Treasury
 {
-    internal const int BonusBase = 10, BonusMax = 200, TaxFrom = 5000, ConfiscateAbove = 10000;
+    internal const int TaxFrom = 5000, ConfiscateAbove = 10000;
     internal const int DeathFine = 100;
     internal const double MineralShare = 0.1;
 
@@ -55,17 +55,11 @@ internal static class Treasury
         {
             rewarded.Add(dead);
             if (dead.CauseOfDeath?.Killer is not { } killer || !killer.IsOurCrew()) continue;
-            // 10 mk per 100 of the enemy's vitality: a crawler 10, a mudraptor ~25, a hammerhead ~100; at most 200.
-            var bonus = Math.Clamp(BonusBase * (int)Math.Round(dead.MaxVitality / 100f), BonusBase, BonusMax);
+            // A flat 10 mk per enemy to each player security officer, paid from the Defence Fund at the next stop with the salary.
             var guards = Players.Where(p => p.HasJob("securityofficer")).ToList();
             if (guards.Count == 0) continue;
-            var paid = guards.Where(g => campaign.Bank.TryDeduct(bonus)).ToList();
-            foreach (var g in paid) g.Wallet.Give(bonus);
-            if (paid.Count == 0) continue;
-            var line = $"премия за уничтожение — {Ustav.ContactName(dead)}: по {bonus} мк гвардейцам ({string.Join(", ", paid.Select(g => g.Name))})";
-            print($"казна: {line}", Color.LightGreen);
-            (Security.Bots().FirstOrDefault() ?? Captain.Bot())?.Report($"Начислена {line}.", channel: Channel.Guard,
-                identifier: $"ntcslogistics.bonus.{dead.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            Defense.Kill(guards);
+            print($"казна: уничтожен {Ustav.ContactName(dead)} — по {Defense.KillPay} мк гвардейцам к выплате на стоянке ({string.Join(", ", guards.Select(g => g.Name))})", Color.LightGreen);
         }
         hostiles.RemoveWhere(c => c.Removed);
 
@@ -132,6 +126,28 @@ internal static class Treasury
             if (pay <= 0 || !campaign.Bank.TryDeduct(pay)) continue;
             cutter.Wallet.Give(pay);
             print($"казна: {cutter.Name} добыл {mineral.Name} — {pay} мк (10% цены) из общего банка", Color.LightGreen);
+        }
+    }
+
+    /// <summary>
+    /// The captain paid the shipyard for the hull: every player mechanic is fined half that sum (as far as his wallet goes) into the
+    /// bank — the holes were theirs to weld. Bots pay nothing.
+    /// </summary>
+    internal static IEnumerable<string> HullFine(CampaignMode campaign, int cost)
+    {
+        if (!Wallets || cost <= 0) yield break;
+        var fine = cost / 2;
+        foreach (var m in Players.Where(p => p.HasJob("mechanic")).ToList())
+        {
+            var amount = Math.Min(fine, m.Wallet.Balance);
+            if (amount <= 0 || !m.Wallet.TryDeduct(amount))
+            {
+                yield return $"казна: механику {m.Name} штраф {fine} мк за ремонт корпуса — на счёте пусто";
+                continue;
+            }
+            campaign.Bank.Give(amount);
+            Ustav.Notice(m, $"Штраф {amount} мк — половина ремонта корпуса ({cost} мк) на верфи: пробоины не заделаны.");
+            yield return $"казна: механик {m.Name} — штраф {amount} из {fine} мк (50% ремонта корпуса {cost} мк) в общий банк";
         }
     }
 

@@ -52,12 +52,10 @@ internal static class Security
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
     internal static void OnAttacked(Character victim, Character attacker)
     {
-        if (attacker.IsBot || attacker.HasJob(Job) || sentenced.Contains(attacker))
-        {
-            log($"СБ: удар {attacker.Name} → {victim.Name} не разбирается: {(attacker.IsBot ? "бьёт бот" : attacker.HasJob(Job) ? "бьёт сам СБшник" : "уже осуждён в этом раунде")}", null);
-            return;
-        }
+        if (attacker.IsBot) return;   // a bot in psychosis is disarmed, not tried
+        if (sentenced.Contains(attacker)) { log($"СБ: {attacker.Name} уже осуждён в этом раунде", null); return; }
         var now = Timing.TotalTime;
+        if (LawfulForce(attacker, victim, now)) { log($"СБ: {attacker.Name} применил силу к {victim.Name} по службе — не нарушение", null); return; }
         var selfDefence = StruckFirst(victim, attacker, now);
         Hit(attacker, victim, now);
         if (selfDefence) return;
@@ -70,10 +68,22 @@ internal static class Security
     /// <summary>A crew member killed by a player (from the death record): the card is taken at once, no warnings.</summary>
     internal static void OnKilled(Character victim, Character killer)
     {
-        if (killer.IsBot || killer.HasJob(Job) || sentenced.Contains(killer)) return;
-        if (StruckFirst(victim, killer, Timing.TotalTime)) return;
+        if (killer.IsBot || sentenced.Contains(killer)) return;
+        if (LawfulForce(killer, victim, Timing.TotalTime) || StruckFirst(victim, killer, Timing.TotalTime))
+        {
+            log($"СБ: смерть {victim.Name} от {killer.Name} — самооборона или задержание, не убийство", null);
+            return;
+        }
         Strike(killer, victim, killed: true);
     }
+
+    /// <summary>
+    /// A security officer (a player too) may use force on an offender: someone sentenced or held, handcuffed, drunk, or who attacked
+    /// the crew in the last minute. Any other blow by an officer is judged like anyone's — the job is no licence.
+    /// </summary>
+    private static bool LawfulForce(Character attacker, Character victim, double now) => attacker.HasJob(Job)
+        && (sentenced.Contains(victim) || victim.IsHandcuffed || Sobering.IsHeld(victim) || Blood.Strength(victim, "drunk") >= 40
+            || lastIncident.TryGetValue(victim, out var t) && now - t < 60);
 
     /// <summary>
     /// A fight between two people starts with the first blow and lasts while blows keep coming (30 s of quiet ends it). Hitting
@@ -334,13 +344,13 @@ internal static class Security
             var have = Item.ItemList.Count(i => i.Condition > 1 && !loaderItems.Contains(i) && loader.CanBeContained(i.Prefab) && Shop.Aboard(i, sub));
             if (have >= want) { yield return $"стоянка, боеприпасы: «{loader.Item.Name}» — {have} из {want}, хватает"; continue; }
             var bought = Shop.Buy(campaign, p => loader.CanBeContained(p), want - have, urgent: have == 0,
-                p => Entity.Spawner?.AddItemToSpawnQueue(p, loader.Item.WorldPosition, onSpawned: Census.MarkOwned));
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, loader.Item.WorldPosition, onSpawned: Census.MarkOwned), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
             if (bought is null) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» ({have} из {want}) на станции ничего нет";
-            else if (bought.Value.Count == 0) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» нужно ещё {want - have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
+            else if (bought.Value.Count == 0) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» нужно ещё {want - have}, но в Фонде обороны не хватает ({Defense.Fund} мк)";
             else
             {
                 Bought.Add($"{bought.Value.Name} — {bought.Value.Count} — оборона — {(have == 0 ? "критично" : "важно")}");
-                yield return $"стоянка, боеприпасы: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк (для «{loader.Item.Name}», было {have} из {want}) — лежат у заряжателя";
+                yield return $"стоянка, боеприпасы: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк из Фонда обороны (для «{loader.Item.Name}», было {have} из {want}) — лежат у заряжателя";
             }
         }
     }
@@ -362,14 +372,14 @@ internal static class Security
         foreach (var person in crew.Where(c => c.Inventory.FindItem(i => i.HasTag(weapon), recursive: true) is null))
         {
             var gun = Shop.Buy(campaign, p => p.Identifier == "revolver", 1, urgent: false,
-                p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
             if (gun is not { Count: > 0 })
             {
-                yield return gun is null ? "стоянка, оружие: револьверов на станции нет" : $"стоянка, оружие: на револьвер нет денег сверх запаса {Budget.BankReserve} мк";
+                yield return gun is null ? "стоянка, оружие: револьверов на станции нет" : $"стоянка, оружие: на револьвер в Фонде обороны не хватает ({Defense.Fund} мк)";
                 break;
             }
             var rounds = Shop.Buy(campaign, p => p.Identifier == "revolverround", 6 * HandLoads, urgent: true,
-                p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
             Bought.Add($"револьвер — 1 — личное оружие ({person.Name}) — важно");
             yield return $"стоянка, оружие: {person.Name} был без оружия — выдан револьвер и патронов: {rounds?.Count ?? 0} ({gun.Value.Paid + (rounds?.Paid ?? 0)} мк)";
         }
@@ -384,14 +394,14 @@ internal static class Security
                 var have = person.Inventory.FindAllItems(i => i != gun && magazine.CanBeContained(i.Prefab), recursive: true).Count;
                 if (have >= want) continue;
                 var bought = Shop.Buy(campaign, p => magazine.CanBeContained(p), want - have, urgent: have == 0,
-                    p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory));
+                    p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
                 if (bought is { Count: > 0 } b)
                 {
                     Bought.Add($"{b.Name} — {b.Count} — личное оружие ({person.Name}) — {(have == 0 ? "критично" : "важно")}");
                     yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» куплено {b.Name} ×{b.Count} за {b.Paid} мк (было {have} из {want})";
                 }
                 else if (bought is { Count: 0 })
-                    yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» нужно ещё {want - have}, но нет денег сверх запаса {Budget.BankReserve} мк";
+                    yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» нужно ещё {want - have}, но в Фонде обороны не хватает ({Defense.Fund} мк)";
             }
         }
     }
