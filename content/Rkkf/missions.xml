@@ -26,6 +26,7 @@
     ShowCompletionState="false"
     ShowOnMap="false"
     ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
     CampaignOnly="true">
     <SubmarineTypes>
       <Submarine path="%ModDir%/Rkkf/Subs/Комарик.sub" preferreddifficulty="50"/>
@@ -81,6 +82,7 @@
     ShowCompletionState="false"
     ShowOnMap="false"
     ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
     CampaignOnly="true">
     <SubmarineTypes>
       <Submarine path="%ModDir%/Rkkf/Subs/ЖУЧАРА-K2.sub" preferreddifficulty="50"/>
@@ -135,6 +137,7 @@
     ShowCompletionState="false"
     ShowOnMap="false"
     ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
     CampaignOnly="true">
     <SubmarineTypes>
       <Submarine path="%ModDir%/Rkkf/Subs/Сейманус-19-M4-3-K.sub" preferreddifficulty="50"/>

@@ -181,12 +181,21 @@ internal static class Rkkf
         clock += deltaTime;
         if (clock < SpawnInterval) return;
         clock = 0;
-        Spawn(null, print);
+        var result = Spawn(null, print);
+        if (active is not null) return;
+        // It did not come out: say why — on the radio too, since in multiplayer the console that prints it is the server's —
+        // and try again in a minute.
+        print(result, Color.Orange);
+        (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
+            ?.Speak($"[РККФ, диагностика] {result}", identifier: "ntcslogistics.rkkfspawnfail".ToIdentifier(), minDurationBetweenSimilar: 120);
+        clock = SpawnInterval - 60;
     }
 
     private static IEnumerable<SubmarineEncounterMission> Waiting() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
         .OfType<SubmarineEncounterMission>()
-        .Where(m => m.Prefab.Tags.Contains(Tag) && m.MissionSub is { } s && Hidden(s));
+        .Where(m => m.Prefab.Tags.Contains(Tag) && m.MissionSub is not null)
+        // Hidden ones first; one the game itself already put into the level (not hidden) can still be taken over.
+        .OrderBy(m => Hidden(m.MissionSub!) ? 0 : 1);
 
     /// <summary>Hidden = parked above the level, where the game keeps encounter subs that start hidden.</summary>
     internal static bool Hidden(Submarine sub) => Level.Loaded is { } level && sub.WorldPosition.Y > level.Size.Y;
@@ -198,8 +207,16 @@ internal static class Rkkf
         var waiting = Waiting().ToList();
         if (which is not null) waiting = waiting.Where(m => m.Prefab.Identifier.Value.Contains(which, StringComparison.OrdinalIgnoreCase)
             || (m.MissionSub?.Info?.Name ?? "").Contains(which, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (waiting.Count == 0) return "РККФ: на уровне нет скрытых подлодок РККФ (нужен маршрут между станциями и включённые пакеты подлодок)";
-        var mission = waiting[random.Next(waiting.Count)];
+        if (waiting.Count == 0)
+        {
+            var any = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Where(m => m.Prefab.Tags.Contains(Tag)).ToList();
+            return any.Count == 0
+                ? "РККФ: на этом уровне нет задания РККФ (оно ставится на маршрут, когда на аванпосте выбран следующий пункт)"
+                : $"РККФ: задание есть ({any[0].Prefab.Identifier}), но его подлодка не загрузилась — нет файла подлодки в моде (переустанови через deploy.ps1)";
+        }
+        var hidden = waiting.Where(m => Hidden(m.MissionSub!)).ToList();
+        var pool = hidden.Count > 0 ? hidden : waiting;
+        var mission = pool[random.Next(pool.Count)];
         RkkfVisit? visit = mission.Prefab.Identifier.Value switch
         {
             "rkkfkomarik" => new KomarikVisit(mission, print),
@@ -208,7 +225,7 @@ internal static class Rkkf
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
-        if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень";
+        if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень — {visit.Failure}";
         active = visit;
         visitedThisRound = true;
         var line = $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
@@ -299,8 +316,14 @@ internal abstract class RkkfVisit
                 if (attacker is not null && attacker.IsOurCrew() && result.Damage > 0) Rkkf.Offend(attacker, c, Rkkf.Log);
             };
         Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
-        return Helm is not null && Place();
+        if (Helm is null) { Failure = "на подлодке нет штурвала (навигационного терминала), вести её нечем"; return false; }
+        if (Rkkf.MainPath().Count < 2) { Failure = "на уровне нет главного прохода (точек пути), некуда ставить"; return false; }
+        if (!Place()) { Failure = "не нашлось места на главном проходе (нужно 150+ м от нас)"; return false; }
+        return true;
     }
+
+    /// <summary>Why <see cref="Start"/> failed, for the report.</summary>
+    internal string Failure { get; private set; } = "";
 
     /// <summary>Puts the sub into the level; false if there is no room.</summary>
     protected abstract bool Place();
