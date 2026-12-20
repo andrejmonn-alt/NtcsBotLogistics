@@ -527,6 +527,12 @@ internal abstract class RkkfVisit
             }
         }
         if (turned > 0) Print($"РККФ: «{Name}» — включено рубильников и реле двигателей: {turned}", Color.LightBlue);
+
+        // And in case the wiring still keeps them dead (a switch through logic or a panel): the RKKF's engines run without power
+        // from the grid (an engine with no minimum voltage gives full thrust whatever its supply).
+        foreach (var engine in Item.ItemList.Where(i => i.Submarine == Sub).SelectMany(i => i.Components).OfType<Powered>()
+                     .Where(c => c.GetType().Name == "Engine"))
+            engine.MinVoltage = 0;
     }
 
     private readonly Dictionary<Door, double> openedFor = new();
