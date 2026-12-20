@@ -86,7 +86,13 @@ internal static class Mechanic
         if (Submarine.MainSub is not { } sub) { line = "нет подлодки"; return false; }
         // "Idle" includes his standing fix-leaks order with nothing to fix (leaks are checked below): before, that order alone
         // made him count as busy, so he never went out.
-        if (!force && manager.CurrentObjective is not (null or AIObjectiveIdle or AIObjectiveFixLeaks)) { line = $"{mechanic.Name} занят"; return false; }
+        // The first mechanic is the crew's miner: mining comes before everything but emergencies (fire, flooding, combat,
+        // a leak to weld — priority 80 and up, or a leak to weld). The others go only when they have nothing else to do.
+        var miner = Bots().FirstOrDefault() == mechanic;
+        var busy = miner
+            ? manager.CurrentObjective is { } cur && (cur.Priority >= 80 || cur is AIObjectiveFixLeak)
+            : manager.CurrentObjective is not (null or AIObjectiveIdle or AIObjectiveFixLeaks);
+        if (!force && busy) { line = $"{mechanic.Name} занят"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста минералов нет"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
@@ -179,8 +185,10 @@ internal sealed class MiningObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        // Outside, a little higher: a diver should not drift off to small chores in open water.
-        var basePriority = character.Submarine is null ? 30 : FabricateObjective.JobPriority;
+        // The crew's miner (first mechanic) puts mining above orders and chores; the others outside a little higher than inside,
+        // so a diver does not drift off to small chores in open water.
+        var miner = home == Submarine.MainSub && Mechanic.Bots().FirstOrDefault() == character;
+        var basePriority = miner ? 72 : character.Submarine is null ? 30 : FabricateObjective.JobPriority;
         Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, basePriority);
         return Priority;
     }

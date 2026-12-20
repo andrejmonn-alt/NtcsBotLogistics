@@ -15,7 +15,7 @@ internal static class Navigator
     private const string Job = "assistant";
     private const float Interval = 2;
     /// <summary>Within 25 m of a mission point the sub has arrived.</summary>
-    private const float Arrive = 2500;
+    private const float Arrive = 1200;
     /// <summary>Monsters within 80 m are reported.</summary>
     private const float ContactRange = 8000;
 
@@ -88,10 +88,13 @@ internal static class Navigator
         if (mode == "point-hold" && target is { } held && points.Any(p => Vector2.Distance(p.Pos, held) < 1500)) return ("point-hold", held, targetLabel);
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
-        var close = Vector2.Distance(next.Pos, sub.WorldPosition) < Arrive || Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 1500;
-        // The autopilot stops short when the point is inside rock: slow for 30 s within 60 m counts as arrived too.
-        stuckSeconds = sub.Velocity.Length() < 0.5f ? stuckSeconds + Interval : 0;
-        if (close || (stuckSeconds > 30 && Vector2.Distance(next.Pos, sub.WorldPosition) < 6000)) return ("point-hold", next.Pos, next.Label);
+        var dist = Vector2.Distance(next.Pos, sub.WorldPosition);
+        stuckSeconds = sub.Velocity.Length() < 0.3f ? stuckSeconds + Interval : 0;
+        // At the point (12 m), or wedged on the way in for 15 s: hold there.
+        if (dist < Arrive || (mode == "point-close" && stuckSeconds > 15)) return ("point-hold", next.Pos, next.Label);
+        // At the main passage next to the point: from there straight in towards it, slowly (the autopilot will not leave the passage).
+        if (mode == "point-close" || Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 1500) return ("point-close", next.Pos, next.Label);
+        if (stuckSeconds > 30 && dist < 6000) return ("point-hold", next.Pos, next.Label);
         return ("point-go", next.Pos, next.Label);
     }
 
@@ -118,6 +121,12 @@ internal static class Navigator
         // change the destination ("override"), so on his own he would only keep holding wherever the sub was.
         switch (option)
         {
+            case "maintainposition" when wanted == "point-close" && point is { } closeIn:
+                // Hold-position control towards a point 10 m short of the mission point: it slows down as it gets there.
+                var toward = closeIn - sub.WorldPosition;
+                steering.SetMaintainPosition();
+                steering.PosToMaintain = toward.Length() > 1000 ? closeIn - Vector2.Normalize(toward) * 1000 : sub.WorldPosition;
+                break;
             case "maintainposition":
                 if (changed) steering.PosToMaintain = null;   // hold where the sub is now, not at the point (it may be inside a wall)
                 steering.SetMaintainPosition();
@@ -142,6 +151,7 @@ internal static class Navigator
         {
             "point-go" => $"Идём к точке задания «{label}», {(int)(Vector2.Distance(point!.Value, sub.WorldPosition) / 100)} м.",
             "point-hold" => $"На точке «{label}». Держу позицию, пока задание там не выполнено.",
+            "point-close" => $"У точки «{label}»: схожу с прохода, подхожу ближе малым ходом.",
             "destination" => mode is "point-hold" or "point-go" ? "Точек заданий больше нет — идём к пункту назначения." : "Идём к пункту назначения.",
             _ => $"Стоим: {label}.",
         };

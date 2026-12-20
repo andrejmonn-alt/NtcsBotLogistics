@@ -39,6 +39,8 @@ internal static class Rkkf
 
     internal static void OnRoundStarted()
     {
+        diagnosed = false;
+        roundTime = 0;
         clock = 0;
         active = null;
         visitedThisRound = false;
@@ -79,6 +81,29 @@ internal static class Rkkf
     }
 
     private static float tick;
+    private static float roundTime;
+    private static bool diagnosed;
+
+    /// <summary>
+    /// Why there is no RKKF sub on this level, if there is none: said on the radio once per level (in multiplayer the console is
+    /// the server's), 20 s into a route level.
+    /// </summary>
+    internal static string? Diagnose()
+    {
+        var campaign = GameMain.GameSession?.Campaign;
+        if (campaign is null) return "не кампания";
+        if (campaign.GetFaction("rkkf".ToIdentifier()) is null)
+            return "фракция РККФ не загружена — файл Rkkf/factions.xml не прочитан (мод не переустановлен или пакет выключен)";
+        if (!MissionPrefab.Prefabs.Any(m => m.Tags.Contains("rkkfencounter".ToIdentifier())))
+            return "задания РККФ не загружены — файл Rkkf/missions.xml не прочитан";
+        var missions = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).OfType<SubmarineEncounterMission>()
+            .Where(m => m.Prefab.Tags.Contains(Tag)).ToList();
+        if (missions.Count == 0)
+            return "игра не добавила подлодку РККФ на этот уровень (подлодки добавляются только на новые маршруты после установки мода)";
+        if (missions.All(m => m.MissionSub is null))
+            return $"подлодка РККФ ({missions[0].Prefab.Identifier}) не загрузилась — нет файла подлодки в моде (переустанови мод через deploy.ps1)";
+        return null;
+    }
 
     /// <summary>The console output (set on every update), for messages from event handlers.</summary>
     internal static Action<string, Color?> Log { get; private set; } = (_, _) => { };
@@ -93,6 +118,18 @@ internal static class Rkkf
         tick = 0;
         if (GameMain.GameSession?.Campaign is null || Submarine.MainSub is null || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
             return;
+        roundTime += deltaTime;
+        if (!diagnosed && roundTime > 20)
+        {
+            diagnosed = true;
+            if (Diagnose() is { } problem)
+            {
+                print($"РККФ, диагностика: {problem}", Color.Orange);
+                (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
+                    ?.Speak($"[РККФ, диагностика] {problem}.", identifier: "ntcslogistics.rkkfdiag".ToIdentifier(), minDurationBetweenSimilar: 60);
+            }
+            else print($"РККФ: на уровне есть подлодка, выйдет через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста", Color.LightBlue);
+        }
         if (active is not null)
         {
             active.Update(deltaTime);
@@ -140,6 +177,7 @@ internal static class Rkkf
 
     internal static IEnumerable<string> Describe()
     {
+        if (Diagnose() is { } problem) yield return $"диагностика: {problem}";
         yield return $"РККФ: отношения — {StanceNames[(int)Current]} (обида {Grudge}{(AtWar ? ", война закреплена" : "")})";
         yield return active is not null ? $"в игре: «{active.Name}» — {active.State}"
             : visitedThisRound ? "на этом уровне РККФ уже был (один визит за уровень; ntcslog rkkf spawn — вызвать ещё раз для проверки)"

@@ -40,12 +40,20 @@ internal static class Engineer
         if (Submarine.MainSub is not { } sub) return;
         Airlocks.Update(sub, print);
 
+        // Refuelling first (one engineer does it): no fuel, no power for anything else.
+        var reactor = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Reactor>() is not null)
+            .Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null);
+        if (reactor is not null && RefuelObjective.Needed(reactor, sub)
+            && !Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is RefuelObjective))
+            && Bots().FirstOrDefault()?.AIController is HumanAIController refueller)
+            refueller.ObjectiveManager.AddObjective(new RefuelObjective(refueller.Character, refueller.ObjectiveManager, reactor));
+
         var taken = Bots().SelectMany(Repairing).ToHashSet();
         foreach (var engineer in Bots())
         {
             if (engineer.AIController is not HumanAIController ai) continue;
             DropReactorOrder(engineer);
-            if (ai.ObjectiveManager.Objectives.Any(o => o is EngineerRepairObjective)) continue;
+            if (ai.ObjectiveManager.Objectives.Any(o => o is EngineerRepairObjective or RefuelObjective)) continue;
 
             var broken = Broken(sub, engineer).FirstOrDefault(i => !taken.Contains(i));
             if (broken is null) continue;
@@ -161,5 +169,97 @@ internal sealed class EngineerRepairObjective : AIObjective
     {
         base.Reset();
         repair = null;
+    }
+}
+
+/// <summary>
+/// The engineer refuels the reactor: spent rods (condition 0) come out — into the deconstructor when there is a powered one, so
+/// they are recycled, otherwise into his pockets — and a fresh rod from the sub's stock goes in. Started when the reactor holds a
+/// spent rod, or its fuel is nearly gone.
+/// </summary>
+internal sealed class RefuelObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics refuel".ToIdentifier();
+    private readonly ItemContainer reactor;
+    private readonly Queue<(Item Rod, ItemContainer? From, ItemContainer? To)> moves = new();
+    private Deconstructor? deconstructor;
+    private AIObjectiveMoveItem? move;
+    private bool planned;
+    private float elapsed;
+
+    internal RefuelObjective(Character character, AIObjectiveManager manager, ItemContainer reactor)
+        : base(character, manager, priorityModifier: 1) => this.reactor = reactor;
+
+    /// <summary>Spent rods in the reactor, or fuel nearly gone (all rods together below 15%), with a fresh rod aboard.</summary>
+    internal static bool Needed(ItemContainer reactor, Submarine sub)
+    {
+        var rods = reactor.Inventory.AllItems.Where(IsRod).ToList();
+        var spent = rods.Any(r => r.Condition <= 0);
+        var low = rods.Where(r => r.Condition > 0).Sum(r => r.ConditionPercentage) < 15;
+        return spent || (low && FreshRod(reactor, sub) is not null);
+    }
+
+    private static bool IsRod(Item i) => Engineer.FuelRods.Contains(i.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase);
+
+    private static Item? FreshRod(ItemContainer reactor, Submarine sub) => Item.ItemList
+        .Where(i => IsRod(i) && i.Condition > 0 && i.ParentInventory != reactor.Inventory && Shop.Aboard(i, sub)
+            && i.GetRootInventoryOwner() is not Character { IsBot: false })   // not out of a player's pocket
+        .OrderByDescending(i => i.Condition).FirstOrDefault();
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        // Above orders and his repairs of single machines: no fuel means no power for anything.
+        Priority = Abandon || IsCompleted ? 0 : 77;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (elapsed > 240) { Abandon = true; return; }
+        if (subObjectives.Any()) return;
+        if (!planned) Plan();
+        if (moves.Count == 0) { Finish(); return; }
+        var (rod, from, to) = moves.Peek();
+        TryAddSubObjective(ref move,
+            constructor: () => new AIObjectiveMoveItem(character, rod, objectiveManager, sourceContainer: from, targetContainer: to) { Equip = false },
+            onCompleted: () => { RemoveSubObjective(ref move); moves.Dequeue(); },
+            onAbandon: () => { RemoveSubObjective(ref move); moves.Dequeue(); });
+    }
+
+    private void Plan()
+    {
+        planned = true;
+        var sub = character.Submarine ?? Submarine.MainSub;
+        deconstructor = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Deconstructor>())
+            .FirstOrDefault(d => d is { HasPower: true, InputContainer: not null });
+        var spent = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition <= 0).ToList();
+        foreach (var rod in spent) moves.Enqueue((rod, reactor, deconstructor?.InputContainer));
+        if (sub is not null && FreshRod(reactor, sub) is { } fresh)
+            moves.Enqueue((fresh, fresh.ParentInventory?.Owner is Item box ? box.GetComponent<ItemContainer>() : null, reactor));
+        character.Report(spent.Count > 0
+                ? $"Перезарядка реактора: выгружаю отработанные стержни ({spent.Count}){(deconstructor is not null ? " на утилизацию в деконструктор" : "")}, ставлю свежий."
+                : "Топливо реактора на исходе — ставлю свежий стержень.",
+            identifier: "ntcslogistics.refuel".ToIdentifier(), minDurationBetweenSimilar: 60);
+    }
+
+    private void Finish()
+    {
+        if (deconstructor is { IsActive: false } d && d.InputContainer.Inventory.AllItems.Any(IsRod))
+            d.SetActive(active: true, user: character, createNetworkEvent: true);
+        IsCompleted = true;
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        move = null;
     }
 }

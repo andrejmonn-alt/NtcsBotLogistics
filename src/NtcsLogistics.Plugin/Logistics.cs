@@ -58,6 +58,7 @@ internal sealed class Logistics
         Psychosis.Reset();
         Readiness.Reset();
         Rkkf.OnRoundStarted();
+        Treasury.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -79,6 +80,7 @@ internal sealed class Logistics
         Psychosis.Update(deltaTime, print);
         Readiness.Update(deltaTime, print);
         Rkkf.Update(deltaTime, print);
+        Treasury.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

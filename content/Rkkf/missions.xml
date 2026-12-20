@@ -3,7 +3,7 @@
   <!--
     Комарик — челнок снабжения РККФ. Starts hidden above the level; the plugin brings it in, it hails the crew by the charter
     (art. 26), docks on top of the sub and, depending on relations, drops supplies, just stands by, searches the sub, or attacks.
-    The sub file comes from the "Комарик" package (LocalMods/Комарик), which must be enabled too.
+    The sub file is copied into this mod by tools/deploy.ps1 from LocalMods (see Rkkf/subs.txt).
   -->
   <SubmarineEncounterMission
     type="Encounter"
@@ -27,7 +27,7 @@
     ShowOnMap="false"
     CampaignOnly="true">
     <SubmarineTypes>
-      <Submarine path="%ModDir:Комарик%/Комарик.sub" preferreddifficulty="50"/>
+      <Submarine path="%ModDir%/Rkkf/Subs/Комарик.sub" preferreddifficulty="50"/>
     </SubmarineTypes>
     <Characters>
       <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
@@ -81,7 +81,7 @@
     ShowOnMap="false"
     CampaignOnly="true">
     <SubmarineTypes>
-      <Submarine path="%ModDir:ЖУЧАРА-K2%/ЖУЧАРА-K2.sub" preferreddifficulty="50"/>
+      <Submarine path="%ModDir%/Rkkf/Subs/ЖУЧАРА-K2.sub" preferreddifficulty="50"/>
     </SubmarineTypes>
     <Characters>
       <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
@@ -134,7 +134,7 @@
     ShowOnMap="false"
     CampaignOnly="true">
     <SubmarineTypes>
-      <Submarine path="%ModDir:Сейманус-19-M4-3-K%/Сейманус-19-M4-3-K.sub" preferreddifficulty="50"/>
+      <Submarine path="%ModDir%/Rkkf/Subs/Сейманус-19-M4-3-K.sub" preferreddifficulty="50"/>
     </SubmarineTypes>
     <Characters>
       <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>

@@ -477,6 +477,8 @@ internal sealed class EscortObjective : AIObjective
     internal Character Target { get; }
 
     private AIObjectiveGoTo? follow;
+    private AIObjectiveGetItem? getGun;
+    private bool armed;
     private float inside;
 
     internal EscortObjective(Character character, AIObjectiveManager manager, Character target)
@@ -503,6 +505,20 @@ internal sealed class EscortObjective : AIObjective
     {
         inside = Target.Submarine is not null ? inside + deltaTime : 0;
         if (inside > 5) { IsCompleted = true; return; }
+        if (subObjectives.Any()) return;
+        // Never out there unarmed: a gun from the sub first (once).
+        if (!armed)
+        {
+            armed = true;
+            if (Psychosis.Gun(character) is null && character.Submarine is not null)
+            {
+                TryAddSubObjective(ref getGun,
+                    constructor: () => new AIObjectiveGetItem(character, new[] { "gun".ToIdentifier(), "weapon".ToIdentifier() }, objectiveManager, equip: true),
+                    onCompleted: () => RemoveSubObjective(ref getGun),
+                    onAbandon: () => RemoveSubObjective(ref getGun));
+                return;
+            }
+        }
         TryAddSubObjective(ref follow,
             constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager, repeat: true) { AllowGoingOutside = true, CloseEnough = 200 },
             onCompleted: () => RemoveSubObjective(ref follow),
@@ -513,6 +529,7 @@ internal sealed class EscortObjective : AIObjective
     {
         base.Reset();
         follow = null;
+        getGun = null;
     }
 }
 

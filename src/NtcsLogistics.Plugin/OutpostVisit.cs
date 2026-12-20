@@ -68,6 +68,7 @@ internal sealed class OutpostVisit
     private void RolePurchases()
     {
         if (GameMain.GameSession?.Campaign is not { } campaign || !HasStores(campaign)) return;
+        foreach (var line in Treasury.Tax(campaign)) print(line, Color.LightGreen);
         Security.Bought.Clear();
         if (Engineer.BuyFuel(campaign) is { } fuel) print(fuel, null);
         foreach (var line in Security.BuyAmmo(campaign)) print(line, null);

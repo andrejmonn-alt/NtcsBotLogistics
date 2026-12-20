@@ -22,6 +22,29 @@ if ((Test-Path $dest) -and -not (Select-String -Path "$dest\filelist.xml" -Patte
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 New-Item -ItemType Directory -Force "$dest\bin\Client", "$dest\bin\Server" | Out-Null
 Copy-Item "$root\content\*" $dest -Recurse -Force
+# RKKF submarines: copied from their own packages in LocalMods (always the latest version you saved in the editor) as
+# non-player subs of this mod, so they need not be enabled and multiplayer clients get them with this mod.
+$subList = Join-Path $root 'content\Rkkf\subs.txt'
+$subLines = @()
+if (Test-Path $subList) {
+    New-Item -ItemType Directory -Force "$dest\Rkkf\Subs" | Out-Null
+    foreach ($line in [System.IO.File]::ReadAllLines($subList, [System.Text.Encoding]::UTF8)) {
+        if (-not $line.Contains('|')) { continue }
+        $folder, $file = $line.Split('|')
+        $src = Join-Path $gameDir "LocalMods\$folder\$file"
+        if (Test-Path -LiteralPath $src) {
+            Copy-Item -LiteralPath $src "$dest\Rkkf\Subs\$file"
+            $subLines += "  <NonPlayerSubmarine file=""%ModDir%/Rkkf/Subs/$file"" />"
+            Write-Host "RKKF sub: $file"
+        } else {
+            Write-Host "RKKF sub not found (skipped): $src"
+        }
+    }
+    $fl = "$dest\filelist.xml"
+    $text = [System.IO.File]::ReadAllText($fl, [System.Text.Encoding]::UTF8).Replace('<!--RKKF-SUBS-->', ($subLines -join "`r`n"))
+    [System.IO.File]::WriteAllText($fl, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
 foreach ($side in 'Client', 'Server') {
     Copy-Item "$root\build\$side\NtcsLogistics.dll", "$root\build\$side\NtcsLogistics.pdb" "$dest\bin\$side\"
 }
