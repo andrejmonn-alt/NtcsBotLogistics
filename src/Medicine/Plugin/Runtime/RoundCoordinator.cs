@@ -186,7 +186,7 @@ internal sealed class RoundCoordinator
     internal IReadOnlyDictionary<int, int> Assignments => assignments;
 
     /// <summary>The medic has a patient open in surgery (priority 80, surgery design §7.3).</summary>
-    internal bool Operating(int medicId) => sessions.Values.Any(s => s.Outcome is null && s.Key.MedicId == medicId && s.Surgery is { WasOpen: true });
+    internal bool Operating(int medicId) => sessions.Values.Any(s => s.Outcome is null && s.Key.MedicId == medicId && s.Surgery is not null);
 
     /// <summary>Seconds since a player had the patient selected (treating, looking or dragging).</summary>
     internal double SincePlayerTouch(int patientId, double now) => lastPlayerTouch.TryGetValue(patientId, out var at) ? now - at : double.PositiveInfinity;

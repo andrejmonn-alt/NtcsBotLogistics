@@ -85,12 +85,16 @@ public sealed class SurgeryPack : IProtocolPack
         // Cardiac tamponade threatens life (NT's default: only the drain during an open surgery cures it); pneumothorax under the needle can wait.
         new("drainage_needed", Tier.R, [BodySite.Torso], [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade], (ctx, _) =>
             ctx.Patient.Max(NtIds.Tamponade) >= Present ? UrgentRepair : NeedsDrain(ctx.Patient) ? DrainNeeded : 0),
-        // NTCS Bot Logistics — infected abdominal cavity (NT: each torso gunshot of 2+ adds 5 at 50% chance). Above 20% antibiotics no longer
-        // stop it: it grows 0.1–0.4/s eating immunity, and from 70% throws sepsis. Only washing the open cavity with saline cures it.
-        new("infected_cavity_mild", Tier.R, [BodySite.Torso], [NtIds.InfectedCavity, NtIds.AfAntibiotics], (ctx, _) =>
-            ctx.Patient.Max(NtIds.InfectedCavity) is var v && v >= Present && v <= CavityAntibioticLimit ? DrainNeeded : 0),
-        new("infected_cavity", Tier.O, [BodySite.Torso], [NtIds.InfectedCavity], (ctx, _) =>
-            ctx.Patient.Max(NtIds.InfectedCavity) is var v && v > CavityAntibioticLimit ? v >= CavitySepsis ? SevereBleed : UrgentRepair : 0),
+        // NTCS Bot Logistics — infected abdominal cavity (NT: a torso gunshot of 2+ adds 5 at 50% chance, unless it hit the heart). It grows
+        // on its own 0.1–0.4/s eating immunity, from 70% throws sepsis; antibiotics only hold it below 20% and cost the kidneys and liver,
+        // so it is not treated with them: washing the open cavity with saline removes it whole, at any level.
+        new("infected_cavity", Tier.O, [BodySite.Torso], [NtIds.InfectedCavity], (ctx, _) => ctx.Patient.Max(NtIds.InfectedCavity) switch
+        {
+            >= CavitySepsis => SevereBleed,
+            > CavityAntibioticLimit => UrgentRepair,
+            >= Present => DrainNeeded,
+            _ => 0,
+        }),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
             Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),

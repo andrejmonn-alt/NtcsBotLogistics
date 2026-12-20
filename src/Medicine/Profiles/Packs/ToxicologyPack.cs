@@ -32,6 +32,9 @@ public sealed class ToxicologyPack : IProtocolPack
             >= 25 => 0.3f,
             _ => 0,
         }),
+        // NTCS Bot Logistics: heart attack (NT damages the heart while it lasts). Only streptokinase removes it (−100, also the transfusion shock).
+        new("heart_attack", Tier.C, [BodySite.Body], [NtIds.HeartAttack], (ctx, _) => ctx.Patient.Body(NtIds.HeartAttack) >= 1 ? 0.85f : 0),
+        new("transfusion_shock", Tier.C, [BodySite.Body], [NtIds.HemotransfusionShock], (ctx, _) => ctx.Patient.Body(NtIds.HemotransfusionShock) >= 5 ? 0.6f : 0),
         // Grows on its own (+0.05/s) and leads to gangrene, neurological and organ damage.
         new("sepsis", Tier.C, [BodySite.Body], [NtIds.Sepsis], (ctx, _) => ctx.Patient.Body(NtIds.Sepsis) switch
         {
@@ -54,13 +57,24 @@ public sealed class ToxicologyPack : IProtocolPack
         Cure("antirad", "radiation_sickness", NtIds.AntiRad, NtIds.RadiationSickness, requiredSkill: 35, failureHarm: 0.05f, redose: 30),
         new()
         {
+            // NT: heartattack −100 and hemotransfusionshock −100, afstreptokinase +50 (blood stops clotting); with a stroke present it worsens
+            // the stroke (+5) and the brain (+10), so never then; nor with heavy bleeding it would keep open.
+            Id = "streptokinase", Treats = ["heart_attack", "transfusion_shock"], ItemIds = [NtIds.Streptokinase],
+            Formula = SkillFormula.VanillaXml, RequiredSkill = 30, Benefit = 0.9f, FailureHarm = 0.05f, ApplySeconds = 2, RedoseSeconds = 60,
+            RequiredAfflictionIds = [NtIds.HeartAttack, NtIds.HemotransfusionShock, NtIds.AfStreptokinase, NtIds.Stroke, NtIds.InternalBleeding, NtIds.ArterialCut],
+            Blocker = ctx => ctx.Patient.Max(NtIds.Stroke) > 0 ? "stroke: streptokinase would worsen it"
+                : ctx.Patient.Max(NtIds.InternalBleeding) >= 10 || ctx.Patient.Max(NtIds.ArterialCut) > 0 ? "heavy bleeding: streptokinase stops clotting"
+                : ctx.Patient.Body(NtIds.AfStreptokinase) > 10 ? "streptokinase still acting" : null,
+            Evidence = e => e.After.Body(NtIds.AfStreptokinase) > e.Before.Body(NtIds.AfStreptokinase) ? ExecutionSignal.Triggered : ExecutionSignal.None,
+        },
+        new()
+        {
             // XML only in NT: afantibiotics +5/s for 10 s (+3 on failure); with it present, sepsis drops 1/s, but kidney and liver suffer
             // (+0.175/s): one dose at a time, never with the previous one acting.
-            // NTCS Bot Logistics: also the infected abdominal cavity up to 20% — NT lets it recede (0.8/s) only under antibiotics and only that far.
-            Id = "antibiotics", Treats = ["sepsis", "infected_cavity_mild"], ItemIds = [NtIds.Antibiotics],
+            Id = "antibiotics", Treats = ["sepsis"], ItemIds = [NtIds.Antibiotics],
             Formula = SkillFormula.VanillaXml, RequiredSkill = 25, Benefit = 0.8f, FailureHarm = 0,
             ApplySeconds = 2, DeliverySeconds = 10, RedoseSeconds = 60, NeedsModProcessing = true,
-            RequiredAfflictionIds = [NtIds.Sepsis, NtIds.AfAntibiotics, NtIds.InfectedCavity],
+            RequiredAfflictionIds = [NtIds.Sepsis, NtIds.AfAntibiotics],
             Blocker = ctx => ctx.Patient.Body(NtIds.AfAntibiotics) > 10 ? "antibiotic still acting" : null,
             Evidence = e => e.After.Body(NtIds.AfAntibiotics) > e.Before.Body(NtIds.AfAntibiotics) ? ExecutionSignal.Triggered : ExecutionSignal.None,
         },

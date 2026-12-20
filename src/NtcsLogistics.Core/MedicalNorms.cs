@@ -14,8 +14,11 @@ public static class MedicalNorms
         ["antibloodloss2"] = 8,   // blood pack O−
         ["ringerssolution"] = 8,
         ["antibiotics"] = 5,
+        ["antibloodloss1"] = 6,   // saline: also washes an infected abdominal cavity
+        ["streptokinase"] = 2,    // heart attack
         // equipment the medic keeps (Neurotrauma; skipped where the game has no such item)
         ["surgerykit"] = 1,      // surgery kit
+        ["antisepticspray"] = 1, // antiseptic sprayer (loaded with saline: washes the abdominal cavity)
         ["bloodanalyzer"] = 1,   // blood analyzer: blood types of the crew
         ["bodybag"] = 2,         // body bags for the dead
     });

@@ -20,8 +20,11 @@ public static class PriorityPolicy
     public const float Urgent = 65;
     public const float Operational = 45;
 
-    /// <summary>Patient opened by the surgery session: above orders (60 to 70), below real danger (100).</summary>
-    public const float OpenSurgery = 80;
+    /// <summary>
+    /// Surgery under way (NTCS Bot Logistics, Семинар: the surgeon leaves nothing half done): above orders, self-care, other patients and
+    /// FindSafety; below only real danger (100).
+    /// </summary>
+    public const float OpenSurgery = 95;
 
     /// <summary>Maintenance: only with a <see cref="Mandate.Full"/> mandate.</summary>
     public const float Maintenance = 20;

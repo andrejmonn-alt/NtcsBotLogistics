@@ -263,6 +263,17 @@ internal static class Captain
             yield return $"капитан, снабжение: {b.Value.Name} ×{b.Value.Count} за {b.Value.Paid} мк ({what}: было {have}, нужно {want})";
         }
 
+        // The medic's surgery kit, at any price (the whole bank): without it no operation is possible. Then what the operations use up.
+        var kits = aboard.Count(i => i.Prefab.Identifier == "surgerykit");
+        foreach (var l in Need("хирургический набор", kits, 1, p => p.Identifier == "surgerykit", urgent: true)) yield return l;
+        foreach (var (id, what, want) in new[] { ("antisepticspray", "антисептический распылитель", 1), ("antibloodloss1", "физраствор", 4),
+                     ("suture", "швы", 16), ("streptokinase", "стрептокиназа", 2) })
+        {
+            if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out _) is false) continue;
+            var have = aboard.Count(i => i.Prefab.Identifier == id);
+            foreach (var l in Need(what, have, want, p => p.Identifier == id, urgent: have == 0 && id == "antibloodloss1")) yield return l;
+        }
+
         var oxygen = aboard.Count(i => i.Prefab.Identifier == "oxygentank");
         foreach (var l in Need("кислородные баллоны", oxygen, 2 * divers, p => p.Identifier == "oxygentank", urgent: oxygen == 0)) yield return l;
         var welding = aboard.Count(i => i.Prefab.Identifier == "weldingfueltank");

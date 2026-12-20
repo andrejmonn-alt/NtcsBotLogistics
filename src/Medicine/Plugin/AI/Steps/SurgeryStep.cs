@@ -91,8 +91,10 @@ internal sealed class SurgeryStep : IStepHandler
             }
         }
 
-        // Fire, water or pressure in the hull: secures and resumes from the patient's state; the lock persists.
-        if (SecureStep.Due(ctx))
+        // Fire, water or pressure in the hull: secures and resumes from the patient's state; the lock persists. NTCS Bot Logistics: only a
+        // danger that kills right here (fire in the hull, lethal pressure, the patient's head under water, a suit without air) stops it.
+        if (SecureStep.Due(ctx) && (SecureStep.SuitNeedsAir(ctx) || ctx.Patient.AnimController.HeadInWater
+                || ctx.Patient.CurrentHull is { } hull && (hull.FireSources.Count > 0 || hull.LethalPressure > 0)))
         {
             Deselect(ctx);
             return StepResult.Advance(SessionStep.Acquire, "danger in the hull during surgery");
