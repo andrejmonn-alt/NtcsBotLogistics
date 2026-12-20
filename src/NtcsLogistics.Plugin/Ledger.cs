@@ -256,6 +256,7 @@ internal static class Ledger
         var element = new XElement(SaveElement, new XAttribute("fund", Fund));
         Justice.Save(element);
         Defense.Save(element);
+        Payroll.Save(element);
         Rkkf.Save(element);
         save.Add(element);
     }
@@ -269,6 +270,7 @@ internal static class Ledger
         if (element is not null && int.TryParse(element.Attribute("fund")?.Value, out var fund)) Fund = fund;
         Justice.Load(element);
         Defense.Load(element);
+        Payroll.Load(element);
         Rkkf.Load(element);
     }
 

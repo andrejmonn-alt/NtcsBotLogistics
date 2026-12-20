@@ -135,6 +135,10 @@ internal static class Treasury
     /// </summary>
     internal static IEnumerable<string> HullFine(CampaignMode campaign, int cost)
     {
+        // Damage a helmsman already paid for (impacts on the rock) is not the mechanics' to pay again.
+        var impacts = Math.Min(cost, Payroll.ImpactCostPaid);
+        Payroll.ImpactCostPaid = 0;
+        cost -= impacts;
         if (!Wallets || cost <= 0) yield break;
         var fine = cost / 2;
         foreach (var m in Players.Where(p => p.HasJob("mechanic")).ToList())

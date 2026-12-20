@@ -82,6 +82,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             {
                 Airlocks.Reset();
                 if (Logistics.RunsAi) Rkkf.OnRoundEnded();
+                if (Logistics.RunsAi) Payroll.OnRoundEnded();
                 if (Logistics.RunsAi && Ledger.OnRoundEnded() is { } line) Print(line, Color.LightGreen);
             });
             hooks.RegisterHook(onRoundEnded);
@@ -160,7 +161,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -238,6 +239,10 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         }
         else if (verb == "outpost" && logistics is not null)
             Print(logistics.Visit.StartTest(), Color.LightBlue);
+        else if (verb == "pay")
+        {
+            foreach (var line in Payroll.Describe()) Print(line, null);
+        }
         else if (verb == "fund")
         {
             if (args.Length > 2 && args[1] == "add" && int.TryParse(args[2], out var add))
