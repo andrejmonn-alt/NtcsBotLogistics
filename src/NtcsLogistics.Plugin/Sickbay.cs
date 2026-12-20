@@ -4,9 +4,17 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// The wounded walk to the medbay themselves (by the medical service's rules): a bot of our crew with a light injury goes when he has
-/// nothing else to do; with a serious one he goes at once, whatever he was doing (but emergencies). On the way he says what hurts, in
-/// his own words. In the medbay he waits for the medic until he is fine (at most 4 minutes).
+/// The wounded, by the medical service's seminar («Вступление и самопомощь», «Травматолог», triage after an attack):
+/// <list type="bullet">
+/// <item>Self-help first: a bleeding wound gets a bandage, an arterial bleed on an arm or leg a tourniquet — from his own pockets.</item>
+/// <item>Signs that cannot wait (arterial bleeding; pale — much blood lost or pressure halved; breathing trouble, air in the chest;
+/// bleeding in the chest or belly; head injury with headache and confusion; a broken leg; a bullet in the torso or head; sepsis,
+/// poisoning, radiation): he does not walk — he stops where he is and calls the medic on the radio until one comes.</item>
+/// <item>Medium injuries, the traumatologist's work (fractures and dislocations of the arms, burns, deep cuts and bites, bleeding, a
+/// bullet in a limb, a foreign body, an infected wound): he walks to the medbay at once.</item>
+/// <item>Light ones (scratches, small burns, pain): to the medbay when he has nothing else to do.</item>
+/// </list>
+/// He says what happened and what hurts, in his own words. In the medbay he waits for the medic until treated (at most 4 minutes).
 /// </summary>
 internal static class Sickbay
 {
@@ -15,35 +23,79 @@ internal static class Sickbay
     /// <summary>After a visit, no new one for 3 minutes (so nobody shuttles back and forth over a scratch).</summary>
     private static readonly Dictionary<Character, double> lastVisit = new();
 
-    internal enum Severity { None, Light, Serious }
+    internal enum Severity { None, Light, Medium, Critical }
 
-    internal static Severity Assess(Character c)
+    internal readonly record struct Assessment(Severity Severity, string Complaint);
+
+    private static float S(Character c, string id) => c.CharacterHealth.GetAfflictionStrengthByIdentifier(id.ToIdentifier());
+
+    private static IEnumerable<(Affliction A, Limb? Limb)> On(Character c, string id) =>
+        c.CharacterHealth.GetAllAfflictions(a => a.Prefab.Identifier == id && a.Strength > 0).Select(a => (a, c.CharacterHealth.GetAfflictionLimb(a)));
+
+    private static bool IsLeg(Limb? l) => l?.type is LimbType.LeftLeg or LimbType.RightLeg or LimbType.LeftFoot or LimbType.RightFoot
+        or LimbType.LeftThigh or LimbType.RightThigh;
+    private static bool IsArm(Limb? l) => l?.type is LimbType.LeftArm or LimbType.RightArm or LimbType.LeftHand or LimbType.RightHand
+        or LimbType.LeftForearm or LimbType.RightForearm;
+    private static bool IsCore(Limb? l) => l?.type is LimbType.Torso or LimbType.Waist or LimbType.Head;
+
+    private static bool Has(Character c, string id, Limb? limb) => limb is not null && c.CharacterHealth.GetAffliction(id.ToIdentifier(), limb) is { Strength: > 0 };
+
+    internal static Assessment Assess(Character c)
     {
-        var findings = Diagnosis.Findings(c);
-        if (findings.Count == 0) return Severity.None;
-        var vitality = c.MaxVitality > 0 ? c.Vitality / c.MaxVitality : 1;
-        var bleeding = findings.Where(a => a.Prefab.Identifier.Value.Contains("bleeding")).Sum(a => a.Strength);
-        return findings[0].Strength >= 40 || bleeding >= 15 || vitality < 0.6f || findings.Count >= 4 ? Severity.Serious : Severity.Light;
+        // Cannot wait.
+        if (S(c, "arterialcut") > 0 || S(c, "carotidarterialcut") > 0 || S(c, "aorticrupture") > 0)
+            return new(Severity.Critical, "Кровь бьёт толчками!");
+        if (S(c, "bloodloss") >= 30 || S(c, "bloodpressure") is > 0 and < 55)
+            return new(Severity.Critical, "Голова кружится, в глазах темнеет, весь бледный.");
+        if (S(c, "pneumothorax") > 0 || S(c, "hypoxemia") >= 20 || S(c, "respiratoryarrest") > 0)
+            return new(Severity.Critical, "Дышать не могу, грудь сдавило.");
+        if (S(c, "tamponade") > 0 || S(c, "internalbleeding") >= 10)
+            return new(Severity.Critical, "Грудь и живот болят, слабость, кашляю.");
+        if (S(c, "neurotrauma") >= 10 || S(c, "concussion") > 0 || S(c, "fracturedskull") > 0 || S(c, "stroke") > 0)
+            return new(Severity.Critical, "Получил по голове — раскалывается, тошнит, путаюсь.");
+        if (S(c, "spinalcordinjury") > 0 || S(c, "fracturedneck") > 0)
+            return new(Severity.Critical, "Спину не чувствую, не двигаюсь.");
+        if (On(c, "fracturedextremity").Any(x => IsLeg(x.Limb) && !Has(c, "plastercast", x.Limb)))
+            return new(Severity.Critical, "Нога сломана, идти не могу.");
+        if (On(c, "gunshotwound").Any(x => IsCore(x.Limb)))
+            return new(Severity.Critical, "Меня подстрелили — в корпус.");
+        if (S(c, "sepsis") >= 5) return new(Severity.Critical, "Жар, трясёт, рана воспалилась.");
+        if (S(c, "cyanidepoisoning") > 0 || S(c, "sufforinpoisoning") > 0 || S(c, "morbusinepoisoning") > 0 || S(c, "deliriuminepoisoning") > 0)
+            return new(Severity.Critical, "Отравился, мутит, всё плывёт.");
+        if (S(c, "radiationsickness") >= 40) return new(Severity.Critical, "Облучился, рвёт.");
+
+        // The traumatologist's work: walk now.
+        if (On(c, "gunshotwound").Any()) return new(Severity.Medium, "Пуля в руку или ногу.");
+        if (On(c, "fracturedextremity").Any()) return new(Severity.Medium, "Кажется, кость сломана.");
+        if (S(c, "dislocation") > 0) return new(Severity.Medium, "Сустав вывихнул, рука не слушается.");
+        if (S(c, "fracturedribs") > 0) return new(Severity.Medium, "Рёбра болят, похоже, треснули.");
+        if (S(c, "burn") >= 20) return new(Severity.Medium, "Сильно обжёгся.");
+        if (S(c, "bitewounds") >= 20) return new(Severity.Medium, "Тварь покусала, глубоко.");
+        if (S(c, "lacerations") >= 20 || S(c, "explosiondamage") >= 20) return new(Severity.Medium, "Сильно порезало.");
+        if (S(c, "bleeding") >= 10) return new(Severity.Medium, "Кровь идёт, не останавливается.");
+        if (S(c, "foreignbody") > 0) return new(Severity.Medium, "Осколок сидит в теле.");
+        if (S(c, "infectedwound") > 0) return new(Severity.Medium, "Рана загноилась.");
+        if (S(c, "severepain") >= 30) return new(Severity.Medium, "Болит, сил нет.");
+
+        // Light.
+        if (Diagnosis.Findings(c).Count > 0) return new(Severity.Light, "Царапины да ушибы, пусть глянут.");
+        return new(Severity.None, "");
     }
 
-    /// <summary>What hurts, as a sailor would say it.</summary>
-    internal static string Complaint(Character c)
+    /// <summary>Self-help from his own pockets: a tourniquet on an arterial bleed of a limb, a bandage on any bleeding or open wound.</summary>
+    private static void SelfHelp(Character c)
     {
-        var ids = Diagnosis.Findings(c).Select(a => a.Prefab.Identifier.Value.ToLowerInvariant()).ToList();
-        bool Has(params string[] parts) => ids.Any(id => parts.Any(id.Contains));
-        if (Has("gunshot")) return "Меня подстрелили.";
-        if (Has("bleeding")) return "Кровь идёт, не останавливается.";
-        if (Has("fracture")) return "Кажется, кость сломана.";
-        if (Has("dislocation")) return "Сустав вывихнул, рука не слушается.";
-        if (Has("bite")) return "Меня покусали.";
-        if (Has("laceration")) return "Порезался сильно.";
-        if (Has("burn")) return "Обжёгся.";
-        if (Has("concussion", "neurotrauma", "headache")) return "Голова кружится, в глазах темно.";
-        if (Has("pain")) return "Болит, сил нет.";
-        if (Has("radiation")) return "Мутит, похоже, облучился.";
-        if (Has("hypoxemia", "oxygenlow", "suffocation")) return "Дышать тяжело.";
-        if (Has("explosion", "blunt", "damage")) return "Зашибся, всё ноет.";
-        return "Что-то мне нехорошо.";
+        var tourniquet = c.Inventory?.FindItem(i => i.Prefab.Identifier == "tourniquet", recursive: true);
+        foreach (var (_, limb) in On(c, "arterialcut").Where(x => (IsArm(x.Limb) || IsLeg(x.Limb)) && !Has(c, "tourniqueted", x.Limb)))
+            if (tourniquet is not null && limb is not null) { tourniquet.ApplyTreatment(c, c, limb); return; }
+        var bandage = c.Inventory?.FindItem(i => i.Prefab.Identifier == "antibleeding1", recursive: true);
+        if (bandage is null) return;
+        foreach (var id in new[] { "bleeding", "lacerations", "bitewounds", "burn", "fracturedextremity", "dislocation" })
+            foreach (var (_, limb) in On(c, id).Where(x => x.Limb is not null && !Has(c, "bandaged", x.Limb) && !Has(c, "bandageddirty", x.Limb)))
+            {
+                bandage.ApplyTreatment(c, c, limb!);
+                return;
+            }
     }
 
     internal static void Update(float deltaTime)
@@ -58,33 +110,42 @@ internal static class Sickbay
         {
             if (c.AIController is not HumanAIController ai) continue;
             var manager = ai.ObjectiveManager;
-            if (manager.Objectives.Any(o => o is SickbayObjective)) continue;
-            if (lastVisit.TryGetValue(c, out var last) && now - last < 180) continue;
-            var severity = Assess(c);
+            var (severity, complaint) = Assess(c);
             if (severity == Severity.None) continue;
-            // Light: only with nothing to do. Serious: at once (the objective's own priority still yields to emergencies).
+            SelfHelp(c);
+            if (manager.Objectives.Any(o => o is SickbayObjective)) continue;
+            if (severity != Severity.Critical && lastVisit.TryGetValue(c, out var last) && now - last < 180) continue;
             if (severity == Severity.Light && manager.CurrentObjective is not (null or AIObjectiveIdle)) continue;
-            if (Logistics.FindMedbay(c) is not { } medbay || c.CurrentHull == medbay) continue;
+            var medbay = Logistics.FindMedbay(c);
+            if (severity != Severity.Critical && (medbay is null || c.CurrentHull == medbay)) continue;
             lastVisit[c] = now;
             manager.AddObjective(new SickbayObjective(c, manager, medbay, severity));
-            c.Report($"{Complaint(c)} {(severity == Severity.Serious ? "Иду в медблок, срочно." : "Загляну в медблок, пока есть минута.")}",
-                channel: Channel.Medic, identifier: $"ntcslogistics.sickbay.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
+            var tail = severity switch
+            {
+                Severity.Critical => "Медика сюда! Сам не дойду.",
+                Severity.Medium => "Иду в медблок.",
+                _ => "Загляну в медблок, пока есть минута.",
+            };
+            c.Report($"{complaint} {tail}", channel: severity == Severity.Critical ? Channel.Emergency : Channel.Medic,
+                identifier: $"ntcslogistics.sickbay.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         }
         lastVisit.Keys.Where(k => k.Removed).ToList().ForEach(k => lastVisit.Remove(k));
     }
 }
 
-/// <summary>Walks to the medbay and waits there until fine (4 minutes at most).</summary>
+/// <summary>
+/// Critical: stays where he is and keeps calling the medic. Otherwise: walks to the medbay and waits there until treated (4 minutes at most).
+/// </summary>
 internal sealed class SickbayObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics sickbay".ToIdentifier();
 
-    private readonly Hull medbay;
+    private readonly Hull? medbay;
     private readonly Sickbay.Severity severity;
     private AIObjectiveGoTo? walk;
-    private float elapsed;
+    private float elapsed, callTimer = 60;
 
-    internal SickbayObjective(Character character, AIObjectiveManager manager, Hull medbay, Sickbay.Severity severity)
+    internal SickbayObjective(Character character, AIObjectiveManager manager, Hull? medbay, Sickbay.Severity severity)
         : base(character, manager, priorityModifier: 1)
     {
         this.medbay = medbay;
@@ -98,8 +159,8 @@ internal sealed class SickbayObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        // Serious: above orders and chores, below the game's emergencies (fire, flooding, combat — 80 and up). Light: just above idling.
-        Priority = Abandon || IsCompleted ? 0 : severity == Sickbay.Severity.Serious ? 72 : 22;
+        // Critical and medium: above orders and chores, below the game's emergencies (fire, flooding, combat — 80 and up). Light: just above idling.
+        Priority = Abandon || IsCompleted ? 0 : severity switch { Sickbay.Severity.Critical => 76, Sickbay.Severity.Medium => 72, _ => 22 };
         return Priority;
     }
 
@@ -108,8 +169,23 @@ internal sealed class SickbayObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (Sickbay.Assess(character) == Sickbay.Severity.None || elapsed > 240) { IsCompleted = true; return; }
-        if (subObjectives.Any()) return;
+        var now = Sickbay.Assess(character);
+        if (now.Severity == Sickbay.Severity.None || (severity != Sickbay.Severity.Critical && elapsed > 240)) { IsCompleted = true; return; }
+        if (severity == Sickbay.Severity.Critical)
+        {
+            // Lies low and calls until the medic comes (the medic's own engine sends him to whoever cannot wait).
+            if (now.Severity != Sickbay.Severity.Critical) { IsCompleted = true; return; }
+            character.AIController.SteeringManager.Reset();
+            callTimer -= deltaTime;
+            if (callTimer <= 0)
+            {
+                callTimer = 60;
+                character.Report($"Медика! {now.Complaint}", channel: Channel.Emergency,
+                    identifier: $"ntcslogistics.callmedic.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 50);
+            }
+            return;
+        }
+        if (subObjectives.Any() || medbay is null) return;
         if (character.CurrentHull == medbay) return;   // waits for the medic
         TryAddSubObjective(ref walk,
             constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager) { CloseEnough = 150 },

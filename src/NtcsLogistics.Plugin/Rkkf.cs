@@ -426,6 +426,7 @@ internal abstract class RkkfVisit
         // Names of the sub's people (on the server; in multiplayer the radio lines carry them, the name tags may keep the old ones).
         RkkfLang.NameCrew(Crew, Lang, Named);
         Rkkf.GrantAccess(Crew);
+        Arm();
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
@@ -471,6 +472,45 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>The autopilot's hold-position control pulls the sub to the point, slowing down as it gets close.</summary>
+    // ---- arms and war ----
+
+    private static readonly HashSet<Character> armed = new();
+    private bool boarded;
+
+    /// <summary>Every Krasnoflotets carries a rifle or a submachine gun with ammunition (given once).</summary>
+    private void Arm()
+    {
+        var rnd = new Random();
+        foreach (var c in Crew.Where(c => !c.IsDead && c.Inventory is not null && armed.Add(c)))
+        {
+            if (c.Inventory.FindItem(i => i.Prefab.Identifier.Value is "rifle" or "smg", recursive: true) is not null) continue;
+            var kit = rnd.Next(2) == 0 ? new[] { "rifle", "riflebullet", "riflebullet", "riflebullet" } : new[] { "smg", "smgmagazine", "smgmagazine" };
+            foreach (var id in kit)
+                if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p)) Entity.Spawner?.AddItemToSpawnQueue(p, c.Inventory);
+        }
+    }
+
+    /// <summary>
+    /// At war: the guards stay on their guns (the commander's ship orders); everyone else but the commander and the medics comes
+    /// aboard our sub armed and shoots our crew; one engineer (or mechanic) goes for our reactor to overload it with fuel rods.
+    /// </summary>
+    protected void War(Submarine us)
+    {
+        if (boarded) return;
+        boarded = true;
+        var gunners = Crew.Where(c => !c.IsDead && c.HasJob("securityofficer"))
+            .Take(Item.ItemList.Count(i => i.Submarine == Sub && i.GetComponent<Turret>() is not null)).ToHashSet();
+        var boarders = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander && !gunners.Contains(c) && !c.HasJob("medicaldoctor")).ToList();
+        var saboteur = boarders.FirstOrDefault(c => c.HasJob("engineer")) ?? boarders.FirstOrDefault(c => c.HasJob("mechanic"));
+        foreach (var b in boarders)
+        {
+            if (b.AIController is not HumanAIController ai) continue;
+            ai.ObjectiveManager.AddObjective(b == saboteur ? new SabotageObjective(b, ai.ObjectiveManager, us) : new BoardObjective(b, ai.ObjectiveManager, us));
+        }
+        if (boarders.Count > 0) Say("boarding");
+        Print($"РККФ: «{Name}» — абордаж: {boarders.Count} человек{(saboteur is not null ? $", диверсант {saboteur.Name} идёт к нашему реактору" : "")}", Color.OrangeRed);
+    }
+
     // ---- distress and mutual aid ----
 
     private bool maydaySent, evacSent, evacReported, beaconSent, aiding;
@@ -840,7 +880,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
         if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
-        if (phase == Phase.Attack) return;
+        if (phase == Phase.Attack) { War(us); return; }
         CrewOrdersOff();
         ArmTurrets();
         Hail(us);
@@ -1028,7 +1068,8 @@ internal sealed class KomarikVisit : RkkfVisit
                 break;
 
             case Phase.Attack:
-                // The crew's own ship orders fight; the visit ends when the crew is gone or we leave the level.
+                // The crew's own ship orders fight; boarders and a saboteur come over; the visit ends when the crew is gone.
+                War(us);
                 break;
         }
     }
@@ -1357,7 +1398,7 @@ internal sealed class SeimanusVisit : RkkfVisit
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
         if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
-        if (phase == Phase.Attack) return;
+        if (phase == Phase.Attack) { War(us); return; }
         CrewOrdersOff();
         ArmTurrets();
         Hail(us);
@@ -1490,7 +1531,6 @@ internal sealed class LegatVisit : RkkfVisit
     private Phase phase;
     private bool hailed;
     private float sortieTimer;
-    private static readonly string[] SortieGear = ["smg", "smgmagazine", "smgmagazine"];
 
     internal LegatVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
 
@@ -1509,10 +1549,6 @@ internal sealed class LegatVisit : RkkfVisit
         var start = Rkkf.StartPoint();
         Sub.SetPosition(start);
         CrewOrdersOff();
-        // The landing parties carry their own guns.
-        foreach (var c in Party)
-            foreach (var id in SortieGear)
-                if (ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p)) Entity.Spawner?.AddItemToSpawnQueue(p, c.Inventory);
         if (StartWar()) { phase = Phase.Attack; return true; }
         Travel(Rkkf.ExitRoad(start));
         phase = Phase.Transit;
@@ -1531,7 +1567,7 @@ internal sealed class LegatVisit : RkkfVisit
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
         if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
-        if (phase == Phase.Attack) return;
+        if (phase == Phase.Attack) { War(us); return; }
         CrewOrdersOff();
         ManAllGuns();
         Hail(us);
@@ -1570,6 +1606,8 @@ internal sealed class LegatVisit : RkkfVisit
         foreach (var c in Party)
         {
             if (c.AIController is not HumanAIController ai || ai.ObjectiveManager.Objectives.Any(o => o is AIObjectiveCombat)) continue;
+            // Only with a suit that holds the depth here: without one the water (and, deep down, the pressure) kills him.
+            if (!HumanAIController.HasDivingSuit(c)) continue;
             var foe = foes.OrderBy(f => Vector2.DistanceSquared(f.WorldPosition, c.WorldPosition)).First();
             ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(c, foe, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
             sent++;
@@ -1698,5 +1736,138 @@ internal static class Practice
         var line = key == "song_forward" && NextSongPart() is { } part ? part : RkkfLang.T(lang, key);
         speaker.Speak($"{RkkfVisit.Rank(speaker)} {speaker.Name}: {line}",
             identifier: $"ntcslogistics.practice.{line.GetHashCode()}".ToIdentifier(), minDurationBetweenSimilar: 120);
+    }
+}
+
+
+/// <summary>At war: over to our sub (through its hatches), then shoots our crew, nearest first.</summary>
+internal sealed class BoardObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics board".ToIdentifier();
+    protected override bool AllowOutsideSubmarine => true;
+    protected override bool AllowInAnySub => true;
+
+    private readonly Submarine target;
+    private AIObjectiveGoTo? go;
+    private AIObjectiveCombat? combat;
+
+    internal BoardObjective(Character character, AIObjectiveManager manager, Submarine target)
+        : base(character, manager, priorityModifier: 1) => this.target = target;
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 86;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        var foe = Character.CharacterList.Where(c => c.IsOurCrew() && c.IsHuman && !c.IsDead && c.Submarine == target)
+            .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (foe is null) { IsCompleted = true; return; }
+        if (character.Submarine != target)
+        {
+            var hull = Hull.HullList.Where(h => h.Submarine == target)
+                .OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
+            if (hull is null) { Abandon = true; return; }
+            TryAddSubObjective(ref go,
+                constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager, getDivingGearIfNeeded: true) { AllowGoingOutside = true, CloseEnough = 100 },
+                onCompleted: () => RemoveSubObjective(ref go),
+                onAbandon: () => { RemoveSubObjective(ref go); Abandon = true; });
+            return;
+        }
+        TryAddSubObjective(ref combat,
+            constructor: () => new AIObjectiveCombat(character, foe, AIObjectiveCombat.CombatMode.Offensive, objectiveManager),
+            onCompleted: () => RemoveSubObjective(ref combat),
+            onAbandon: () => RemoveSubObjective(ref combat));
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        go = null;
+        combat = null;
+    }
+}
+
+/// <summary>
+/// At war: makes for our reactor, stuffs it with fuel rods, turns automatic temperature control off and the fission rate to full,
+/// turbine to nothing — a meltdown unless our engineers get there in time. Then fights on.
+/// </summary>
+internal sealed class SabotageObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics sabotage".ToIdentifier();
+    protected override bool AllowOutsideSubmarine => true;
+    protected override bool AllowInAnySub => true;
+
+    private readonly Submarine target;
+    private AIObjectiveGoTo? go;
+    private bool done;
+
+    internal SabotageObjective(Character character, AIObjectiveManager manager, Submarine target)
+        : base(character, manager, priorityModifier: 1) => this.target = target;
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 87;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        var reactorItem = Item.ItemList.FirstOrDefault(i => i.Submarine == target && i.GetComponent<Reactor>() is not null);
+        if (reactorItem?.GetComponent<Reactor>() is not { } reactor) { Done(); return; }
+        if (Vector2.Distance(character.WorldPosition, reactorItem.WorldPosition) > 150)
+        {
+            TryAddSubObjective(ref go,
+                constructor: () => new AIObjectiveGoTo(reactorItem, character, objectiveManager, getDivingGearIfNeeded: true) { AllowGoingOutside = true, CloseEnough = 100 },
+                onCompleted: () => RemoveSubObjective(ref go),
+                onAbandon: () => { RemoveSubObjective(ref go); Done(); });
+            return;
+        }
+        if (!done)
+        {
+            done = true;
+            if (reactorItem.OwnInventory is { } fuelSlots && ItemPrefab.Prefabs.TryGet("fuelrod".ToIdentifier(), out var rod))
+                for (var n = 0; n < 4; n++) Entity.Spawner?.AddItemToSpawnQueue(rod, fuelSlots, spawnIfInventoryFull: false);
+            reactor.AutoTemp = false;
+            reactor.PowerOn = true;
+            reactor.TargetFissionRate = 100;
+            reactor.TargetTurbineOutput = 0;
+#if SERVER
+            reactorItem.CreateServerEvent(reactor);
+#endif
+            Rkkf.Log($"РККФ: диверсант {character.Name} перегрузил наш реактор стержнями — автоматика выключена, деление на максимум!", Color.Red);
+        }
+        Done();
+    }
+
+    /// <summary>The job is done (or impossible): fights on like the other boarders.</summary>
+    private void Done()
+    {
+        IsCompleted = true;
+        objectiveManager.AddObjective(new BoardObjective(character, objectiveManager, target));
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        go = null;
     }
 }

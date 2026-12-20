@@ -172,6 +172,12 @@ internal static class RkkfLang
             "♪ Czerwonoflotowcy, naprzód! Przez głębiny i lód Statut i towarzysz nas wiodą! ♪",
             "♪ Чырвонафлоцкія, наперад! Праз глыбіні і лёд нас Статут і таварыш вядзе! ♪",
             "♪ Rotflottisten, voran! Durch die Tiefe und Eis führen Satzung und Genosse uns an! ♪"],
+        ["boarding"] = [
+            "Абордажная группа — на их борт! Оружие к бою!",
+            "Abordažo grupė — į jų laivą! Ginklus parengti!",
+            "Grupa abordażowa na ich pokład! Broń do boju!",
+            "Абардажная група — на іх борт! Зброю да бою!",
+            "Entertrupp auf ihr Boot! Waffen bereit!"],
         ["mayday"] = [
             "Сигнал бедствия! Код {0}, затопление {1}%. Всем, кто слышит, — нужна помощь!",
             "Nelaimės signalas! Kodas {0}, užlieta {1}%. Visiems, kas girdi, — reikia pagalbos!",
