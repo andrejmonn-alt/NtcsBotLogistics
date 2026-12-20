@@ -23,6 +23,12 @@ internal static class Sickbay
     /// <summary>After a visit, no new one for 3 minutes (so nobody shuttles back and forth over a scratch).</summary>
     private static readonly Dictionary<Character, double> lastVisit = new();
 
+    /// <summary>
+    /// The medic could not help (nothing to treat with, or nobody came): back to work, and no new visit for 10 minutes — by then the
+    /// medic's requests are bought at the outpost or made on board.
+    /// </summary>
+    internal static void GaveUp(Character c) => lastVisit[c] = Timing.TotalTime + 420;
+
     internal enum Severity { None, Light, Medium, Critical }
 
     internal readonly record struct Assessment(Severity Severity, string Complaint);
@@ -89,6 +95,13 @@ internal static class Sickbay
         foreach (var (_, limb) in On(c, "arterialcut").Where(x => (IsArm(x.Limb) || IsLeg(x.Limb)) && !Has(c, "tourniqueted", x.Limb)))
             if (tourniquet is not null && limb is not null) { tourniquet.ApplyTreatment(c, c, limb); return; }
         var bandage = c.Inventory?.FindItem(i => i.Prefab.Identifier == "antibleeding1", recursive: true);
+        // In the medbay with no bandage of his own: one from a cabinet there (bandages only — the drugs are the medics').
+        if (bandage is null && Logistics.FindMedbay(c) is { } medbay && c.CurrentHull == medbay)
+        {
+            bandage = Item.ItemList.FirstOrDefault(i => !i.Removed && i.Prefab.Identifier == "antibleeding1" && i.CurrentHull == medbay
+                && i.GetRootInventoryOwner() is not Character);
+            if (bandage is not null && !c.Inventory!.TryPutItem(bandage, c, CharacterInventory.AnySlot)) bandage = null;
+        }
         if (bandage is null) return;
         foreach (var id in new[] { "bleeding", "lacerations", "bitewounds", "burn", "fracturedextremity", "dislocation" })
             foreach (var (_, limb) in On(c, id).Where(x => x.Limb is not null && !Has(c, "bandaged", x.Limb) && !Has(c, "bandageddirty", x.Limb)))
@@ -114,7 +127,7 @@ internal static class Sickbay
             if (severity == Severity.None) continue;
             SelfHelp(c);
             if (manager.Objectives.Any(o => o is SickbayObjective)) continue;
-            if (severity != Severity.Critical && lastVisit.TryGetValue(c, out var last) && now - last < 180) continue;
+            if (lastVisit.TryGetValue(c, out var last) && now - last < 180) continue;
             if (severity == Severity.Light && manager.CurrentObjective is not (null or AIObjectiveIdle)) continue;
             var medbay = Logistics.FindMedbay(c);
             if (severity != Severity.Critical && (medbay is null || c.CurrentHull == medbay)) continue;
@@ -143,7 +156,13 @@ internal sealed class SickbayObjective : AIObjective
     private readonly Hull? medbay;
     private readonly Sickbay.Severity severity;
     private AIObjectiveGoTo? walk;
-    private float elapsed, callTimer = 60;
+    private float elapsed, callTimer = 60, unattended;
+
+    /// <summary>Waiting with no medic assigned to him for this long: the medic cannot help now.</summary>
+    private const float GiveUpAfter = 75;
+
+    /// <summary>Is a medic (the medical engine's dispatch) on his case right now?</summary>
+    private bool Attended => NtcsBotAi.Runtime.Round?.AssignedMedic(character.ID) is not null;
 
     internal SickbayObjective(Character character, AIObjectiveManager manager, Hull? medbay, Sickbay.Severity severity)
         : base(character, manager, priorityModifier: 1)
@@ -171,6 +190,17 @@ internal sealed class SickbayObjective : AIObjective
         elapsed += deltaTime;
         var now = Sickbay.Assess(character);
         if (now.Severity == Sickbay.Severity.None || (severity != Sickbay.Severity.Critical && elapsed > 240)) { IsCompleted = true; return; }
+        // Where he waits (in place when critical, in the medbay otherwise), nobody coming: the medic cannot help now.
+        var waiting = severity == Sickbay.Severity.Critical || character.CurrentHull == medbay;
+        unattended = waiting && !Attended ? unattended + deltaTime : 0;
+        if (unattended > GiveUpAfter)
+        {
+            character.Report(severity == Sickbay.Severity.Critical ? "Медик не идёт — держусь сам, работаю." : "Медик помочь не может — нечем лечить. Вернусь к работе.",
+                channel: Channel.Medic, identifier: $"ntcslogistics.gaveup.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
+            Sickbay.GaveUp(character);
+            IsCompleted = true;
+            return;
+        }
         if (severity == Sickbay.Severity.Critical)
         {
             // Lies low and calls until the medic comes (the medic's own engine sends him to whoever cannot wait).
