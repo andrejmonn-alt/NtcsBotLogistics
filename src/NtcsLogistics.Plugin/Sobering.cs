@@ -4,19 +4,26 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// Drunk on duty in front of the captain: anyone of our crew (player or bot) who is visibly drunk (drunk 40+, the strength at which the
-/// game describes a person as drunk) in the same room as a captain gets propofol from a bot medic and is carried to the medbay to sleep
-/// it off. Not with low blood pressure (the Seminar forbids propofol then); a medic in the middle of an operation is never taken off it.
+/// Drunk on duty where the captain can see it: anyone of our crew, player or bot, visibly drunk (drunk 40+, the strength at which the
+/// game describes a person as drunk) in the captain's room or in his sight is arrested by a security bot — stun gun or baton, then
+/// handcuffs (the game's own arrest) — and put to sleep with propofol that appears in the officer's pocket. The handcuffs come off
+/// when he is fully sober. Security officers carry a stun gun with darts and handcuffs from the start of every round.
 /// </summary>
 internal static class Sobering
 {
     internal const float DrunkFrom = 40;
-    private const double Cooldown = 600;
+    private const float SoberAt = 0.5f;
+    private const float SightRange = 1500;
 
     private static float timer;
-    private static readonly Dictionary<ushort, double> handled = new();
+    private static readonly HashSet<ushort> held = new();
+    private static readonly HashSet<ushort> equipped = new();
 
-    internal static void Reset() => handled.Clear();
+    internal static void Reset()
+    {
+        held.Clear();
+        equipped.Clear();
+    }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
@@ -24,54 +31,86 @@ internal static class Sobering
         if (timer > 0) return;
         timer = 3;
         if (Submarine.MainSub is null) return;
-        var now = Timing.TotalTime;
+        EquipSecurity();
+        Release(print);
+
         var captains = Character.CharacterList.Where(c => !c.IsDead && !c.IsIncapacitated && c.IsHuman && c.IsOurCrew() && c.HasJob("captain")).ToList();
         if (captains.Count == 0) return;
-
-        foreach (var drunk in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && Drunk(c) >= DrunkFrom).ToList())
+        foreach (var drunk in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && Drunk(c) >= DrunkFrom && !held.Contains(c.ID)).ToList())
         {
-            if (handled.TryGetValue(drunk.ID, out var at) && now - at < Cooldown) continue;
-            if (captains.FirstOrDefault(c => c != drunk && c.CurrentHull is { } h && h == drunk.CurrentHull) is not { } captain) continue;
-            if (Logistics.FindMedbay(captain) is not { } medbay || drunk.CurrentHull == medbay) continue;
-            var medic = Character.CharacterList
-                .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob("medicaldoctor") && c != drunk
-                    && c.AIController is HumanAIController ai && !ai.ObjectiveManager.Objectives.OfType<SoberObjective>().Any()
-                    && NtcsBotAi.Runtime.Round?.Operating(c.ID) != true)
-                .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
-            if (medic?.AIController is not HumanAIController medicAi) continue;
-            handled[drunk.ID] = now;
-            medicAi.ObjectiveManager.AddObjective(new SoberObjective(medic, medicAi.ObjectiveManager, drunk, medbay, print));
+            if (captains.FirstOrDefault(c => c != drunk && Sees(c, drunk)) is not { } captain) continue;
+            if (Security.Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.OfType<DrunkArrestObjective>().Any(o => o.Target == drunk)))
+                continue;
+            var officer = Security.Bots().Where(b => b != drunk && !b.IsIncapacitated && b.HasBothHands)
+                .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
+            if (officer?.AIController is not HumanAIController ai) continue;
+            ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print));
             if (captain.IsBot)
-                captain.Report($"{drunk.Name} пьян на службе. Медику — усыпить и в медотсек до вытрезвления.", channel: Channel.Command,
+                captain.Report($"{drunk.Name} пьян на службе. Гвардии — задержать и усыпить до вытрезвления.", channel: Channel.Command,
                     identifier: $"ntcslogistics.drunk.{drunk.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
-            print($"вытрезвление: {drunk.Name} пьян ({Drunk(drunk):0}) при капитане {captain.Name} — {medic.Name} везёт в медотсек", Color.Orange);
+            print($"вытрезвление: {drunk.Name} пьян ({Drunk(drunk):0}) на глазах у капитана {captain.Name} — задерживает {officer.Name}", Color.Orange);
+        }
+    }
+
+    /// <summary>The same room, or in sight close by.</summary>
+    private static bool Sees(Character captain, Character drunk) =>
+        captain.CurrentHull is { } h && h == drunk.CurrentHull
+        || Vector2.Distance(captain.WorldPosition, drunk.WorldPosition) < SightRange && captain.CanSeeTarget(drunk);
+
+    internal static void Hold(Character target) => held.Add(target.ID);
+
+    /// <summary>Fully sober: the handcuffs come off.</summary>
+    private static void Release(Action<string, Color?> print)
+    {
+        foreach (var id in held.ToList())
+        {
+            if (Entity.FindEntityByID(id) is not Character c || c.Removed || c.IsDead) { held.Remove(id); continue; }
+            if (Drunk(c) > SoberAt) continue;
+            held.Remove(id);
+            foreach (var cuffs in c.Inventory?.FindAllItems(i => i.HasTag(Tags.HandLockerItem), recursive: false).ToList() ?? [])
+                Entity.Spawner?.AddEntityToRemoveQueue(cuffs);
+            Security.Bots().FirstOrDefault()?.Report($"{c.Name} протрезвел — наручники сняты, к службе.", identifier: $"ntcslogistics.sober.free.{c.ID}".ToIdentifier(),
+                minDurationBetweenSimilar: 60);
+            print($"вытрезвление: {c.Name} трезв, освобождён", Color.LightGreen);
+        }
+    }
+
+    /// <summary>Once per round each security bot gets a stun gun with darts and a pair of handcuffs, if he has none.</summary>
+    private static void EquipSecurity()
+    {
+        foreach (var officer in Security.Bots())
+        {
+            if (!equipped.Add(officer.ID) || officer.Inventory is not { } inv) continue;
+            if (inv.FindItem(i => i.HasTag(Tags.StunnerItem), recursive: true) is null && ItemPrefab.Prefabs.TryGet("stungun".ToIdentifier(), out var gun))
+                Entity.Spawner?.AddItemToSpawnQueue(gun, inv, onSpawned: g =>
+                {
+                    if (!ItemPrefab.Prefabs.TryGet("stungundart".ToIdentifier(), out var dart)) return;
+                    if (g.OwnInventory is { } mag) Entity.Spawner?.AddItemToSpawnQueue(dart, mag);
+                    for (var i = 0; i < 3; i++) Entity.Spawner?.AddItemToSpawnQueue(dart, inv);
+                });
+            if (inv.FindItem(i => i.HasTag(Tags.HandLockerItem), recursive: true) is null && ItemPrefab.Prefabs.TryGet("handcuffs".ToIdentifier(), out var cuffs))
+                Entity.Spawner?.AddItemToSpawnQueue(cuffs, inv);
         }
     }
 
     internal static float Drunk(Character c) => c.CharacterHealth?.GetAfflictionStrengthByIdentifier("drunk".ToIdentifier()) ?? 0;
-
-    internal static float BloodPressure(Character c) =>
-        c.CharacterHealth?.GetAffliction("bloodpressure".ToIdentifier()) is { } bp ? bp.Strength : 100;
 }
 
-/// <summary>Propofol to the drunk, wait for him to go under, carry him to the medbay.</summary>
-internal sealed class SoberObjective : AIObjective
+/// <summary>Arrest (the game's own: stun weapon, then handcuffs), then propofol that appears in the officer's pocket.</summary>
+internal sealed class DrunkArrestObjective : AIObjective
 {
-    public override Identifier Identifier { get; set; } = "ntcs logistics sober".ToIdentifier();
-    private const string Propofol = "propofol";
-    private readonly Character target;
-    private readonly Hull medbay;
+    public override Identifier Identifier { get; set; } = "ntcs logistics drunk arrest".ToIdentifier();
+    internal Character Target { get; }
     private readonly Action<string, Color?> log;
-    private AIObjectiveGetItem? getPropofol;
-    private AIObjectiveGoTo? approach, carry;
-    private bool injected, carrying;
+    private AIObjectiveGoTo? approach;
+    private Item? propofol;
+    private bool spawning, warned;
     private float elapsed;
 
-    internal SoberObjective(Character character, AIObjectiveManager manager, Character target, Hull medbay, Action<string, Color?> log)
+    internal DrunkArrestObjective(Character character, AIObjectiveManager manager, Character target, Action<string, Color?> log)
         : base(character, manager, priorityModifier: 1)
     {
-        this.target = target;
-        this.medbay = medbay;
+        Target = target;
         this.log = log;
     }
 
@@ -82,84 +121,65 @@ internal sealed class SoberObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : 70;
+        Priority = Abandon || IsCompleted ? 0 : 75;
         return Priority;
     }
 
     protected override bool CheckObjectiveState()
     {
-        if (target.Removed || target.IsDead || target.CurrentHull == medbay && !carrying) IsCompleted = true;
-        if (!injected && !target.IsIncapacitated && Sobering.Drunk(target) < Sobering.DrunkFrom) IsCompleted = true;
+        if (Target.Removed || Target.IsDead) IsCompleted = true;
         return IsCompleted;
     }
 
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (elapsed > 240) { Give("не вышло за 4 минуты"); return; }
+        if (elapsed > 300) { Abandon = true; log($"вытрезвление: {character.Name} не смог задержать {Target.Name} за 5 минут", Color.Orange); return; }
         if (subObjectives.Any()) return;
 
-        if (carrying)
+        if (!Target.IsHandcuffed)
         {
-            if (target.CurrentHull == medbay || character.CurrentHull == medbay)
+            if (!warned)
             {
-                character.DeselectCharacter();
-                character.Report($"{target.Name} в медотсеке, проспится.", identifier: $"ntcslogistics.sober.done.{target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
-                log($"вытрезвление: {target.Name} доставлен в медотсек", Color.LightGreen);
-                IsCompleted = true;
-                return;
+                warned = true;
+                character.Report($"{Target.Name}, пьяным на службе нельзя. Задерживаю.", identifier: $"ntcslogistics.drunk.arrest.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             }
-            if (character.SelectedCharacter != target) character.SelectCharacter(target);
-            TryAddSubObjective(ref carry, constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager),
-                onCompleted: () => RemoveSubObjective(ref carry), onAbandon: () => { RemoveSubObjective(ref carry); Give("нет пути в медотсек"); });
+            if (!objectiveManager.Objectives.OfType<AIObjectiveCombat>().Any(c => c.Enemy == Target && !c.Abandon && !c.IsCompleted))
+                objectiveManager.AddObjective(new AIObjectiveCombat(character, Target, AIObjectiveCombat.CombatMode.Arrest, objectiveManager));
             return;
         }
 
-        // Already out cold (drank himself under, or the propofol took): carry him.
-        if (target.IsIncapacitated)
+        if (propofol is null || propofol.Removed)
         {
-            if (!Near()) { Approach(); return; }
-            character.SelectCharacter(target);
-            carrying = true;
+            if (spawning) return;
+            if (!ItemPrefab.Prefabs.TryGet("propofol".ToIdentifier(), out var prefab)) { Done("пропофола в игре нет — оставлен в наручниках"); return; }
+            spawning = true;
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, character.Inventory, onSpawned: i => { propofol = i; spawning = false; });
             return;
         }
-        if (injected) { if (!Near()) Approach(); return; } // propofol takes ~50 s to put him under: stay by him
-
-        if (Sobering.BloodPressure(target) < 70) { Give("низкое давление, пропофол нельзя"); return; }
-        var propofol = character.Inventory.FindItemByIdentifier(Propofol.ToIdentifier(), recursive: true);
-        if (propofol is null)
+        if (Vector2.Distance(character.WorldPosition, Target.WorldPosition) > 120 || !character.CanInteractWith(Target))
         {
-            TryAddSubObjective(ref getPropofol, constructor: () => new AIObjectiveGetItem(character, Propofol.ToIdentifier(), objectiveManager, equip: false),
-                onCompleted: () => RemoveSubObjective(ref getPropofol), onAbandon: () => { RemoveSubObjective(ref getPropofol); Give("нет пропофола"); });
+            TryAddSubObjective(ref approach, constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { CloseEnough = 80 },
+                onCompleted: () => RemoveSubObjective(ref approach), onAbandon: () => { RemoveSubObjective(ref approach); Abandon = true; });
             return;
         }
-        if (!Near()) { Approach(); return; }
-        character.SelectCharacter(target);
-        propofol.ApplyTreatment(character, target, target.AnimController.GetLimb(LimbType.Torso));
+        character.SelectCharacter(Target);
+        propofol.ApplyTreatment(character, Target, Target.AnimController.GetLimb(LimbType.Torso));
         character.DeselectCharacter();
-        injected = true;
-        character.Report($"{target.Name}, пьяным на службе нельзя. Пропофол — и в медотсек.", identifier: $"ntcslogistics.sober.{target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Done("в наручниках, усыплён до вытрезвления");
     }
 
-    private bool Near() => Vector2.Distance(character.WorldPosition, target.WorldPosition) < 120 && character.CanInteractWith(target);
-
-    private void Approach() =>
-        TryAddSubObjective(ref approach, constructor: () => new AIObjectiveGoTo(target, character, objectiveManager) { CloseEnough = 80 },
-            onCompleted: () => RemoveSubObjective(ref approach), onAbandon: () => { RemoveSubObjective(ref approach); Give("не добраться"); });
-
-    private void Give(string why)
+    private void Done(string what)
     {
-        if (character.SelectedCharacter == target) character.DeselectCharacter();
-        character.Report($"Вытрезвить {target.Name} не могу: {why}.", identifier: $"ntcslogistics.sober.fail.{target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
-        log($"вытрезвление: {character.Name} — {target.Name}: {why}", Color.Orange);
-        Abandon = true;
+        Sobering.Hold(Target);
+        character.Report($"{Target.Name} {what}.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        log($"вытрезвление: {Target.Name} {what} ({character.Name})", Color.LightGreen);
+        IsCompleted = true;
     }
 
     public override void Reset()
     {
         base.Reset();
-        getPropofol = null;
         approach = null;
-        carry = null;
     }
 }

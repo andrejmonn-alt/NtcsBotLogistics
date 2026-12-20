@@ -95,6 +95,8 @@ public sealed class SurgeryPack : IProtocolPack
             >= Present => DrainNeeded,
             _ => 0,
         }),
+        // NTCS Bot Logistics: a lost arm or leg (torn off, or amputated) — replaced with a donor limb or a prosthesis once the patient is stable.
+        new("severed_limb", Tier.O, Extremities, [NtIds.SawedBones], (ctx, site) => Severed(ctx.Patient, site) ? RibFracture : 0),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
             Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),
@@ -178,6 +180,25 @@ public sealed class SurgeryPack : IProtocolPack
 
     private static readonly ProcedureStep[] Opening = [Incise, Clamp, Retract];
 
+    // Limb replacement (Семинар: "после пилы, до швов, можно присоединить новую конечность: донорскую или бионическую"). NT reattaches
+    // only on bone sawn to 99+ and with that hand or foot slot free, and then clears the saw; the new limb ends the "severed" reading.
+    private static readonly ProcedureStep SawStump = Saw with { Id = "saw_stump", Done = (p, s) => !Severed(p, s) || p.Get(NtIds.SawedBones, s) >= Sawn };
+
+    private static ProcedureStep Attach(string donor, string prosthesis) => new()
+    {
+        Id = "attach_limb", Action = StepAction.Item, Tools = [donor, prosthesis], RequiredSkill = 40, FailureHarm = 0.1f,
+        Done = (p, s) => !Severed(p, s), Ready = (p, s) => p.Get(NtIds.SawedBones, s) >= Mature, ShockSeconds = ConsumableShock,
+    };
+
+    private static ProcedureDef ReplaceLimb(BodySite site, string donor, string prosthesis) => new()
+    {
+        Id = $"replace_limb_{site.ToString().ToLowerInvariant()}", Treats = ["severed_limb"], Site = f => f.Site,
+        Indicated = (p, s) => s == site && Severed(p, s), Open = (p, s) => s == site && Opened(p, s),
+        Steps = [.. Opening, SawStump, Attach(donor, prosthesis), Suture], RequiredAfflictionIds = [NtIds.SawedBones, .. Stages],
+    };
+
+    private static bool Severed(PatientSnapshot p, BodySite s) => p.Get(NtIds.Severed, s) >= 1;
+
     private static readonly ProcedureDef[] All =
     [
         Repair("repair_artery", "vascular_repair", ArteryUnderTourniquet, [NtIds.ArterialCut, NtIds.Tourniqueted], lifeSaving: true),
@@ -201,6 +222,10 @@ public sealed class SurgeryPack : IProtocolPack
             Id = "drain_chest", Treats = ["drainage_needed"], Site = f => f.Site, LifeSaving = true, Indicated = At(BodySite.Torso, NeedsDrain), Open = Opened,
             Steps = [.. Opening, Drain, Suture], RequiredAfflictionIds = [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade, .. Stages],
         },
+        ReplaceLimb(BodySite.RightArm, "rarm", "rarmp"),
+        ReplaceLimb(BodySite.LeftArm, "larm", "larmp"),
+        ReplaceLimb(BodySite.RightLeg, "rleg", "rlegp"),
+        ReplaceLimb(BodySite.LeftLeg, "lleg", "llegp"),
         new()
         {
             Id = "cavity_wash", Treats = ["infected_cavity"], Site = f => f.Site, LifeSaving = true,

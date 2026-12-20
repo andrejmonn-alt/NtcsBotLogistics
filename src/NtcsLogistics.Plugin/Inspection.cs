@@ -1,0 +1,168 @@
+using Barotrauma;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The outpost's inspection: every time we dock, a squad of the outpost's guards (up to three of its armed people) comes aboard,
+/// walks every room of our sub and leaves. What they look for: things stolen at this outpost (the game marks them) and calyx extract;
+/// whatever they find, in the rooms, in containers or on people, is confiscated. Starts 20 s after docking, once per stop.
+/// </summary>
+internal static class Inspection
+{
+    private const double StartAfter = 20;
+    private const int SquadSize = 3;
+    internal static readonly string[] Contraband = ["huskeggs"];
+
+    private static double? dockedSince;
+    private static bool done;
+    private static float timer;
+    internal static readonly List<string> Seized = new();
+
+    internal static void Reset()
+    {
+        dockedSince = null;
+        done = false;
+        Seized.Clear();
+    }
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = 2;
+        if (!Outpost.Docked() || Submarine.MainSub is not { } us)
+        {
+            dockedSince = null;
+            done = false;
+            return;
+        }
+        var now = Timing.TotalTime;
+        dockedSince ??= now;
+        if (done || now - dockedSince < StartAfter) return;
+        done = true;
+        Seized.Clear();
+
+        var squad = Character.CharacterList
+            .Where(c => !c.IsDead && !c.IsIncapacitated && c.IsHuman && c.TeamID == CharacterTeamType.FriendlyNPC && c.AIController is HumanAIController
+                && c.Submarine is { Info.IsOutpost: true } && Armed(c))
+            .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, us.WorldPosition)).Take(SquadSize).ToList();
+        if (squad.Count == 0) { print("досмотр: на аванпосте нет вооружённой охраны — досмотра не будет", Color.Gray); return; }
+
+        var rooms = Hull.HullList.Where(h => h.Submarine == us).OrderBy(h => h.WorldPosition.X).ToList();
+        Rkkf.GrantAccess(squad);
+        for (var i = 0; i < squad.Count; i++)
+        {
+            var mine = rooms.Where((_, k) => k % squad.Count == i).ToList();
+            if (squad[i].AIController is HumanAIController ai)
+                ai.ObjectiveManager.AddObjective(new InspectObjective(squad[i], ai.ObjectiveManager, mine, print));
+        }
+        var line = $"Досмотр аванпоста: на борт поднимается военный отряд ({squad.Count} чел.). Ищут краденое и экстракт каликса.";
+        Ustav.Banner(line);
+        Captain.Bot()?.Report(line, channel: Channel.Emergency, identifier: "ntcslogistics.inspection".ToIdentifier(), minDurationBetweenSimilar: 60);
+        print($"досмотр: {string.Join(", ", squad.Select(c => c.Name))} — {rooms.Count} отсеков", Color.Orange);
+    }
+
+    private static bool Armed(Character c) =>
+        c.Inventory?.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null || i.HasTag("weapon".ToIdentifier())
+            || i.HasTag(Tags.StunnerItem), recursive: true) is not null || c.HasJob("securityofficer");
+
+    /// <summary>Stolen here (the game's mark) or contraband by kind.</summary>
+    internal static bool Forbidden(Item i) => i.StolenDuringRound || Contraband.Contains(i.Prefab.Identifier.Value);
+
+    /// <summary>Takes away everything forbidden in the room: lying there, in its containers, on the people in it.</summary>
+    internal static void Search(Character guard, Hull room)
+    {
+        var found = Item.ItemList.Where(i => !i.Removed && Forbidden(i)
+                && (i.CurrentHull == room || i.GetRootInventoryOwner() is Character owner && owner.CurrentHull == room
+                    || i.GetRootInventoryOwner() is Item box && box.CurrentHull == room))
+            .ToList();
+        foreach (var item in found)
+        {
+            Seized.Add(item.Name);
+            Entity.Spawner?.AddEntityToRemoveQueue(item);
+        }
+        if (found.Count > 0)
+            guard.Speak($"Изъято в отсеке {room.DisplayName}: {string.Join(", ", found.Select(f => f.Name).Distinct())}.",
+                identifier: $"ntcslogistics.inspection.{room.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+    }
+}
+
+/// <summary>An outpost guard walks his share of our rooms, searches each, then goes back to where he stood.</summary>
+internal sealed class InspectObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics inspect".ToIdentifier();
+    private readonly Queue<Hull> rooms;
+    private readonly Hull? homeHull;
+    private readonly Action<string, Color?> log;
+    private AIObjectiveGoTo? walk;
+    private float pause, elapsed;
+    private bool returning;
+
+    internal InspectObjective(Character character, AIObjectiveManager manager, IEnumerable<Hull> rooms, Action<string, Color?> log)
+        : base(character, manager, priorityModifier: 1)
+    {
+        this.rooms = new Queue<Hull>(rooms);
+        homeHull = character.CurrentHull;
+        this.log = log;
+    }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed)
+        {
+            HandleDisallowed();
+            return Priority;
+        }
+        Priority = Abandon || IsCompleted ? 0 : 70;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (elapsed > 420 || !Outpost.Docked()) { Finish(); return; }
+        if (subObjectives.Any()) return;
+        if (pause > 0) { pause -= deltaTime; return; }
+
+        if (returning)
+        {
+            if (homeHull is null || character.CurrentHull == homeHull) { Finish(); return; }
+            TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(homeHull, character, objectiveManager),
+                onCompleted: () => { RemoveSubObjective(ref walk); Finish(); }, onAbandon: () => { RemoveSubObjective(ref walk); Finish(); });
+            return;
+        }
+        if (rooms.Count == 0) { returning = true; return; }
+        var room = rooms.Peek();
+        if (character.CurrentHull == room)
+        {
+            rooms.Dequeue();
+            Inspection.Search(character, room);
+            pause = 3;
+            return;
+        }
+        TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(room, character, objectiveManager),
+            onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); rooms.Dequeue(); });
+    }
+
+    private void Finish()
+    {
+        if (IsCompleted) return;
+        IsCompleted = true;
+        // The last of the squad to finish reports the result.
+        var stillWorking = Character.CharacterList.Any(c => c != character && c.AIController is HumanAIController a
+            && a.ObjectiveManager.Objectives.OfType<InspectObjective>().Any(o => !o.IsCompleted && !o.Abandon));
+        if (stillWorking) return;
+        var result = Inspection.Seized.Count == 0 ? "нарушений нет" : $"изъято: {string.Join(", ", Inspection.Seized.GroupBy(s => s).Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count()}" : g.Key))}";
+        Ustav.Banner($"Досмотр аванпоста окончен — {result}.");
+        log($"досмотр окончен — {result}", Color.Orange);
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        walk = null;
+    }
+}

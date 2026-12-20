@@ -63,6 +63,7 @@ internal sealed class Logistics
         Staffing.Reset();
         Storm.Reset();
         Sobering.Reset();
+        Inspection.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
     }
@@ -91,6 +92,7 @@ internal sealed class Logistics
         Storm.Update(deltaTime, print);
         Sickbay.Update(deltaTime);
         Sobering.Update(deltaTime, print);
+        Inspection.Update(deltaTime, print);
         Staffing.Update(deltaTime, print);
         Music.Update(deltaTime);
         Visit.Update(deltaTime, VisitContext);

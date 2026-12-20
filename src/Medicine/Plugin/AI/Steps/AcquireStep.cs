@@ -150,6 +150,7 @@ internal sealed class AcquireStep : IStepHandler
         "amputation" => "ампутация",
         "close_incision" => "зашить разрез",
         "cavity_wash" => "промывание брюшной полости",
+        _ when id.StartsWith("replace_limb", StringComparison.Ordinal) => "замена конечности",
         _ => id,
     };
 

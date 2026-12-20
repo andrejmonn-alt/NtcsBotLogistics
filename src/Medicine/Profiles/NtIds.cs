@@ -136,6 +136,9 @@ public static class NtIds
     public const string InfectedCavity = "infectedcavity";
     public const string CaviClean = "caviclean";
     public const string HeartAttack = "heartattack";
+
+    /// <summary>Not an NT affliction: the mod's own reading for a severed arm or leg (see PatientReader).</summary>
+    public const string Severed = "ntcs_severed";
     public const string HemotransfusionShock = "hemotransfusionshock";
     public const string Streptokinase = "streptokinase";
     public const string Calyxanide = "calyxanide";

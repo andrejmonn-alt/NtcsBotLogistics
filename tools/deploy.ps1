@@ -30,6 +30,30 @@ New-Item -ItemType Directory -Force "$dest\bin\Client", "$dest\bin\Server" | Out
 Copy-Item "$root\content\*" $dest -Recurse -Force
 # RKKF submarines: copied from their own packages in LocalMods (always the latest version you saved in the editor) as
 # non-player subs of this mod, so they need not be enabled and multiplayer clients get them with this mod.
+# A sub's own name is inside its file: an RKKF copy keeps the name of the player's sub it came from, and the game will not put a second
+# sub of the same name on the level (the Komarik never appeared while we sailed the Komarik). Each copy gets " RKKF" (in Cyrillic) added to its name. The script stays ASCII: Windows PowerShell reads a file without BOM in the
+# system code page, so the Cyrillic suffix is built from character codes.
+function Copy-RkkfSub([string]$src, [string]$dst) {
+    $in = [System.IO.File]::OpenRead($src)
+    try {
+        $gz = New-Object System.IO.Compression.GZipStream($in, [System.IO.Compression.CompressionMode]::Decompress)
+        $xml = (New-Object System.IO.StreamReader($gz, [System.Text.Encoding]::UTF8)).ReadToEnd()
+    } finally { $in.Dispose() }
+    $re = [regex]'(<Submarine\b[^>]*?\sname=")([^"]*)(")'
+    $m = $re.Match($xml)
+    if (-not $m.Success) { Copy-Item -LiteralPath $src $dst; return }
+    $suffix = ' ' + [string][char]0x0420 + [char]0x041A + [char]0x041A + [char]0x0424
+    if (-not $m.Groups[2].Value.EndsWith($suffix)) {
+        $xml = $xml.Substring(0, $m.Groups[2].Index) + $m.Groups[2].Value + $suffix + $xml.Substring($m.Groups[2].Index + $m.Groups[2].Length)
+    }
+    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($xml)
+    $out = [System.IO.File]::Create($dst)
+    try {
+        $gzo = New-Object System.IO.Compression.GZipStream($out, [System.IO.Compression.CompressionMode]::Compress)
+        $gzo.Write($bytes, 0, $bytes.Length)
+        $gzo.Dispose()
+    } finally { $out.Dispose() }
+}
 $subList = Join-Path $root 'content\Rkkf\subs.txt'
 $subLines = @()
 if (Test-Path $subList) {
@@ -39,7 +63,7 @@ if (Test-Path $subList) {
         $folder, $file = $line.Split('|')
         $src = Join-Path $gameDir "LocalMods\$folder\$file"
         if (Test-Path -LiteralPath $src) {
-            Copy-Item -LiteralPath $src "$dest\Rkkf\Subs\$file"
+            Copy-RkkfSub $src (Join-Path $dest "Rkkf\Subs\$file")
             $subLines += "  <NonPlayerSubmarine file=""%ModDir%/Rkkf/Subs/$file"" />"
             Write-Host "RKKF sub: $file"
         } else {

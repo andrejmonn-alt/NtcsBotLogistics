@@ -406,7 +406,8 @@ internal abstract class RkkfVisit
     /// <summary>The language spoken aboard (drawn once per sub).</summary>
     protected RkkfLanguage Lang => RkkfLang.Of(Sub);
 
-    internal string Name => Sub.Info?.Name ?? Mission.Prefab.Identifier.Value;
+    // deploy.ps1 adds " РККФ" to the copy's own name (so it never clashes with a player's sub of the same name); not shown on the radio.
+    internal string Name => (Sub.Info?.Name ?? Mission.Prefab.Identifier.Value) is var n && n.EndsWith(" РККФ", StringComparison.Ordinal) ? n[..^5] : n;
     internal Vector2 Position => Sub.WorldPosition;
     internal abstract string State { get; }
     internal abstract bool HoldsUs { get; }
