@@ -177,6 +177,7 @@ internal static class Rkkf
         if (active is not null)
         {
             active.Update(deltaTime);
+            active.Doorman();
             ReportStatus(deltaTime);
             if (active.Done)
             {
@@ -427,6 +428,7 @@ internal abstract class RkkfVisit
         RkkfLang.NameCrew(Crew, Lang, Named);
         Rkkf.GrantAccess(Crew);
         Arm();
+        PowerUp();
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
             {
@@ -472,6 +474,60 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>The autopilot's hold-position control pulls the sub to the point, slowing down as it gets close.</summary>
+    // ---- power and doors ----
+
+    /// <summary>
+    /// The sub as it was saved in the editor may have its reactor off (and so its engines dead): reactor on, automatic temperature
+    /// control on, and a fuel rod in it when it has none.
+    /// </summary>
+    private void PowerUp()
+    {
+        foreach (var item in Item.ItemList.Where(i => i.Submarine == Sub && i.GetComponent<Reactor>() is not null))
+        {
+            var reactor = item.GetComponent<Reactor>()!;
+            if (item.OwnInventory is { } slots && !slots.AllItems.Any(i => i.Condition > 0)
+                && ItemPrefab.Prefabs.TryGet("fuelrod".ToIdentifier(), out var rod))
+                Entity.Spawner?.AddItemToSpawnQueue(rod, slots, spawnIfInventoryFull: false);
+            reactor.PowerOn = true;
+            reactor.AutoTemp = true;
+#if SERVER
+            item.CreateServerEvent(reactor);
+#endif
+        }
+    }
+
+    private readonly Dictionary<Door, double> openedFor = new();
+
+    /// <summary>
+    /// Doors and hatches the game's bots cannot open themselves (worked by a button or an airlock circuit): when one of them is on the
+    /// way through one — of their sub or ours — it opens for him, and closes again 3 s after nobody of them is near it.
+    /// </summary>
+    internal void Doorman()
+    {
+        var now = Timing.TotalTime;
+        var moving = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: not (null or AIObjectiveIdle) }
+            && c.AnimController.TargetMovement.LengthSquared() > 0.01f).ToList();
+        if (moving.Count == 0 && openedFor.Count == 0) return;
+        var doors = moving.Count == 0 ? new List<Door>() : Item.ItemList.Where(i => i.Submarine == Sub || i.Submarine == Submarine.MainSub)
+            .Select(i => i.GetComponent<Door>()).Where(d => d is not null).Select(d => d!).ToList();
+        foreach (var c in moving)
+        {
+            foreach (var door in doors.Where(d => d.IsClosed && Vector2.Distance(d.Item.WorldPosition, c.WorldPosition) < 150))
+            {
+                door.TrySetState(open: true, isNetworkMessage: false, sendNetworkMessage: true);
+                openedFor[door] = now;
+            }
+        }
+        foreach (var door in openedFor.Keys.ToList())
+        {
+            if (door.Item.Removed) { openedFor.Remove(door); continue; }
+            if (Crew.Any(c => !c.IsDead && Vector2.Distance(c.WorldPosition, door.Item.WorldPosition) < 200)) { openedFor[door] = now; continue; }
+            if (now - openedFor[door] < 3) continue;
+            if (door.IsOpen) door.TrySetState(open: false, isNetworkMessage: false, sendNetworkMessage: true);
+            openedFor.Remove(door);
+        }
+    }
+
     // ---- arms and war ----
 
     private static readonly HashSet<Character> armed = new();
