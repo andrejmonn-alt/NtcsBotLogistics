@@ -209,7 +209,8 @@ internal sealed class SurgeryStep : IStepHandler
 
     private static List<string[]> Needed(SurgeryState state, ProcedureDef procedure, ISurgeryProfile profile)
     {
-        var needed = procedure.Steps.Where(s => s.Action == StepAction.Item).Select(s => s.Tools).ToList();
+        var needed = procedure.Steps.Where(s => s.Action == StepAction.Item).Select(s => s.Tools)
+            .Concat(procedure.Steps.Where(s => s.Content is { Length: > 0 }).Select(s => s.Content!)).ToList();
         if (procedure.Steps.Any(s => s.Action == StepAction.KitTool)) needed.Insert(0, [profile.KitItemId]);
         if (state.NeedsPropofol) needed.Add([profile.AnestheticItemId]);
         if (state.NeedsAnalgesia) needed.Add([profile.AnalgesicItemId]);
@@ -293,6 +294,7 @@ internal sealed class SurgeryStep : IStepHandler
             StartClosing(ctx, state, $"no {what}");
             return StepResult.Running();
         }
+        if (step.Content is { Length: > 0 } content && item is not null && Load(ctx, state, procedure, item, content) is { } loading) return loading;
         if (Approach(ctx) is { } moving) return moving;
 
         ctx.Medic.SelectCharacter(ctx.Patient);
@@ -314,6 +316,33 @@ internal sealed class SurgeryStep : IStepHandler
         state.ActedAt = ctx.Now;
         ctx.Round.RequestRefresh(ctx.Patient.ID);
         ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery: {step.Id} on {state.Site}");
+        return StepResult.Running();
+    }
+
+    // NTCS Bot Logistics: a tool that works only loaded (NT's antiseptic sprayer reads its first slot: saline washes the abdominal cavity,
+    // antiseptic only disinfects wounds). Takes out what is in it and puts the right content in, fetching it if needed.
+    private static StepResult? Load(StepContext ctx, SurgeryState state, ProcedureDef procedure, Item tool, string[] content)
+    {
+        if (tool.OwnInventory is not { } slots) return null;
+        if (slots.GetItemAt(0) is { } first && content.Contains(first.Prefab.Identifier.Value) && first.Condition > 0) return null;
+        var loose = Carried(ctx.Medic, content) is { } carried && carried.ParentInventory != slots ? carried : null;
+        if (loose is null)
+        {
+            switch (Obtain(ctx, state, content, null, out var fetched))
+            {
+                case Supply.Fetching: return StepResult.Running();
+                case Supply.Missing:
+                    Speech.SurgeryNeeds(ctx.Medic, ctx.Patient, content[0]);
+                    StartClosing(ctx, state, $"no {content[0]} for {tool.Prefab.Identifier}");
+                    return StepResult.Running();
+            }
+            loose = fetched;
+        }
+        foreach (var old in slots.AllItemsMod)
+            if (!ctx.Medic.Inventory.TryPutItem(old, ctx.Medic, CharacterInventory.AnySlot)) old.Drop(ctx.Medic);
+        if (loose is not null && slots.TryPutItem(loose, ctx.Medic))
+            ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery: loaded {loose.Prefab.Identifier} into {tool.Prefab.Identifier}");
+        else return Abort(ctx, procedure, $"could not load {content[0]} into {tool.Prefab.Identifier}");
         return StepResult.Running();
     }
 

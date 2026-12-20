@@ -43,6 +43,10 @@ public sealed class SurgeryPack : IProtocolPack
     private const float RibFracture = 0.25f;
     private const float Necrosis = 0.4f;
 
+    /// <summary>Infected cavity: antibiotics bring it down only up to this level; from the second one, sepsis comes.</summary>
+    private const float CavityAntibioticLimit = 20;
+    private const float CavitySepsis = 70;
+
     // Seconds of expected shock with the patient conscious (design §7.1): the retracted skin maturing, the drill and each consumable
     // applied with the skin retracted.
     private const float RetractShock = 10;
@@ -81,6 +85,12 @@ public sealed class SurgeryPack : IProtocolPack
         // Cardiac tamponade threatens life (NT's default: only the drain during an open surgery cures it); pneumothorax under the needle can wait.
         new("drainage_needed", Tier.R, [BodySite.Torso], [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade], (ctx, _) =>
             ctx.Patient.Max(NtIds.Tamponade) >= Present ? UrgentRepair : NeedsDrain(ctx.Patient) ? DrainNeeded : 0),
+        // NTCS Bot Logistics — infected abdominal cavity (NT: each torso gunshot of 2+ adds 5 at 50% chance). Above 20% antibiotics no longer
+        // stop it: it grows 0.1–0.4/s eating immunity, and from 70% throws sepsis. Only washing the open cavity with saline cures it.
+        new("infected_cavity_mild", Tier.R, [BodySite.Torso], [NtIds.InfectedCavity, NtIds.AfAntibiotics], (ctx, _) =>
+            ctx.Patient.Max(NtIds.InfectedCavity) is var v && v >= Present && v <= CavityAntibioticLimit ? DrainNeeded : 0),
+        new("infected_cavity", Tier.O, [BodySite.Torso], [NtIds.InfectedCavity], (ctx, _) =>
+            ctx.Patient.Max(NtIds.InfectedCavity) is var v && v > CavityAntibioticLimit ? v >= CavitySepsis ? SevereBleed : UrgentRepair : 0),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
             Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),
@@ -148,6 +158,20 @@ public sealed class SurgeryPack : IProtocolPack
         Done = Never, Ready = Retracted, NeedsAnesthesia = false,
     };
 
+    // NT's antiseptic sprayer loaded with saline, on the torso with the skin retracted: uses the saline up and washes the cavity
+    // ("очистка полости" rises 10/s from max(10, skill/2)); at 100 the infection is gone. Its "done": the washing has started.
+    private static readonly ProcedureStep Wash = new()
+    {
+        Id = "wash_cavity", Action = StepAction.Item, Tools = [NtIds.AntisepticSpray], Content = [NtIds.AntiBloodLoss1], RequiredSkill = 0, FailureHarm = 0,
+        Done = (p, s) => p.Get(NtIds.CaviClean, s) > 0 || p.Max(NtIds.InfectedCavity) < Present, Ready = Retracted, ShockSeconds = ConsumableShock,
+    };
+
+    // Closes only once the washing has finished (closing while it runs is not covered by NT).
+    private static readonly ProcedureStep SutureAfterWash = Suture with
+    {
+        Id = "suture_after_wash", Ready = (p, s) => Retracted(p, s) && p.Get(NtIds.CaviClean, s) <= 0,
+    };
+
     private static readonly ProcedureStep[] Opening = [Incise, Clamp, Retract];
 
     private static readonly ProcedureDef[] All =
@@ -172,6 +196,12 @@ public sealed class SurgeryPack : IProtocolPack
         {
             Id = "drain_chest", Treats = ["drainage_needed"], Site = f => f.Site, LifeSaving = true, Indicated = At(BodySite.Torso, NeedsDrain), Open = Opened,
             Steps = [.. Opening, Drain, Suture], RequiredAfflictionIds = [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade, .. Stages],
+        },
+        new()
+        {
+            Id = "cavity_wash", Treats = ["infected_cavity"], Site = f => f.Site, LifeSaving = true,
+            Indicated = At(BodySite.Torso, p => p.Max(NtIds.InfectedCavity) >= Present), Open = Opened,
+            Steps = [.. Opening, Wash, SutureAfterWash], RequiredAfflictionIds = [NtIds.InfectedCavity, NtIds.CaviClean, .. Stages],
         },
         new()
         {

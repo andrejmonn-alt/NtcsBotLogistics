@@ -35,6 +35,9 @@ public sealed record ProcedureStep
 
     /// <summary>Seconds during which this step generates traumatic shock in a conscious patient without deep anesthesia.</summary>
     public float ShockSeconds { get; init; }
+
+    /// <summary>Item step whose tool works only loaded with one of these (the antiseptic sprayer with saline): the surgeon loads it first.</summary>
+    public string[]? Content { get; init; }
 }
 
 /// <summary>A surgery of a profile: the findings it resolves, the site and the steps (the last one closes).</summary>

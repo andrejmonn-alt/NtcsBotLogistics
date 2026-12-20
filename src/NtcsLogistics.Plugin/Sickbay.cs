@@ -73,6 +73,8 @@ internal static class Sickbay
         if (On(c, "fracturedextremity").Any(x => IsLeg(x.Limb) && !Has(c, "plastercast", x.Limb)))
             return new(Severity.Critical, "Нога сломана, идти не могу.");
         if (S(c, "sepsis") >= 5) return new(Severity.Critical, "Жар, трясёт, рана воспалилась.");
+        // Infected abdominal cavity above 20%: antibiotics no longer help, only the cavity wash in surgery.
+        if (S(c, "infectedcavity") > 20) return new(Severity.Critical, "Живот болит, жар — после ранения в живот.");
         if (S(c, "cyanidepoisoning") > 0 || S(c, "sufforinpoisoning") > 0 || S(c, "morbusinepoisoning") > 0 || S(c, "deliriuminepoisoning") > 0)
             return new(Severity.Critical, "Отравился, мутит, всё плывёт.");
         if (S(c, "radiationsickness") >= 40) return new(Severity.Critical, "Облучился, рвёт.");

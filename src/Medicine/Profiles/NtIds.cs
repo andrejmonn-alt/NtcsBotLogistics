@@ -131,6 +131,11 @@ public static class NtIds
     public const string RadiationSickness = "radiationsickness";
     public const string Sepsis = "sepsis";
     public const string AfAntibiotics = "afantibiotics";
+
+    // NTCS Bot Logistics: infected abdominal cavity (gunshots to the torso) and its cleaning with saline from the antiseptic sprayer.
+    public const string InfectedCavity = "infectedcavity";
+    public const string CaviClean = "caviclean";
+    public const string AntisepticSpray = "antisepticspray";
     public const string Calyxanide = "calyxanide";
     public const string CyanideAntidote = "cyanideantidote";
     public const string SufforinAntidote = "sufforinantidote";

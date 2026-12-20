@@ -56,10 +56,11 @@ public sealed class ToxicologyPack : IProtocolPack
         {
             // XML only in NT: afantibiotics +5/s for 10 s (+3 on failure); with it present, sepsis drops 1/s, but kidney and liver suffer
             // (+0.175/s): one dose at a time, never with the previous one acting.
-            Id = "antibiotics", Treats = ["sepsis"], ItemIds = [NtIds.Antibiotics],
+            // NTCS Bot Logistics: also the infected abdominal cavity up to 20% — NT lets it recede (0.8/s) only under antibiotics and only that far.
+            Id = "antibiotics", Treats = ["sepsis", "infected_cavity_mild"], ItemIds = [NtIds.Antibiotics],
             Formula = SkillFormula.VanillaXml, RequiredSkill = 25, Benefit = 0.8f, FailureHarm = 0,
             ApplySeconds = 2, DeliverySeconds = 10, RedoseSeconds = 60, NeedsModProcessing = true,
-            RequiredAfflictionIds = [NtIds.Sepsis, NtIds.AfAntibiotics],
+            RequiredAfflictionIds = [NtIds.Sepsis, NtIds.AfAntibiotics, NtIds.InfectedCavity],
             Blocker = ctx => ctx.Patient.Body(NtIds.AfAntibiotics) > 10 ? "antibiotic still acting" : null,
             Evidence = e => e.After.Body(NtIds.AfAntibiotics) > e.Before.Body(NtIds.AfAntibiotics) ? ExecutionSignal.Triggered : ExecutionSignal.None,
         },

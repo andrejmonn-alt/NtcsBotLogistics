@@ -149,6 +149,7 @@ internal sealed class AcquireStep : IStepHandler
         "drain_chest" => "дренаж груди",
         "amputation" => "ампутация",
         "close_incision" => "зашить разрез",
+        "cavity_wash" => "промывание брюшной полости",
         _ => id,
     };
 

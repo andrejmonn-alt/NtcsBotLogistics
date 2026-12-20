@@ -86,7 +86,8 @@ public static class ProcedureSelector
     }
 
     private static string? MissingItem(ProcedureDef procedure, Func<string, bool> hasItem) =>
-        procedure.Steps.Where(s => s.Action == StepAction.Item && !s.Tools.Any(hasItem)).Select(s => s.Tools[0]).FirstOrDefault();
+        procedure.Steps.Where(s => s.Action == StepAction.Item && !s.Tools.Any(hasItem)).Select(s => s.Tools[0]).FirstOrDefault()
+        ?? procedure.Steps.Where(s => s.Content is { Length: > 0 } c && !c.Any(hasItem)).Select(s => s.Content![0]).FirstOrDefault();
 
     // The same risk filter as the interventions, with the mod's formula (skill over the requirement).
     private static bool Risky(ProcedureStep step, MedicProfile surgeon) =>
