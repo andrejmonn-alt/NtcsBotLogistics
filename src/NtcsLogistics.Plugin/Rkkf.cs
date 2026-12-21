@@ -475,7 +475,7 @@ internal abstract class RkkfVisit
 {
     protected readonly SubmarineEncounterMission Mission;
     internal readonly Submarine Sub;
-    protected readonly Action<string, Color?> Print;
+    internal readonly Action<string, Color?> Print;
     internal readonly List<Character> Crew = new();
     protected Steering? Helm;
     private Queue<Vector2>? road;
@@ -542,7 +542,7 @@ internal abstract class RkkfVisit
     /// <summary>One of our crew hurt one of theirs.</summary>
     internal virtual void CrewHurt(Character attacker, Character victim) => Rkkf.Offend(attacker, victim, Rkkf.Log);
 
-    protected Character? Commander => Crew.Where(c => !c.IsDead && !c.IsIncapacitated)
+    internal Character? Commander => Crew.Where(c => !c.IsDead && !c.IsIncapacitated)
         .OrderBy(c => c.HasJob("captain") ? 0 : 1).FirstOrDefault();
 
     /// <summary>A line on the radio from the sub's commander, by the charter: «[К1] Челнок «Комарик»: …».</summary>
@@ -1274,6 +1274,10 @@ internal sealed class KomarikVisit : RkkfVisit
     /// <summary>Our sub is damaged and relations are not bad: the shuttle docks to repair it (plus supplies when excellent).</summary>
     private bool repair, repairStarted, repairDone;
     private double repairStart;
+    /// <summary>Trade-union people aboard this time (traders or agitators), chosen on normal or excellent terms.</summary>
+    private UnionCrew.Kind? unionKind;
+    private UnionCrew? union;
+    private static readonly Random unionRandom = new();
 
     internal KomarikVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
 
@@ -1292,6 +1296,15 @@ internal sealed class KomarikVisit : RkkfVisit
         Sub.SetPosition(Rkkf.StartPoint());
         stance = Rkkf.Current;
         repair = stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && Damage(us).Total > 0;
+        // On good terms, three times in five the shuttle carries trade-union people: union workers (its repair crew, when we are
+        // damaged), traders or agitators — equally.
+        if (stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && unionRandom.NextDouble() < 0.6)
+        {
+            var pick = unionRandom.Next(3);
+            if (pick == 0 && !repair) pick = 1 + unionRandom.Next(2);
+            if (pick == 1) unionKind = UnionCrew.Kind.Traders;
+            else if (pick == 2) unionKind = UnionCrew.Kind.Agitators;
+        }
         CrewOrdersOff();
         if (StartWar()) { Go(Phase.Attack); return true; }
         Go(Phase.Approach);
@@ -1412,6 +1425,13 @@ internal sealed class KomarikVisit : RkkfVisit
             cmd.Report($"Челнок «{Name}», код {Ustav.Code(Sub)} подтверждаю. Стыковку разрешаю. На время стыковки — повышенная готовность: шлюз, связь, досмотр.",
                 delay: 5, identifier: "ntcslogistics.rkkfok".ToIdentifier(), minDurationBetweenSimilar: 30);
         Print($"РККФ: «{Name}» вышел на связь — {RkkfLang.T(RkkfLanguage.Russian, purpose)}; язык на борту — {RkkfLang.Title(Lang)}", Color.LightBlue);
+        if (unionKind is { } kind && Commander is { } ucmd)
+        {
+            var who = kind == UnionCrew.Kind.Traders ? "торговцы профсоюза — снабжение и скупка руды по профсоюзной цене" : "агитаторы профсоюза с политинформацией";
+            Ustav.Radio(ucmd, $"[К1] «{Name}», {Rank(ucmd)} {ucmd.Name}: На борту — {who}.", 1, delay: 8,
+                identifier: "ntcslogistics.union.hail".ToIdentifier(), minDurationBetweenSimilar: 30);
+            Print($"РККФ: на «{Name}» — {who}", Color.LightBlue);
+        }
     }
 
     /// <summary>Bad terms with the Coalition: below this reputation the shuttle sends its soldiers over.</summary>
@@ -1453,6 +1473,18 @@ internal sealed class KomarikVisit : RkkfVisit
             Repair(us);
             if (!repairDone) return;
             phaseStart = Timing.TotalTime;   // the stance's own business starts after the repair
+        }
+        // Trade-union people: their business instead of the stance's.
+        if (unionKind is { } kind && ours is not null)
+        {
+            var discount = stance == Rkkf.Stance.Excellent ? 0.30f : 0.15f;
+            union ??= new UnionCrew(kind, this, ours, discount, () => phase == Phase.Docked);
+            union.Update(us);
+            if (!union.Done) return;
+            union.Tell(union.FinalLine, "done");
+            theirs?.Undock();
+            Leave(us, $"{union.Title} — визит окончен");
+            return;
         }
         switch (stance)
         {

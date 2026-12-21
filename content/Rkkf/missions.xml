@@ -305,8 +305,8 @@
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
   <!--
-    Профсоюз-19-N-1 — профсоюзное судно РККФ: лавка, ремонтная база, агитсудно или транзит (поровну). Садится на наш верхний узел
-    своим нижним. Behaviour: ProfsoyuzVisit.
+    Профсоюз-19-N-1 — профсоюзное судно РККФ: никогда не стыкуется, проходит транзитом и приветствует. Его торговцы и агитаторы
+    прилетают на Комарике. Behaviour: ProfsoyuzVisit.
   -->
   <SubmarineEncounterMission
     type="Encounter"
