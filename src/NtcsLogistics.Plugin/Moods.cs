@@ -28,6 +28,7 @@ internal static class Moods
     private static readonly Dictionary<ushort, double> lectured = new(), complained = new();
     private static readonly HashSet<(string, string)> grievances = new();
     private static bool abyssSeen, suicideThisRound;
+    internal static bool AbyssSeen => abyssSeen;
     private static float timer, biomeTimer = 120, grudgeTimer = 60;
     private static int biomeSaid;
     private static Action<string, Color?> log = (_, _) => { };
@@ -236,7 +237,7 @@ internal static class Moods
 
     // ---------------------------------------------------------------- the window
 
-    private static string BiomeKey()
+    internal static string BiomeKey()
     {
         var id = Level.Loaded?.LevelData?.Biome?.Identifier.Value.ToLowerInvariant() ?? "";
         return id.Contains("cold") ? "cold" : id.Contains("ridge") ? "ridge" : id.Contains("aphotic") ? "aphotic"

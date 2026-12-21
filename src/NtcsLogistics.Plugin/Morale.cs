@@ -105,6 +105,7 @@ internal static class Morale
         Talking.Clear();
         busyUntil = 0;
         Moods.Reset();
+        Collective.Reset();
     }
 
     private static bool docked;
@@ -115,6 +116,8 @@ internal static class Morale
         if (!Logistics.RunsAi || Submarine.MainSub is not { } sub) return;
         Tick();
         Moods.Update(deltaTime, sub, print);
+        try { Collective.Update(deltaTime, sub, print); }
+        catch (Exception ex) { print($"коллектив: ошибка — {ex.GetType().Name}: {ex.Message}", Color.Red); }
         watch -= deltaTime;
         if (watch <= 0)
         {
@@ -225,13 +228,13 @@ internal static class Morale
 
     // ---------------------------------------------------------------- talk
 
-    private static bool Free(Character c) => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && !c.IsHandcuffed && c.IsOurCrew()
+    internal static bool Free(Character c) => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && !c.IsHandcuffed && c.IsOurCrew()
         && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: null or AIObjectiveIdle } && !Talking.Contains(c.ID);
 
     private static void Converse(Submarine sub, bool atOutpost, Action<string, Color?> print)
     {
         // At sea only when calm: no monsters about, no raised readiness.
-        if (!atOutpost && (Readiness.Current != default || Character.CharacterList.Any(m => !m.IsDead && m.IsHostile() && Vector2.Distance(m.WorldPosition, sub.WorldPosition) < 8000)))
+        if (!atOutpost && (Readiness.Current > Readiness.Grade.Боевая || Character.CharacterList.Any(m => !m.IsDead && m.IsHostile() && Vector2.Distance(m.WorldPosition, sub.WorldPosition) < 8000)))
             return;
         var free = Character.CharacterList.Where(Free).OrderBy(_ => random.Next()).ToList();
         if (free.Count == 0) return;
@@ -261,9 +264,10 @@ internal static class Morale
                 script = Talk.Agitation(random, a, sa.Side, b, sb.Side);
                 what = $"агитация за «{Talk.SideName(sa.Side)}»";
             }
-            else if (Esteem.Deaths.Count > 0 && roll < 0.65)
+            else if (Esteem.DeadDeaths().Count > 0 && roll < 0.65)
             {
-                var d = Esteem.Deaths[Esteem.Deaths.Count - 1 - random.Next(Math.Min(3, Esteem.Deaths.Count))];
+                var dead = Esteem.DeadDeaths();
+                var d = dead[dead.Count - 1 - random.Next(Math.Min(3, dead.Count))];
                 script = Talk.MournDeath(random, a, b, d.Victim, d.Culprit, d.Why, d.Culprit is null ? 0 : Esteem.Of(a.Name, d.Culprit), Esteem.Of(a.Name, d.Victim));
                 what = $"поминают {d.Victim}" + (d.Culprit is null ? "" : $", винят {d.Culprit}");
                 if (d.Culprit is not null) Esteem.Rumour(a, b, d.Culprit);
@@ -290,23 +294,36 @@ internal static class Morale
             }
         }
         if (script.Count == 0) return;
-        var delay = 0f;
-        foreach (var (who, line) in script)
-        {
-            who.Speak(line, delay: delay, identifier: $"ntcslogistics.talk.{who.ID}.{delay}".ToIdentifier(), minDurationBetweenSimilar: 1);
-            delay += 4.5f + Math.Min(5, line.Length / 30f);
-        }
-        busyUntil = Timing.TotalTime + delay + 5;
-        foreach (var who in script.Select(s => s.Who).Distinct()) Moods.AddStress(who, -2);
-        foreach (var who in script.Select(s => s.Who).Distinct()) Talking.Add(who.ID);
+        var delay = Play(script, what, print);
         var talkers = script.Select(s => s.Who).Distinct().ToList();
-        CoroutineEnd(talkers, delay);
-        print($"разговор: {string.Join(" и ", talkers.Select(t => t.Name))} — {what}", null);
-
         // Agitation at an outpost, on bad terms: the outpost's guards may take him.
         if (atOutpost && what.StartsWith("агитация") || what.StartsWith("спор") && atOutpost)
             foreach (var speaker in talkers)
                 MaybeArrest(speaker, Of(speaker).Side, delay, print);
+    }
+
+    /// <summary>Someone is talking now (a conversation, a meeting, a ritual): no new one starts over it.</summary>
+    internal static bool Busy => Timing.TotalTime < busyUntil;
+
+    /// <summary>
+    /// Says a script line by line (each waits for the one before), marks the speakers as talking until it ends, logs it. Returns how
+    /// long it takes. Used by conversations, meetings, rituals and rumours alike.
+    /// </summary>
+    internal static float Play(List<(Character Who, string Line)> script, string what, Action<string, Color?> print, float start = 0)
+    {
+        var delay = start;
+        foreach (var (who, line) in script)
+        {
+            if (who.IsDead || who.Removed) continue;
+            who.Speak(line, delay: delay, identifier: $"ntcslogistics.talk.{who.ID}.{delay}".ToIdentifier(), minDurationBetweenSimilar: 1);
+            delay += 4.5f + Math.Min(5, line.Length / 30f);
+        }
+        busyUntil = Math.Max(busyUntil, Timing.TotalTime + delay + 5);
+        var talkers = script.Select(s => s.Who).Distinct().ToList();
+        foreach (var who in talkers) { Moods.AddStress(who, -2); Talking.Add(who.ID); }
+        CoroutineEnd(talkers, delay);
+        print($"разговор: {string.Join(" и ", talkers.Select(t => t.Name))} — {what}", null);
+        return delay;
     }
 
     private static readonly List<(double At, List<Character> Who)> endings = new();

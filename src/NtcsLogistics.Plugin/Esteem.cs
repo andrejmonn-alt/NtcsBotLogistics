@@ -69,6 +69,10 @@ internal static class Esteem
         return votes.Count == 0 ? null : votes.Average();
     }
 
+    /// <summary>The deaths still mourned: not of anyone who is alive again now (a player who respawned).</summary>
+    internal static List<(string Victim, string? Culprit, string Why)> DeadDeaths() =>
+        Deaths.Where(d => !Character.CharacterList.Any(c => c.Name == d.Victim && !c.IsDead && !c.Removed)).ToList();
+
     internal static string? DeedOf(string subject) => lastDeed.TryGetValue(subject, out var d) ? d.Why : null;
 
     internal static (string Why, string Kind, string? About)? FullDeedOf(string subject) => lastDeed.TryGetValue(subject, out var d) ? d : null;
@@ -106,6 +110,7 @@ internal static class Esteem
         if (Math.Abs(delta) >= 2) lastDeed[subject.Name] = (why, kind, about);
         log($"экипаж: {subject.Name} {delta:+0;-0} — {why}", null);
         React(subject, kind, about, delta, where);
+        Collective.OnDeed(subject, delta, kind, why, about, where);
     }
 
     private static readonly Dictionary<string, double> reactedAt = new();
@@ -149,7 +154,11 @@ internal static class Esteem
         Deed(attacker, -5, "attack", $"напал на {victim.Name}", victim.WorldPosition, cap: 30, about: victim.Name);
     }
 
-    internal static void Impact(Submarine sub) { if (Helmsman(sub) is { } h) Deed(h, -3, "impact", "посадил лодку на скалы", everyone: true, cap: 12); }
+    internal static void Impact(Submarine sub)
+    {
+        Collective.ImpactThisCrossing = true;
+        if (Helmsman(sub) is { } h) Deed(h, -3, "impact", "посадил лодку на скалы", everyone: true, cap: 12);
+    }
 
     internal static void BlackoutMinute() { foreach (var e in Trade("engineer")) Deed(e, -2, "blackout", "оставил лодку без света", everyone: true, cap: 12); }
 
@@ -162,6 +171,7 @@ internal static class Esteem
             var done = missions.Count(m => m.Completed);
             var failed = missions.Count - done;
             if (done > 0) Deed(cap, 5 * done, "missions", $"привёл нас к {done} выполненным заданиям", everyone: true);
+            Collective.Victory = done > 0 && !roundCap.Keys.Any(k => k.Item2.StartsWith("death"));
             if (failed > 0) Deed(cap, -4 * failed, "missionsfail", $"провалил {failed} заданий", everyone: true);
         }
     }
@@ -217,7 +227,7 @@ internal static class Esteem
         {
             var v = c.SelectedCharacter!;
             if (v.CurrentHull is null) carried.Add((c.ID, v.ID));
-            else if (carried.Contains((c.ID, v.ID)) && v.Submarine == sub && pulledOut.Add((c.ID, v.ID)))
+            else if (carried.Contains((c.ID, v.ID)) && v.Submarine == sub && !v.IsDead && pulledOut.Add((c.ID, v.ID)))
                 Deed(c, 10, "rescue", $"вытащил {v.Name} из моря", everyone: true, about: v.Name);
         }
         // Deaths: monsters killed; our dead and who is to blame.
@@ -320,26 +330,26 @@ internal static class Esteem
             {
                 why = $"не уберёг {dead.Name} от воды";
                 culprit = Helmsman(sub);
-                if (culprit is not null) Deed(culprit, -4, "death_water", why, everyone: true, about: dead.Name);
-                foreach (var m in Trade("mechanic")) Deed(m, -4, "death_water", why, everyone: true, about: dead.Name);
+                if (culprit is not null) Deed(culprit, -4, "death_water", why, everyone: true, cap: 12, about: dead.Name);
+                foreach (var m in Trade("mechanic")) Deed(m, -4, "death_water", why, everyone: true, cap: 12, about: dead.Name);
             }
             else if (killer is { IsHuman: false })
             {
                 why = $"не защитил {dead.Name} от тварей";
-                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death_monsters", why, everyone: true, about: dead.Name); }
+                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death_monsters", why, everyone: true, cap: 15, about: dead.Name); }
             }
             else if (aff.Contains("burn"))
             {
                 why = $"допустил пожар, в котором сгорел {dead.Name}";
-                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death_fire", why, everyone: true, about: dead.Name); }
+                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death_fire", why, everyone: true, cap: 12, about: dead.Name); }
             }
             else
             {
                 why = $"не вылечил {dead.Name}";
-                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death_medic", why, everyone: true, about: dead.Name); }
+                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death_medic", why, everyone: true, cap: 18, about: dead.Name); }
             }
         }
-        foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true, about: dead.Name);
+        foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true, cap: 12, about: dead.Name);
         Deaths.Add((dead.Name, culprit?.Name, why));
     }
 
@@ -371,7 +381,7 @@ internal static class Esteem
         var mech = Count("mechanical");
         foreach (var e in Trade("engineer")) Deed(e, elec == 0 ? 2 : -Math.Min(8, elec), elec == 0 ? "stopwork_good" : "stopwork_bad", elec == 0 ? "держит электрику в порядке" : $"оставил сломанными {elec} приборов", everyone: true);
         foreach (var m in Trade("mechanic")) Deed(m, mech == 0 ? 2 : -Math.Min(8, mech), mech == 0 ? "stopwork_good" : "stopwork_bad", mech == 0 ? "держит механику в порядке" : $"оставил сломанными {mech} механизмов", everyone: true);
-        if (!roundCap.ContainsKey((Helmsman(sub)?.Name ?? "", "impact")) && Helmsman(sub) is { } h) Deed(h, 2, "stopwork_good", "провёл лодку без единого удара", everyone: true);
+        if (!roundCap.Keys.Any(k => k.Item2 == "impact") && !Collective.ImpactThisCrossing && Helmsman(sub) is { } h) Deed(h, 2, "stopwork_good", "провёл лодку без единого удара", everyone: true);
         if (!roundCap.Keys.Any(k => k.Item2.StartsWith("death"))) foreach (var m in Trade("medicaldoctor")) Deed(m, 2, "stopwork_good", "сберёг всех", everyone: true);
 
         // What was heard and seen sinks in: at most 10 points a stop.
@@ -457,9 +467,15 @@ internal static class Esteem
         if (fought) return;
         var pair = Bots().SelectMany(a => Bots().Where(b => b != a && Of(a.Name, b.Name) <= -70 && !a.IsIncapacitated && !b.IsIncapacitated
                 && a.Submarine == b.Submarine).Select(b => (a, b))).OrderBy(_ => random.Next()).FirstOrDefault();
-        if (pair.a is null || pair.a.AIController is not HumanAIController ai) return;
+        if (pair.a is null) return;
+        Fight(pair.a, pair.b, print);
+    }
+
+    /// <summary>The last stage of a quarrel (or a brawl between two who loathe each other): <paramref name="a"/> goes for <paramref name="b"/>.</summary>
+    internal static bool Fight(Character a, Character b, Action<string, Color?> print)
+    {
+        if (fought || a.AIController is not HumanAIController ai) return false;
         fought = true;
-        var (a, b) = pair;
         // A knife or a gun: what he has, else a knife from nowhere.
         if (a.Inventory?.FindItem(i => i.GetComponent<RangedWeapon>() is not null || i.Components.Any(c => c.GetType().Name == "MeleeWeapon"), recursive: true) is null
             && ItemPrefab.Prefabs.TryGet("divingknife".ToIdentifier(), out var knife))
@@ -467,6 +483,14 @@ internal static class Esteem
         a.Speak(string.Format(Talk.Pick(random, Talk.Brawl), b.Name), identifier: $"ntcslogistics.brawl.{a.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(a, b, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
         print($"экипаж: драка — {a.Name} бросился на {b.Name} (мнение {Of(a.Name, b.Name):0})", Color.OrangeRed);
+        return true;
+    }
+
+    /// <summary>Opinions waiting to sink in (a rumour, a meeting): felt at the next stops like any deed.</summary>
+    internal static void Lean(string observer, string subject, float delta)
+    {
+        var p = Map(pending, observer);
+        p[subject] = p.GetValueOrDefault(subject) + delta;
     }
 
     /// <summary>The crew pulls together: every bot thinks a little better of every crewmate (felt at the next stops).</summary>

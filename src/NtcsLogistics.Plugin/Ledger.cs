@@ -179,7 +179,7 @@ internal static class Ledger
     private static bool OnBoard(Character character) =>
         Submarine.MainSub is { } sub && character.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where));
 
-    private static readonly Dictionary<(ushort, ushort), double> attackTrace = new();
+    private static readonly Dictionary<(ushort, ushort), double> attackTrace = new(), idleTrace = new();
     private static readonly Dictionary<(Character, Character), float> damageSeen = new();
 
     /// <summary>
@@ -209,8 +209,10 @@ internal static class Ledger
         if (attacker is null || attacker == victim) return;
         if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
         var hurt = Ustav.Hurt(attacker, result);
-        var fresh = !attackTrace.TryGetValue((attacker.ID, victim.ID), out var at) || Timing.TotalTime - at > 5;
-        attackTrace[(attacker.ID, victim.ID)] = Timing.TotalTime;
+        // A blow that does not count leaves no trace: otherwise the real wound a moment later was counted but not logged.
+        var trace = hurt ? attackTrace : idleTrace;
+        var fresh = !trace.TryGetValue((attacker.ID, victim.ID), out var at) || Timing.TotalTime - at > 5;
+        trace[(attacker.ID, victim.ID)] = Timing.TotalTime;
         if (fresh)
         {
             Rkkf.Log($"удар: {attacker.Name} → {victim.Name} (урон {result.Damage:0.#}, ран: {string.Join(", ", result.Afflictions?.Select(a => $"{a.Prefab.Identifier} {a.Strength:0.#}") ?? [])}){(hurt ? "" : " — не засчитан")}", null);
@@ -260,6 +262,7 @@ internal static class Ledger
         Morale.Save(element);
         Esteem.Save(element);
         Moods.Save(element);
+        Collective.Save(element);
         Wanted.Save(element);
         Rkkf.Save(element);
         save.Add(element);
@@ -278,6 +281,7 @@ internal static class Ledger
         Morale.Load(element);
         Esteem.Load(element);
         Moods.Load(element);
+        Collective.Load(element);
         Wanted.Load(element);
         Rkkf.Load(element);
     }

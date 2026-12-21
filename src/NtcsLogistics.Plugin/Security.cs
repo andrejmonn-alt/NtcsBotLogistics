@@ -48,11 +48,14 @@ internal static class Security
         lastHit.Clear();
         lastIncident.Clear();
         sentenced.Clear();
+        toldSentenced.Clear();
         lastSwitch.Clear();
         fightStart.Clear();
     }
 
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
+    private static readonly HashSet<Character> toldSentenced = new();
+
     internal static void OnAttacked(Character victim, Character attacker)
     {
         // A welding torch's slip is an accident: no strike, no grudge — just a yelp.
@@ -72,7 +75,8 @@ internal static class Security
         // What the crew thinks of it: a blow at a crewmate, unless it was security's duty.
         if (!LawfulForce(attacker, victim, Timing.TotalTime)) Esteem.Attacked(attacker, victim);
         if (attacker.IsBot) return;   // a bot in psychosis is disarmed, not tried
-        if (sentenced.Contains(attacker)) { log($"СБ: {attacker.Name} уже осуждён в этом раунде", null); return; }
+        // Already sentenced: said once, not at every blow (it filled the log with thousands of lines).
+        if (sentenced.Contains(attacker)) { if (toldSentenced.Add(attacker)) log($"СБ: {attacker.Name} уже осуждён в этом раунде — дальнейшие удары не судятся", null); return; }
         var now = Timing.TotalTime;
         if (LawfulForce(attacker, victim, now)) { log($"СБ: {attacker.Name} применил силу к {victim.Name} по службе — не нарушение", null); return; }
         var selfDefence = StruckFirst(victim, attacker, now);

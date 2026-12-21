@@ -108,6 +108,8 @@ internal static class Ustav
         var weapon = attacker.HeldItems.Any(i => !Medical(i) && (i.Prefab.Category.HasFlag(MapEntityCategory.Weapon)
             || i.Components.Any(c => c.GetType().Name is "MeleeWeapon" or "RangedWeapon")));
         if (!weapon && attacker.HeldItems.Any(Medical)) return false;
+        // A syringe gun is a weapon, but its dart carries a medicine: the needle's scratch is treatment, not an attack.
+        if (attacker.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("syringegun")) && result.Damage < 5) return false;
         return result.Damage > 0 || result.Afflictions?.Any(a => a.Strength > 0 && !a.Prefab.IsBuff
             && (a.Prefab.AfflictionType == "damage" || a.Prefab.AfflictionType == "bleeding" || a.Prefab.AfflictionType == "burn"
                 || a.Prefab.AfflictionType == "poison")) == true;

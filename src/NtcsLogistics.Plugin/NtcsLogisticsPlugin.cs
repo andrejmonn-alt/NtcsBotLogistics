@@ -246,6 +246,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             foreach (var line in Morale.Describe()) Print(line, null);
             foreach (var line in Esteem.Describe()) Print(line, null);
             foreach (var line in Moods.Describe()) Print(line, null);
+            foreach (var line in Collective.Describe()) Print(line, null);
         }
         else if (verb == "rep")
         {
