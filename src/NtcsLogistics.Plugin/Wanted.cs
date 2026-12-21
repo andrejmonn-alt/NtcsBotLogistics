@@ -72,6 +72,14 @@ internal static class Wanted
             if (npc.IsOurCrew() || npc.TeamID != CharacterTeamType.FriendlyNPC) return true;
             var faction = FactionOf(npc);
             if (faction is null) return true;
+            // Fired from our sub (a turret, at a man in another sub or out in the water): the crew's act — the faction's
+            // reputation drops, as in the game.
+            if (FromSub(attacker, npc))
+            {
+                offences.Add((Timing.TotalTime, attacker.Name, faction));
+                Log($"репутация: {attacker.Name} — огонь с подлодки по {npc.Name}: потеря у фракции «{FactionName(faction)}» (действие экипажа)", Color.Orange);
+                return true;
+            }
             if (recent.TryGetValue((attacker.Name, npc.Name), out var at) && Timing.TotalTime - at < 10) return !Personal(attacker, faction);
             recent[(attacker.Name, npc.Name)] = Timing.TotalTime;
             var military = npc.HasJob("securityofficer") || npc.HasJob("captain");
@@ -81,6 +89,40 @@ internal static class Wanted
             return false;
         }
         catch { return true; }
+    }
+
+    /// <summary>At a ship's gun (a periscope or other controller selected), or far off in another sub.</summary>
+    private static bool FromSub(Character attacker, Character npc) =>
+        attacker.SelectedItem?.Components.Any(c => c.GetType().Name == "Controller") == true
+        || attacker.SelectedSecondaryItem?.Components.Any(c => c.GetType().Name == "Controller") == true
+        || attacker.Submarine is { } s && s == Submarine.MainSub && npc.Submarine != s && Vector2.Distance(attacker.WorldPosition, npc.WorldPosition) > 800;
+
+    private static readonly HashSet<Structure> watchedWalls = new();
+    private static readonly Dictionary<string, (double At, float Total)> hullFire = new();
+
+    /// <summary>
+    /// Hits on a faction's sub fired from ours (turrets, depth charges, a gun through the window): the faction's reputation drops
+    /// −1 for every volley (hits within 3 s count as one), up to −15 a round — the crew's act, not a person's.
+    /// </summary>
+    internal static void WatchHull(Submarine sub, string faction)
+    {
+        foreach (var wall in Structure.WallList.Where(w => w.Submarine == sub && watchedWalls.Add(w)))
+            wall.OnHealthChanged += (attacker, damage) =>
+            {
+                try
+                {
+                    if (damage <= 0 || attacker is null || !attacker.IsOurCrew() || !Logistics.RunsAi) return;
+                    var now = Timing.TotalTime;
+                    var (at, total) = hullFire.GetValueOrDefault(faction);
+                    if (now - at < 3 || total >= 15) return;
+                    hullFire[faction] = (now, total + 1);
+                    GameMain.GameSession?.Campaign?.GetFaction(faction.ToIdentifier())?.Reputation.AddReputation(-1);
+                    offences.Add((now, attacker.Name, faction));
+                    Log($"репутация: огонь с подлодки по «{sub.Info.Name}» ({attacker.Name}) — «{FactionName(faction)}» −1 (за рейс −{total + 1})", Color.Orange);
+                    if (faction == "rkkf") Rkkf.OffendSub(attacker, Log);
+                }
+                catch { }
+            };
     }
 
     /// <summary>The game's loss for a stolen item: always the thief's own.</summary>
@@ -277,6 +319,7 @@ internal static class Wanted
     {
         murders.Clear();
         recent.Clear();
+        hullFire.Clear();
         Arrests.Clear();
         offences.Clear();
         Prison.OnRoundStarted();

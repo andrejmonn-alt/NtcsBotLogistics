@@ -101,6 +101,19 @@ internal static class Rkkf
         active?.OnOffended();
     }
 
+    /// <summary>Our sub fired on an RKKF sub: the same as an attack on its people.</summary>
+    internal static void OffendSub(Character attacker, Action<string, Color?> print)
+    {
+        var now = Timing.TotalTime;
+        if (now - lastOffence < 60) return;
+        lastOffence = now;
+        Grudge++;
+        offendedThisRound = true;
+        if (Current == Stance.War) AtWar = true;
+        print($"РККФ: {attacker.Name} обстрелял подлодку РККФ — отношения: {StanceNames[(int)Current]}", Color.Orange);
+        active?.OnOffended();
+    }
+
     private static float tick;
     private static float roundTime;
     private static bool diagnosed;
@@ -346,6 +359,8 @@ internal static class Rkkf
         if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень — {visit.Failure}";
         active = visit;
         visitedThisRound = true;
+        // Firing on it from our sub costs us with its faction (as a crew, not a person).
+        Wanted.WatchHull(visit.Sub, visit is PatrolVisit ? "coalition" : "rkkf");
         if (visit is PatrolVisit) PatrolSeen = true;
         var line = visit is PatrolVisit ? $"Коалиция: на уровне появился патруль «{visit.Name}»"
             : $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
@@ -442,7 +457,7 @@ internal static class Rkkf
 internal abstract class RkkfVisit
 {
     protected readonly SubmarineEncounterMission Mission;
-    protected readonly Submarine Sub;
+    internal readonly Submarine Sub;
     protected readonly Action<string, Color?> Print;
     internal readonly List<Character> Crew = new();
     protected Steering? Helm;
