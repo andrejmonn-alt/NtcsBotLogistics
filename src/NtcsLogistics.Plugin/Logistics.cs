@@ -67,6 +67,7 @@ internal sealed class Logistics
         Leisure.Reset();
         Executions.Reset();
         Morale.Reset();
+        Esteem.Reset();
         Wanted.OnRoundStarted();
         Inspection.Reset();
         GameRecipes.Invalidate();
@@ -106,6 +107,7 @@ internal sealed class Logistics
         Music.Update(deltaTime);
         Leisure.Update(deltaTime, print);
         Morale.Update(deltaTime, print);
+        Esteem.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

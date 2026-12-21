@@ -124,6 +124,15 @@ internal static class Captain
         if (departing) return;
         // The crew is storming the outpost: nobody leaves until the storm is over.
         if (Storm.Active) return;
+        // On strike: nobody casts off until it is settled.
+        if (Esteem.StrikeTarget is not null)
+        {
+            waitTalk -= deltaTime;
+            if (waitTalk > 0) return;
+            waitTalk = 60;
+            captain.Report($"Экипаж бастует против {Esteem.StrikeTarget} — отход отложен.", identifier: "ntcslogistics.strikehold".ToIdentifier(), minDurationBetweenSimilar: 50);
+            return;
+        }
         if (campaign.GetAvailableTransition() == CampaignMode.TransitionType.None)
         {
             waitTalk -= deltaTime;

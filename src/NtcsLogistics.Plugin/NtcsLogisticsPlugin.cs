@@ -244,6 +244,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         else if (verb == "morale")
         {
             foreach (var line in Morale.Describe()) Print(line, null);
+            foreach (var line in Esteem.Describe()) Print(line, null);
         }
         else if (verb == "rep")
         {

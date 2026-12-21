@@ -55,6 +55,8 @@ internal static class Security
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
     internal static void OnAttacked(Character victim, Character attacker)
     {
+        // What the crew thinks of it: a blow at a crewmate, unless it was security's duty.
+        if (!LawfulForce(attacker, victim, Timing.TotalTime)) Esteem.Attacked(attacker, victim);
         if (attacker.IsBot) return;   // a bot in psychosis is disarmed, not tried
         if (sentenced.Contains(attacker)) { log($"СБ: {attacker.Name} уже осуждён в этом раунде", null); return; }
         var now = Timing.TotalTime;

@@ -52,14 +52,35 @@ internal static class Morale
 
     internal static int Fear(Character c, string kind) => sailors.TryGetValue(c.Name, out var s) ? s.Fears.GetValueOrDefault(kind) : 0;
 
-    /// <summary>Afraid of going out (of the outside, or of water): he will not take a trip out.</summary>
-    internal static bool AfraidOutside(Character c) => c.IsBot && (Fear(c, "outside") > 0 || Fear(c, "water") > 1);
+    private static readonly Dictionary<string, double> overriddenUntil = new(), threatenedAt = new();
 
-    /// <summary>Says why he will not go out (at most once a minute).</summary>
+    /// <summary>Afraid of going out (of the outside, or of water): he will not take a trip out — unless the captain broke it.</summary>
+    internal static bool AfraidOutside(Character c) => c.IsBot && (Fear(c, "outside") > 0 || Fear(c, "water") > 1)
+        && !(overriddenUntil.TryGetValue(c.Name, out var until) && Timing.TotalTime < until);
+
+    /// <summary>
+    /// He says why he will not go out; a captain bot aboard threatens him with the firing squad (once in 5 minutes): the fear gives
+    /// way (for 10 minutes) with 70% at its first step, 50% at the second, 30% at the third — else he stands his ground, and the two
+    /// think a little worse of each other.
+    /// </summary>
     internal static void Refuse(Character c)
     {
         var lines = Fear(c, "outside") > 0 ? Talk.RefuseOutside : Talk.RefuseWater;
         c.Speak(Talk.Pick(random, lines), identifier: "ntcslogistics.morale.refuse".ToIdentifier(), minDurationBetweenSimilar: 60);
+        if (Captain.Bot() is not { } cap || cap == c || threatenedAt.TryGetValue(c.Name, out var at) && Timing.TotalTime - at < 300) return;
+        threatenedAt[c.Name] = Timing.TotalTime;
+        cap.Speak(string.Format(Talk.Pick(random, Talk.Threat), c.Name), delay: 3, identifier: $"ntcslogistics.threat.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        var level = Math.Max(Fear(c, "outside"), Fear(c, "water"));
+        if (random.NextDouble() < 0.9 - 0.2 * level)
+        {
+            overriddenUntil[c.Name] = Timing.TotalTime + 600;
+            c.Speak(Talk.Pick(random, Talk.Yield), delay: 7, identifier: $"ntcslogistics.yield.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        }
+        else
+        {
+            c.Speak(Talk.Pick(random, Talk.Resist), delay: 7, identifier: $"ntcslogistics.resist.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            Esteem.Deed(c, -2, "defy", "отказался выполнить приказ", cap.WorldPosition);
+        }
     }
 
     internal static void Reset()
@@ -213,6 +234,21 @@ internal static class Morale
             {
                 script = Talk.Agitation(random, a, sa.Side, b, sb.Side);
                 what = $"агитация за «{Talk.SideName(sa.Side)}»";
+            }
+            else if (Esteem.Deaths.Count > 0 && roll < 0.65)
+            {
+                var d = Esteem.Deaths[Esteem.Deaths.Count - 1 - random.Next(Math.Min(3, Esteem.Deaths.Count))];
+                script = Talk.MournDeath(random, a, b, d.Victim, d.Culprit, d.Why, d.Culprit is null ? 0 : Esteem.Of(a.Name, d.Culprit));
+                what = $"поминают {d.Victim}" + (d.Culprit is null ? "" : $", винят {d.Culprit}");
+                if (d.Culprit is not null) Esteem.Rumour(a, b, d.Culprit);
+            }
+            else if (roll < 0.85 && Character.CharacterList
+                         .Where(c => c != a && c != b && c.IsHuman && !c.IsDead && c.IsOurCrew() && Math.Abs(Esteem.Of(a.Name, c.Name)) >= 20)
+                         .OrderBy(_ => random.Next()).FirstOrDefault() is { } subject)
+            {
+                script = Talk.Gossip(random, a, b, subject.Name, Esteem.Of(a.Name, subject.Name), Esteem.Of(b.Name, subject.Name), Esteem.DeedOf(subject.Name));
+                what = $"обсуждают {subject.Name}";
+                Esteem.Rumour(a, b, subject.Name);
             }
             else
             {

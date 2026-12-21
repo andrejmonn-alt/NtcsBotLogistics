@@ -104,6 +104,7 @@ internal static class Payroll
         if (blackoutCharged >= 60)
         {
             blackoutCharged -= 60;
+            Esteem.BlackoutMinute();
             print($"табель: полная обесточка — ещё минута ({BlackoutSeconds / 60:0} мин за переход), инженерам штраф {BlackoutPerMinute} мк на стоянке", Color.Orange);
         }
     }
@@ -130,6 +131,7 @@ internal static class Payroll
         if (impactDamage <= 0 || Timing.TotalTime <= impactUntil) return;
         var cost = (int)Math.Ceiling(impactDamage * CampaignMode.HullRepairCostPerDamage);
         impactDamage = 0;
+        if (Submarine.MainSub is { } hit) Esteem.Impact(hit);
         if (impactHelm is not { } helm) { print($"табель: удар о скалы, урон на {cost} мк — у руля бот, штрафа нет", null); return; }
         ImpactFines[helm] = ImpactFines.GetValueOrDefault(helm) + cost + ImpactFee;
         Impacts[helm] = Impacts.GetValueOrDefault(helm) + 1;
@@ -142,6 +144,7 @@ internal static class Payroll
     /// <summary>At the end of a crossing: how many of its missions were taken and done.</summary>
     internal static void OnRoundEnded()
     {
+        Esteem.OnRoundEnded();
         if (GameMain.GameSession is not { Campaign: not null } session || Level.Loaded?.Type == LevelData.LevelType.Outpost) return;
         var missions = session.Missions.Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();
         MissionsTaken += missions.Count;

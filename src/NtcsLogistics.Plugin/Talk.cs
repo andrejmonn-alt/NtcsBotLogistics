@@ -299,6 +299,82 @@ internal static class Talk
         return Distinct(lines);
     }
 
+    // ---------------------------------------------------------------- what the crew thinks of each other
+
+    internal static string StandingWord(float s) => s switch
+    {
+        >= 50 => "Вас уважают: о вас говорят с теплом.",
+        >= 20 => "К вам хорошо относятся.",
+        > -20 => "Отношение ровное.",
+        > -50 => "Вами недовольны. О вас ворчат за спиной.",
+        _ => "Вас ненавидят. Ещё немного — и экипаж потребует вашей крови.",
+    };
+
+    private static readonly string[] Praise =
+    [
+        "{0} — золотой человек. Он {1}.", "Слышал? {0} {1}. Таких бы побольше на флоте.", "С {0} хоть в бездну. Он {1} — и даже не хвастался.",
+    ];
+    private static readonly string[] Approve = ["{0} нормальный, работу свою знает.", "К {0} претензий у меня нет."];
+    private static readonly string[] Complain =
+    [
+        "{0} опять отличился: {1}. Сколько можно?", "На {0} надежды никакой. Он {1}, и это не в первый раз.", "Ты слышал, что {0} {1}? Я бы с ним в один шлюз не полез.",
+    ];
+    private static readonly string[] Curse =
+    [
+        "Будь он проклят, {0}. Он {1}.", "Я {0} руки не подам. После того как он {1} — никогда.", "Если {0} ещё раз выйдет на вахту, я за себя не ручаюсь.",
+    ];
+    private static readonly string[] AgreeAbout = ["Согласен.", "Чистая правда.", "Вот и я так думаю."];
+    private static readonly string[] DefendWorse = ["Не наговаривай. {0} своё дело знает.", "Да ладно тебе, {0} не так уж плох."];
+    private static readonly string[] DoubtBetter = ["Ага, как же. Ты его плохо знаешь.", "Хвали, хвали. Посмотрим, как он себя в следующем рейсе покажет."];
+
+    /// <summary>A tells B what he thinks of S; B answers by his own view.</summary>
+    internal static List<(Character, string)> Gossip(Random r, Character a, Character b, string subject, float aView, float bView, string? deed)
+    {
+        var what = deed ?? "делает что хочет";
+        var line = aView switch
+        {
+            >= 40 => string.Format(Pick(r, Praise), subject, what),
+            >= 20 => string.Format(Pick(r, Approve), subject),
+            <= -50 => string.Format(Pick(r, Curse), subject, what),
+            _ => string.Format(Pick(r, Complain), subject, what),
+        };
+        var answer = Math.Sign(aView) == Math.Sign(bView) || Math.Abs(bView) < 10 ? Pick(r, AgreeAbout)
+            : aView < 0 ? string.Format(Pick(r, DefendWorse), subject) : Pick(r, DoubtBetter);
+        return [(a, line), (b, answer)];
+    }
+
+    private static readonly string[] Mourn = ["Жаль {0}. Хороший был моряк.", "Не могу поверить, что {0} больше нет.", "Помянем {0}. Он своё отстоял."];
+    private static readonly string[] Scold = ["А всё потому, что {0} {1}.", "Скажу прямо: {0} {1}. Это на его совести."];
+    private static readonly string[] Damn = ["Будь он проклят, {0}. Это он {1}.", "{0} {1}. Я ему этого никогда не прощу."];
+
+    /// <summary>Mourning a dead crewmate, and blaming whoever is to blame — as hard as the speaker thinks of him.</summary>
+    internal static List<(Character, string)> MournDeath(Random r, Character a, Character b, string victim, string? culprit, string why, float aView)
+    {
+        var lines = new List<(Character, string)> { (a, string.Format(Pick(r, Mourn), victim)) };
+        if (culprit is not null && aView <= -50) lines.Add((a, string.Format(Pick(r, Damn), culprit, why)));
+        else if (culprit is not null && aView <= -15) lines.Add((a, string.Format(Pick(r, Scold), culprit, why)));
+        lines.Add((b, Pick(r, ["Светлая память.", "Мы его не забудем.", "Европа забирает лучших."])));
+        return lines;
+    }
+
+    internal static readonly string[] StrikeChant =
+    [
+        "Долой {0}! Не выйдем на вахту, пока он на борту!", "Списать {0}! На органы его!", "Мы не будем работать рядом с {0}. Хватит!",
+    ];
+    internal static readonly string[] Verdict =
+    [
+        "Экипаж своё сказал. {0} — под трибунал. Медика ко мне.", "Воля экипажа — закон. {0} списан из флота.",
+    ];
+    internal static readonly string[] Mutiny = ["Капитан {0} нас губит! Бей его!", "Хватит! {0} больше не капитан!"];
+    internal static readonly string[] Brawl = ["Всё, {0}, ты допрыгался!", "Я давно хотел это сделать, {0}.", "{0}, сейчас ты за всё ответишь!"];
+
+    internal static readonly string[] Threat =
+    [
+        "{0}, отставить! Выполнять приказ, или пойдёшь под расстрел!", "Матрос {0}! Страх — не повод для саботажа. Наружу, живо, или под трибунал!",
+    ];
+    internal static readonly string[] Yield = ["Есть... Есть, товарищ капитан. Иду.", "Ладно. Ладно! Иду, только не смотрите так."];
+    internal static readonly string[] Resist = ["Хоть расстреливайте — не пойду!", "Не могу, капитан. Хоть режьте."];
+
     // ---------------------------------------------------------------- fear at work
 
     internal static readonly Dictionary<string, string[]> Panic = new()

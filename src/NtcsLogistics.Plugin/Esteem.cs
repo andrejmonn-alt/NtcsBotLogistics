@@ -1,0 +1,422 @@
+using System.Xml.Linq;
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// What the crew thinks of each of us — players and bots alike. Every bot holds his own opinion of every crewmate (−100…100).
+///
+/// Deeds, during the crossing: pulling a man back from collapse (+6) or out of the sea (+10), monsters killed (+2, up to +12 a
+/// round), devices repaired to full (+1, up to +10), missions done by the captain (+5 each, −4 for a failed one); a blow at a
+/// crewmate (−5, up to −30), killing one (−35), a crewmate dead through someone's failure (drowned or crushed — the helmsman and
+/// the mechanics −4; killed by monsters — security −5; burned — the engineers −4; of wounds or disease — the medics −6; and the
+/// captain −3 for any death aboard), impacts (the helmsman −3), blackout (the engineers −2 a minute, up to −12), devices left
+/// broken at a stop (−1 each to the trade); a stop with nothing broken, no impact, no death: +2 to that trade.
+/// A witness (within ~15 m) feels a deed in full, the rest hear of it (30%). Nothing is felt at once: deeds pile up and at each
+/// outpost stop each opinion moves by at most 10 points; the rest carries over to the next stops. Talk spreads rumours: a
+/// sailor's opinion leans by up to 3 points towards what he is told.
+/// A person's standing is the average of the bots' opinions.
+/// Very low standing (−60 or worse, at least three bots asked): the crew strikes and demands he be struck off and handed to
+/// medicine; the captain (or, without a captain bot, security) has him sentenced — if it is the captain, the crew kills him.
+/// While on strike the bots (but security and medics) stop work and the sub does not leave.
+/// Two bots who loathe each other (−70) may, rarely (once a round at most), come to blows — with a knife or a gun.
+/// </summary>
+internal static class Esteem
+{
+    private static readonly Dictionary<string, Dictionary<string, float>> opinion = new(), pending = new();
+    private static readonly Dictionary<string, string> lastDeed = new();         // subject → his latest notable deed, for talk
+    private static readonly Dictionary<(string, string), float> roundCap = new(); // (subject, kind) → total this round
+    internal static readonly List<(string Victim, string? Culprit, string Why)> Deaths = new();
+    private static readonly HashSet<ushort> deathsSeen = new(), kills = new();
+    private static readonly Dictionary<Item, Character?> broken = new();
+    private static readonly HashSet<(ushort, ushort)> carried = new(), pulledOut = new();
+    private static readonly Dictionary<(ushort, ushort), double> blows = new();
+    private static readonly Random random = new();
+    private static int savesSeen;
+    private static bool fought, docked;
+    private static float timer;
+    internal static string? StrikeTarget { get; private set; }
+    private static double strikeSince;
+    private static Action<string, Color?> log = (_, _) => { };
+
+    private static IEnumerable<Character> Bots() => Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && c.IsOurCrew());
+
+    private static Dictionary<string, float> Map(Dictionary<string, Dictionary<string, float>> d, string who) =>
+        d.TryGetValue(who, out var m) ? m : d[who] = new();
+
+    internal static float Of(string observer, string subject) => opinion.TryGetValue(observer, out var m) ? m.GetValueOrDefault(subject) : 0;
+
+    /// <summary>The crew's standing of a person: the average of the bots' opinions of him (null: nobody to ask).</summary>
+    internal static float? Standing(string subject)
+    {
+        var votes = Bots().Where(b => b.Name != subject).Select(b => Of(b.Name, subject)).ToList();
+        return votes.Count == 0 ? null : votes.Average();
+    }
+
+    internal static string? DeedOf(string subject) => lastDeed.GetValueOrDefault(subject);
+
+    /// <summary>A deed of <paramref name="subject"/>: felt in full by witnesses near <paramref name="at"/>, by the rest at 30%.</summary>
+    internal static void Deed(Character subject, float delta, string kind, string why, Vector2? at = null, bool everyone = false, float cap = 0)
+    {
+        if (subject is null || !subject.IsOurCrew()) return;
+        if (cap > 0)
+        {
+            var key = (subject.Name, kind);
+            var so = roundCap.GetValueOrDefault(key);
+            if (Math.Abs(so) >= cap) return;
+            delta = Math.Sign(delta) * Math.Min(Math.Abs(delta), cap - Math.Abs(so));
+            roundCap[key] = so + delta;
+        }
+        var where = at ?? subject.WorldPosition;
+        foreach (var o in Bots().Where(b => b != subject))
+        {
+            var weight = everyone || Vector2.Distance(o.WorldPosition, where) < 1500 ? 1f : 0.3f;
+            var p = Map(pending, o.Name);
+            p[subject.Name] = p.GetValueOrDefault(subject.Name) + delta * weight;
+        }
+        if (Math.Abs(delta) >= 2) lastDeed[subject.Name] = why;
+        log($"экипаж: {subject.Name} {delta:+0;-0} — {why}", null);
+    }
+
+    /// <summary>Everyone holding a trade: players by job, bots by job.</summary>
+    private static IEnumerable<Character> Trade(string job) => Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.HasJob(job));
+
+    private static Character? Helmsman(Submarine sub) =>
+        Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.IsOurCrew() && c.SelectedItem?.GetComponent<Steering>() is not null && c.SelectedItem.Submarine == sub)
+        ?? Navigator.Bot();
+
+    // ---------------------------------------------------------------- hooks
+
+    /// <summary>One of ours struck a crewmate (not by duty): from the security office's hook.</summary>
+    internal static void Attacked(Character attacker, Character victim)
+    {
+        if (blows.TryGetValue((attacker.ID, victim.ID), out var at) && Timing.TotalTime - at < 10) return;
+        blows[(attacker.ID, victim.ID)] = Timing.TotalTime;
+        Deed(attacker, -5, "attack", $"напал на {victim.Name}", victim.WorldPosition, cap: 30);
+    }
+
+    internal static void Impact(Submarine sub) { if (Helmsman(sub) is { } h) Deed(h, -3, "impact", "посадил лодку на скалы", everyone: true, cap: 12); }
+
+    internal static void BlackoutMinute() { foreach (var e in Trade("engineer")) Deed(e, -2, "blackout", "оставил лодку без света", everyone: true, cap: 12); }
+
+    internal static void OnRoundEnded()
+    {
+        if (GameMain.GameSession is not { Campaign: not null } session || Level.Loaded?.Type == LevelData.LevelType.Outpost) return;
+        var missions = session.Missions.Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();
+        foreach (var cap in Trade("captain"))
+        {
+            var done = missions.Count(m => m.Completed);
+            var failed = missions.Count - done;
+            if (done > 0) Deed(cap, 5 * done, "missions", $"привёл нас к {done} выполненным заданиям", everyone: true);
+            if (failed > 0) Deed(cap, -4 * failed, "missionsfail", $"провалил {failed} заданий", everyone: true);
+        }
+    }
+
+    internal static void Reset()
+    {
+        roundCap.Clear();
+        deathsSeen.Clear();
+        kills.Clear();
+        broken.Clear();
+        carried.Clear();
+        pulledOut.Clear();
+        blows.Clear();
+        savesSeen = 0;
+        fought = false;
+        if (Deaths.Count > 12) Deaths.RemoveRange(0, Deaths.Count - 12);
+    }
+
+    // ---------------------------------------------------------------- watching
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        log = print;
+        if (!Logistics.RunsAi || Submarine.MainSub is not { } sub) return;
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = 2;
+        Watch(sub);
+        var nowDocked = Outpost.Docked();
+        if (nowDocked && !docked) Stop(sub, print);
+        docked = nowDocked;
+        if (StrikeTarget is not null) Strike(print);
+        // At sea, once in a long while: a fight between two who loathe each other.
+        if (!nowDocked && !fought && random.NextDouble() < 0.0015) Brawl(print);
+    }
+
+    private static void Watch(Submarine sub)
+    {
+        // Pulled back from collapse (the medic's ledger): each saver.
+        while (savesSeen < Ledger.Saves.Count)
+        {
+            var (patient, savers) = Ledger.Saves[savesSeen++];
+            foreach (var s in savers)
+                if (Character.CharacterList.FirstOrDefault(c => c.Name == s && !c.Removed) is { } saver)
+                    Deed(saver, 6, "save", $"вытащил {patient} с того света");
+        }
+        // Carried out of the sea: someone dragging a helpless crewmate who was outside, now inside our sub.
+        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsOurCrew() && c.SelectedCharacter is { } v && v.IsOurCrew() && v.IsIncapacitated))
+        {
+            var v = c.SelectedCharacter!;
+            if (v.CurrentHull is null) carried.Add((c.ID, v.ID));
+            else if (carried.Contains((c.ID, v.ID)) && v.Submarine == sub && pulledOut.Add((c.ID, v.ID)))
+                Deed(c, 10, "rescue", $"вытащил {v.Name} из моря", everyone: true);
+        }
+        // Deaths: monsters killed; our dead and who is to blame.
+        foreach (var dead in Character.CharacterList.Where(d => d.IsDead && deathsSeen.Add(d.ID)).ToList())
+        {
+            if (!dead.IsHuman)
+            {
+                if (dead.CauseOfDeath?.Killer is { } k && k.IsOurCrew() && dead.IsHostile()) Deed(k, 2, "monsters", "бьёт тварей исправно", cap: 12);
+                continue;
+            }
+            if (!dead.IsOurCrew()) continue;
+            Blame(dead, sub);
+        }
+        // Repairs to full.
+        foreach (var item in Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Repairable>() is not null))
+        {
+            var rep = item.GetComponent<Repairable>()!;
+            if (rep.IsBelowRepairThreshold) { broken[item] = rep.CurrentFixer ?? broken.GetValueOrDefault(item); continue; }
+            if (rep.CurrentFixer is { } fixer && broken.ContainsKey(item)) broken[item] = fixer;
+            if (broken.TryGetValue(item, out var who) && item.ConditionPercentage >= 90)
+            {
+                broken.Remove(item);
+                if (who is not null && who.IsOurCrew()) Deed(who, 1, "repair", "чинит исправно", cap: 10);
+            }
+        }
+    }
+
+    private static void Blame(Character dead, Submarine sub)
+    {
+        string why;
+        Character? culprit = null;
+        var killer = dead.CauseOfDeath?.Killer;
+        if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead)
+        {
+            culprit = killer;
+            why = $"убил {dead.Name}";
+            Deed(killer, -35, "murder", why, everyone: true);
+        }
+        else
+        {
+            var type = dead.CauseOfDeath?.Type;
+            var aff = dead.CauseOfDeath?.Affliction?.Identifier.Value ?? "";
+            if (type is CauseOfDeathType.Drowning or CauseOfDeathType.Pressure or CauseOfDeathType.Suffocation || aff.Contains("pressure") || aff.Contains("barotrauma"))
+            {
+                why = $"не уберёг {dead.Name} от воды";
+                culprit = Helmsman(sub);
+                if (culprit is not null) Deed(culprit, -4, "death", why, everyone: true);
+                foreach (var m in Trade("mechanic")) Deed(m, -4, "death", why, everyone: true);
+            }
+            else if (killer is { IsHuman: false })
+            {
+                why = $"не защитил {dead.Name} от тварей";
+                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death", why, everyone: true); }
+            }
+            else if (aff.Contains("burn"))
+            {
+                why = $"допустил пожар, в котором сгорел {dead.Name}";
+                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death", why, everyone: true); }
+            }
+            else
+            {
+                why = $"не вылечил {dead.Name}";
+                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death", why, everyone: true); }
+            }
+        }
+        foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true);
+        Deaths.Add((dead.Name, culprit?.Name, why));
+    }
+
+    // ---------------------------------------------------------------- the stop
+
+    private static void Stop(Submarine sub, Action<string, Color?> print)
+    {
+        // Steady work: a trade with nothing broken, no impact, no death this crossing.
+        var brokenNow = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Repairable>() is { IsBelowRepairThreshold: true }).ToList();
+        int Count(string skill) => brokenNow.Count(i => i.GetComponent<Repairable>()!.RequiredSkills.Any(s => s.Identifier == skill));
+        var elec = Count("electrical");
+        var mech = Count("mechanical");
+        foreach (var e in Trade("engineer")) Deed(e, elec == 0 ? 2 : -Math.Min(8, elec), "stopwork", elec == 0 ? "держит электрику в порядке" : $"оставил сломанными {elec} приборов", everyone: true);
+        foreach (var m in Trade("mechanic")) Deed(m, mech == 0 ? 2 : -Math.Min(8, mech), "stopwork", mech == 0 ? "держит механику в порядке" : $"оставил сломанными {mech} механизмов", everyone: true);
+        if (!roundCap.ContainsKey((Helmsman(sub)?.Name ?? "", "impact")) && Helmsman(sub) is { } h) Deed(h, 2, "stopwork", "провёл лодку без единого удара", everyone: true);
+        if (!roundCap.Keys.Any(k => k.Item2 == "death")) foreach (var m in Trade("medicaldoctor")) Deed(m, 2, "stopwork", "сберёг всех", everyone: true);
+
+        // What was heard and seen sinks in: at most 10 points a stop.
+        foreach (var (o, map) in pending)
+        {
+            var op = Map(opinion, o);
+            foreach (var s in map.Keys.ToList())
+            {
+                var step = Math.Clamp(map[s], -10, 10);
+                op[s] = Math.Clamp(op.GetValueOrDefault(s) + step, -100, 100);
+                map[s] -= step;
+                if (Math.Abs(map[s]) < 0.05f) map.Remove(s);
+            }
+        }
+        // Every player hears where he stands.
+        foreach (var p in Character.CharacterList.Where(c => !c.IsBot && !c.IsDead && c.IsOurCrew()))
+            if (Standing(p.Name) is { } st)
+                Ustav.Notice(p, $"Отношение экипажа к вам: {st:+0;-0} (от −100 до 100). {Talk.StandingWord(st)}");
+        print($"экипаж: доверие — {string.Join(", ", Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew()).Select(c => $"{c.Name} {Standing(c.Name) ?? 0:+0;-0}"))}", null);
+
+        // A strike against the worst, if he is far gone.
+        if (StrikeTarget is null)
+        {
+            var target = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && Bots().Count(b => b != c) >= 3)
+                .Select(c => (c, s: Standing(c.Name) ?? 0)).Where(x => x.s <= -60).OrderBy(x => x.s).Select(x => x.c).FirstOrDefault();
+            if (target is not null) StartStrike(target, print);
+        }
+        if (random.NextDouble() < 0.04) Brawl(print);
+    }
+
+    // ---------------------------------------------------------------- strike
+
+    internal static bool OnStrike(Character bot) => StrikeTarget is not null && bot.IsBot && !bot.HasJob("securityofficer") && !bot.HasJob("medicaldoctor")
+        && !bot.HasJob("captain") && bot.Name != StrikeTarget;
+
+    private static void StartStrike(Character target, Action<string, Color?> print)
+    {
+        StrikeTarget = target.Name;
+        strikeSince = Timing.TotalTime;
+        var st = Standing(target.Name) ?? 0;
+        Ustav.Banner($"Забастовка! Экипаж требует списать {target.Name} из флота и отдать на органы (доверие {st:0}). Пока он на борту, вахту не несут.");
+        print($"экипаж: забастовка против {target.Name} (доверие {st:0})", Color.OrangeRed);
+        foreach (var b in Bots().Where(OnStrike).Take(4))
+            b.Speak(string.Format(Talk.Pick(random, Talk.StrikeChant), target.Name), delay: (float)random.NextDouble() * 6,
+                identifier: $"ntcslogistics.strike.{b.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        foreach (var b in Bots().Where(OnStrike))
+            if (b.AIController is HumanAIController ai && !ai.ObjectiveManager.Objectives.OfType<StrikeObjective>().Any())
+                ai.ObjectiveManager.AddObjective(new StrikeObjective(b, ai.ObjectiveManager));
+
+        if (target.HasJob("captain"))
+        {
+            // The captain himself: the crew turns on him.
+            foreach (var b in Bots().Where(b => b != target).OrderBy(b => b.HasJob("securityofficer") ? 0 : 1).Take(3))
+            {
+                if (b.AIController is not HumanAIController ai) continue;
+                b.Speak(string.Format(Talk.Pick(random, Talk.Mutiny), target.Name), identifier: $"ntcslogistics.mutiny.{b.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+                ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(b, target, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
+            }
+            print($"экипаж: бунт — капитана {target.Name} убивают", Color.OrangeRed);
+            return;
+        }
+        var judge = Captain.Bot() ?? Security.Bots().FirstOrDefault();
+        judge?.Speak(string.Format(Talk.Pick(random, Talk.Verdict), target.Name), delay: 8, identifier: "ntcslogistics.verdict".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Security.SentenceNow(target, "по требованию экипажа (забастовка)");
+    }
+
+    private static void Strike(Action<string, Color?> print)
+    {
+        var target = Character.CharacterList.FirstOrDefault(c => c.Name == StrikeTarget && !c.Removed);
+        // Over: he is dead, gone, or 15 minutes passed (the crew cools down).
+        if (target is null || target.IsDead || Timing.TotalTime - strikeSince > 900)
+        {
+            print($"экипаж: забастовка окончена{(target is null || target.IsDead ? $" — {StrikeTarget} больше нет" : " — остыли")}", Color.Orange);
+            Ustav.Banner("Забастовка окончена. Экипаж возвращается к работе.");
+            StrikeTarget = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- brawl
+
+    private static void Brawl(Action<string, Color?> print)
+    {
+        if (fought) return;
+        var pair = Bots().SelectMany(a => Bots().Where(b => b != a && Of(a.Name, b.Name) <= -70 && !a.IsIncapacitated && !b.IsIncapacitated
+                && a.Submarine == b.Submarine).Select(b => (a, b))).OrderBy(_ => random.Next()).FirstOrDefault();
+        if (pair.a is null || pair.a.AIController is not HumanAIController ai) return;
+        fought = true;
+        var (a, b) = pair;
+        // A knife or a gun: what he has, else a knife from nowhere.
+        if (a.Inventory?.FindItem(i => i.GetComponent<RangedWeapon>() is not null || i.Components.Any(c => c.GetType().Name == "MeleeWeapon"), recursive: true) is null
+            && ItemPrefab.Prefabs.TryGet("divingknife".ToIdentifier(), out var knife))
+            Entity.Spawner?.AddItemToSpawnQueue(knife, a.Inventory);
+        a.Speak(string.Format(Talk.Pick(random, Talk.Brawl), b.Name), identifier: $"ntcslogistics.brawl.{a.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(a, b, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
+        print($"экипаж: драка — {a.Name} бросился на {b.Name} (мнение {Of(a.Name, b.Name):0})", Color.OrangeRed);
+    }
+
+    // ---------------------------------------------------------------- rumours
+
+    /// <summary>A told B what he thinks of S: B's view leans towards A's (up to 3 points, felt at the next stops).</summary>
+    internal static void Rumour(Character teller, Character listener, string subject)
+    {
+        var diff = Of(teller.Name, subject) - Of(listener.Name, subject);
+        if (Math.Abs(diff) < 1) return;
+        var p = Map(pending, listener.Name);
+        p[subject] = p.GetValueOrDefault(subject) + Math.Clamp(diff * 0.2f, -3, 3);
+    }
+
+    // ---------------------------------------------------------------- save, console
+
+    internal static IEnumerable<string> Describe()
+    {
+        yield return $"доверие экипажа{(StrikeTarget is null ? "" : $" — ЗАБАСТОВКА против {StrikeTarget}")}:";
+        foreach (var c in Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew()).OrderBy(c => Standing(c.Name) ?? 0))
+        {
+            var worst = Bots().Where(b => b != c).OrderBy(b => Of(b.Name, c.Name)).FirstOrDefault();
+            yield return $"  {c.Name}: {Standing(c.Name) ?? 0:+0;-0}" + (worst is null ? "" : $" (хуже всех думает {worst.Name}: {Of(worst.Name, c.Name):0})")
+                + (DeedOf(c.Name) is { } d ? $"; последнее: {d}" : "");
+        }
+    }
+
+    internal static void Save(XElement root)
+    {
+        var e = new XElement("esteem");
+        foreach (var (o, map) in opinion)
+            foreach (var (s, v) in map)
+                e.Add(new XElement("opinion", new XAttribute("of", o), new XAttribute("about", s), new XAttribute("value", v),
+                    new XAttribute("pending", pending.TryGetValue(o, out var p) ? p.GetValueOrDefault(s) : 0)));
+        foreach (var (o, map) in pending)
+            foreach (var (s, v) in map.Where(x => !opinion.TryGetValue(o, out var m) || !m.ContainsKey(x.Key)))
+                e.Add(new XElement("opinion", new XAttribute("of", o), new XAttribute("about", s), new XAttribute("value", 0), new XAttribute("pending", v)));
+        foreach (var (s, d) in lastDeed) e.Add(new XElement("deed", new XAttribute("about", s), new XAttribute("text", d)));
+        root.Add(e);
+    }
+
+    internal static void Load(XElement? root)
+    {
+        opinion.Clear();
+        pending.Clear();
+        lastDeed.Clear();
+        StrikeTarget = null;
+        if (root?.Element("esteem") is not { } e) return;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var x in e.Elements("opinion"))
+        {
+            var o = x.Attribute("of")?.Value ?? "";
+            var s = x.Attribute("about")?.Value ?? "";
+            if (float.TryParse(x.Attribute("value")?.Value, System.Globalization.NumberStyles.Float, ci, out var v) && v != 0) Map(opinion, o)[s] = v;
+            if (float.TryParse(x.Attribute("pending")?.Value, System.Globalization.NumberStyles.Float, ci, out var p) && p != 0) Map(pending, o)[s] = p;
+        }
+        foreach (var x in e.Elements("deed")) lastDeed[x.Attribute("about")?.Value ?? ""] = x.Attribute("text")?.Value ?? "";
+    }
+}
+
+/// <summary>On strike: stands where he is and does no work (fights, fires and floods still come first).</summary>
+internal sealed class StrikeObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics strike".ToIdentifier();
+    protected override bool AllowInAnySub => true;
+
+    internal StrikeObjective(Character character, AIObjectiveManager manager) : base(character, manager, priorityModifier: 1) { }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed) { HandleDisallowed(); return Priority; }
+        Priority = Abandon || IsCompleted ? 0 : 75;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState()
+    {
+        if (Esteem.StrikeTarget is null) IsCompleted = true;
+        return IsCompleted;
+    }
+
+    protected override void Act(float deltaTime) => character.AIController.SteeringManager.Reset();
+}
