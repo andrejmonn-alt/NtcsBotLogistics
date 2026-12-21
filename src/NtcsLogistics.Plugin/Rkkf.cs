@@ -477,6 +477,8 @@ internal abstract class RkkfVisit
         if (Rkkfish) RkkfLang.NameCrew(Crew, Lang, Named);
         Rkkf.GrantAccess(Crew);
         if (Rkkfish) Arm();
+        // The RKKF's uniform and helmet on all but their medics.
+        if (Rkkfish) foreach (var c in Crew.Where(c => !c.HasJob("medicaldoctor"))) Outfit.Dress(c);
         PowerUp();
         foreach (var c in Crew.Where(c => Watched.Add(c)))
             c.OnAttacked += (attacker, result) =>
@@ -942,6 +944,69 @@ internal abstract class RkkfVisit
     /// <summary>Follows a road of waypoints; true once the last one is reached.</summary>
     private float stuckFor;
 
+    private Queue<Vector2>? detour;
+    private double detourStepSince;
+
+    /// <summary>Starts a fresh approach to the spot above our docking hatch (the way round is worked out on the next call).</summary>
+    protected void ResetDetour() => detour = null;
+
+    /// <summary>
+    /// To the spot above our hatch the way a pilot would: from beneath or beside our sub it first goes out past our hull's side, then
+    /// up past its top, then over the hatch — not straight up into our keel, where the shuttle used to push and stay. True once it
+    /// is holding at the spot.
+    /// </summary>
+    protected bool AlignAbove(Submarine us, Vector2 target)
+    {
+        if (detour is null)
+        {
+            detour = Detour(us, target);
+            detourStepSince = Timing.TotalTime;
+        }
+        if (detour.Count > 0)
+        {
+            var next = detour.Peek();
+            HoldAt(next);
+            // Reached, or a minute on it (stuck on something): the next one.
+            if (Vector2.Distance(Sub.WorldPosition, next) < 400 || Timing.TotalTime - detourStepSince > 60)
+            {
+                detour.Dequeue();
+                detourStepSince = Timing.TotalTime;
+            }
+            return false;
+        }
+        HoldAt(target);
+        return true;
+    }
+
+    private Queue<Vector2> Detour(Submarine us, Vector2 target)
+    {
+        var road = new Queue<Vector2>();
+        // Our hull's box in world coordinates (Borders: X left, Y top, relative to the sub's position).
+        var left = us.WorldPosition.X + us.Borders.X;
+        var right = left + us.Borders.Width;
+        var top = us.WorldPosition.Y + us.Borders.Y;
+        var centre = (left + right) / 2;
+        var halfW = Sub.Borders.Width / 2f;
+        var halfH = Sub.Borders.Height / 2f;
+        var p = Sub.WorldPosition;
+        var lowerThanTop = p.Y - halfH < top + 300;
+        var overUs = p.X + halfW > left - 300 && p.X - halfW < right + 300;
+        if (lowerThanTop && overUs)
+        {
+            // Under or against our hull: out past the nearer side, keeping its depth, then up beside us.
+            var side = p.X >= centre ? 1 : -1;
+            var x = side > 0 ? right + halfW + 800 : left - halfW - 800;
+            road.Enqueue(new Vector2(x, p.Y));
+            road.Enqueue(new Vector2(x, target.Y));
+        }
+        else if (lowerThanTop)
+        {
+            // Beside us and low: straight up first, clear of our hull.
+            road.Enqueue(new Vector2(p.X, target.Y));
+        }
+        return road;
+    }
+
     protected bool Travel(Queue<Vector2>? newRoad = null)
     {
         if (newRoad is not null) { road = newRoad; stuckFor = 0; }
@@ -1241,6 +1306,7 @@ internal sealed class KomarikVisit : RkkfVisit
                     theirs = LowerPort();
                     if (ours is null || theirs is null) { Say("dock_unavailable"); Leave(us, "нет подходящих узлов"); break; }
                     Say("dock_approach");
+                    ResetDetour();
                     Go(Phase.Align);
                 }
                 break;
@@ -1248,10 +1314,10 @@ internal sealed class KomarikVisit : RkkfVisit
             case Phase.Align:
             {
                 var target = DockedPosition() + new Vector2(0, 1000);
-                HoldAt(target);
+                var over = AlignAbove(us, target);
                 var off = Sub.WorldPosition - target;
-                if (Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
-                else if (Elapsed > 240) Leave(us, "не смогли встать над узлом");
+                if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
+                else if (Elapsed > 360) Leave(us, "не смогли встать над узлом");
                 break;
             }
 
@@ -1260,7 +1326,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 var target = DockedPosition();
                 HoldAt(target);
                 var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
-                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { Go(Phase.Align); break; }
+                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { ResetDetour(); Go(Phase.Align); break; }
                 if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);

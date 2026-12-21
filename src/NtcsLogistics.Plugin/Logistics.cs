@@ -63,6 +63,7 @@ internal sealed class Logistics
         Staffing.Reset();
         Storm.Reset();
         Sobering.Reset();
+        Outfit.Reset();
         Inspection.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
@@ -89,6 +90,7 @@ internal sealed class Logistics
         Readiness.Update(deltaTime, print);
         Suits.Update(deltaTime, print);
         Payroll.Update(deltaTime, print);
+        Outfit.Update(deltaTime);
         Rkkf.Update(deltaTime, print);
         Treasury.Update(deltaTime, print);
         Storm.Update(deltaTime, print);

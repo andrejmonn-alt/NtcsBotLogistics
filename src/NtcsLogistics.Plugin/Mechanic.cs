@@ -57,7 +57,7 @@ internal static class Mechanic
         {
             ReportOutsideWelding(mechanic);
             ReportInterruption(mechanic);
-            KeepFixLeaksOrder(mechanic);
+            Duty(mechanic);
             if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
             else if (TryStartWreck(mechanic, force: false, out var wreckLine)) print(wreckLine, Color.LightBlue);
         }
@@ -96,11 +96,47 @@ internal static class Mechanic
         mechanic.Report("За бортом: заделываю пробоину снаружи корпуса.", identifier: "ntcslogistics.weldoutside".ToIdentifier(), minDurationBetweenSimilar: 90);
     }
 
-    /// <summary>The standing order to fix leaks, given again if it was dismissed or replaced.</summary>
-    private static void KeepFixLeaksOrder(Character mechanic)
+    /// <summary>
+    /// The mechanic's work by what the sub needs, first to last: leaks (the order to fix leaks); a broken ballast pump (repaired at
+    /// once, before anything else — the ballast keeps the sub afloat); other mechanical devices below their repair threshold (the
+    /// order to repair mechanical systems); nothing — no order, so he is free for mining.
+    /// Before, the order to fix leaks stood always: with no leak to fix, the game's bot under that order just stood and repaired
+    /// nothing.
+    /// </summary>
+    private static void Duty(Character mechanic)
     {
-        if (mechanic.CurrentOrders?.Any(o => o.Identifier == "fixleaks") ?? true) return;
-        if (!OrderPrefab.Prefabs.TryGet("fixleaks".ToIdentifier(), out var prefab)) return;
+        if (Submarine.MainSub is not { } sub || mechanic.AIController is not HumanAIController ai) return;
+        var manager = ai.ObjectiveManager;
+        if (manager.Objectives.Any(o => o is MiningObjective or SalvageObjective) || mechanic.Submarine != sub && mechanic.Submarine is not null) return;
+
+        var leaks = Gap.GapList.Any(g => g.Submarine == sub && !g.IsRoomToRoom && g.Open > 0 && g.ConnectedDoor is null);
+        if (leaks) { Order(mechanic, "fixleaks"); return; }
+
+        static bool Mechanical(Item i) => i.GetComponent<Repairable>() is { } r && Payroll.Kind(r) == "mechanical";
+        static bool Needs(Item i) => i.Repairables.Any(r => r.IsBelowRepairThreshold);
+        var mine = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && Mechanical(i) && Needs(i)).ToList();
+        var ballast = mine.Where(i => i.GetComponent<Pump>() is not null && i.CurrentHull is { } h
+                && (h.IsWetRoom || h.RoomName.Contains("ballast", StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(i => i.ConditionPercentage).FirstOrDefault();
+        if (ballast is not null)
+        {
+            if (!manager.Objectives.Any(o => o is AIObjectiveRepairItem r && r.Item == ballast) && mechanic.SelectedItem != ballast)
+            {
+                manager.AddObjective(new AIObjectiveRepairItem(mechanic, ballast, manager, priorityModifier: 2, isPriority: true));
+                mechanic.Report($"Чиню балластный насос ({ballast.ConditionPercentage:0}%).", identifier: $"ntcslogistics.ballast.{ballast.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            }
+            return;
+        }
+        if (mine.Count > 0) { Order(mechanic, "repairmechanical"); return; }
+        // Nothing to do: off duty (free for mining).
+        if (mechanic.CurrentOrders?.FirstOrDefault(o => o.Identifier is { } id && (id == "fixleaks" || id == "repairmechanical")) is { } standing)
+            mechanic.SetOrder(standing.GetDismissal(), isNewOrder: true, speak: false, force: true);
+    }
+
+    private static void Order(Character mechanic, string id)
+    {
+        if (mechanic.CurrentOrders?.Any(o => o.Identifier == id) ?? true) return;
+        if (!OrderPrefab.Prefabs.TryGet(id.ToIdentifier(), out var prefab)) return;
         mechanic.SetOrder(new Order(prefab, (Entity?)null, (ItemComponent?)null, null).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
             isNewOrder: true, speak: false, force: true);
     }

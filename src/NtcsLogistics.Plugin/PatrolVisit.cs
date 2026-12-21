@@ -131,6 +131,7 @@ internal sealed class PatrolVisit : RkkfVisit
                         break;
                     }
                     Tell("Заходим на стыковку сверху. Держите позицию.", "approach");
+                    ResetDetour();
                     Go(Phase.Align);
                 }
                 break;
@@ -138,10 +139,10 @@ internal sealed class PatrolVisit : RkkfVisit
             case Phase.Align:
             {
                 var target = DockedPosition() + new Vector2(0, 1000);
-                HoldAt(target);
+                var over = AlignAbove(us, target);
                 var off = Sub.WorldPosition - target;
-                if (Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
-                else if (Elapsed > 240) Leave("не смогли встать над узлом");
+                if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
+                else if (Elapsed > 360) Leave("не смогли встать над узлом");
                 break;
             }
 
@@ -150,7 +151,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 var target = DockedPosition();
                 HoldAt(target);
                 var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
-                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { Go(Phase.Align); break; }
+                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { ResetDetour(); Go(Phase.Align); break; }
                 if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);
