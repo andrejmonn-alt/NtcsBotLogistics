@@ -186,6 +186,8 @@ internal static class Ustav
         internal const string Marker = "Объявляю «";
         /// <summary>The undocking countdown's notice (1 min, 30 s, 10 s): the horn sounds for it too.</summary>
         internal const string DepartMarker = "До отстыковки";
+        /// <summary>A plan of art. 39 («ПЛАН «Щит»» …): its own alarm (content/Sounds/plan.ogg), played to the end.</summary>
+        internal const string PlanMarker = "ПЛАН «";
 
         /// <summary>The plugin's console output (set by the plugin).</summary>
         internal static Action<string, Microsoft.Xna.Framework.Color?>? Print;
@@ -195,6 +197,9 @@ internal static class Ustav
 #if CLIENT
         private static readonly HashSet<GUIComponent> seen = new();
         private static Barotrauma.Sounds.Sound? sound;
+        /// <summary>The plan alarm: a local file (kept out of the public repository); without it the horn sounds instead.</summary>
+        private static Barotrauma.Sounds.Sound? planSound;
+        private static bool planLoaded;
 
         private static string status = "звук ещё не загружался";
 
@@ -205,6 +210,7 @@ internal static class Ustav
         internal static void Update()
         {
             if (sound is null && status == "звук ещё не загружался") Load();
+            if (!planLoaded) PlanSound();
             if (pendingUntil > 0)
             {
                 if (sound is { Loading: false }) { pendingUntil = 0; Start(); }
@@ -215,7 +221,12 @@ internal static class Ustav
             {
                 if (!seen.Add(box) || box is not GUIMessageBox mb) continue;
                 var text = $"{mb.Header?.Text.SanitizedValue} {mb.Text?.Text.SanitizedValue}";
-                if (text.Contains(Marker) || text.Contains(DepartMarker))
+                if (text.Contains(PlanMarker) && PlanSound() is { } ps)
+                {
+                    StartPlan(ps);
+                    Print?.Invoke($"тревога, план: {status}", Microsoft.Xna.Framework.Color.Orange);
+                }
+                else if (text.Contains(Marker) || text.Contains(DepartMarker) || text.Contains(PlanMarker))
                 {
                     Play();
                     Print?.Invoke($"тревога: {status}", Microsoft.Xna.Framework.Color.Orange);
@@ -229,6 +240,36 @@ internal static class Ustav
         {
             Play();
             return $"тревога, проверка: {status}";
+        }
+
+        private static Barotrauma.Sounds.Sound? PlanSound()
+        {
+            if (planLoaded) return planSound is { Loading: false } ? planSound : null;
+            planLoaded = true;
+            try
+            {
+                var path = ModDir() is { } dir ? System.IO.Path.Combine(dir, "Sounds", "plan.ogg") : null;
+                if (path is not null && System.IO.File.Exists(path) && GameMain.SoundManager is { Disabled: false } manager)
+                    planSound = manager.LoadSound(path);
+            }
+            catch (Exception ex)
+            {
+                status = $"ошибка загрузки звука плана: {ex.GetType().Name}: {ex.Message}";
+            }
+            return null;   // loads in the background: ready from the next plan on (loaded ahead in Update)
+        }
+
+        private static void StartPlan(Barotrauma.Sounds.Sound s)
+        {
+            try
+            {
+                var channel = s.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryDefault);
+                status = channel is null ? "игра не дала звуковой канал" : "сигнал плана играет";
+            }
+            catch (Exception ex)
+            {
+                status = $"ошибка звука: {ex.GetType().Name}: {ex.Message}";
+            }
         }
 
         private static void Load()
