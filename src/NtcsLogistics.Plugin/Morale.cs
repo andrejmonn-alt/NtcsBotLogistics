@@ -246,7 +246,9 @@ internal static class Morale
                          .Where(c => c != a && c != b && c.IsHuman && !c.IsDead && c.IsOurCrew() && Math.Abs(Esteem.Of(a.Name, c.Name)) >= 20)
                          .OrderBy(_ => random.Next()).FirstOrDefault() is { } subject)
             {
-                script = Talk.Gossip(random, a, b, subject.Name, Esteem.Of(a.Name, subject.Name), Esteem.Of(b.Name, subject.Name), Esteem.DeedOf(subject.Name));
+                var full = Esteem.FullDeedOf(subject.Name);
+                script = Talk.Gossip(random, a, b, subject.Name, Esteem.Of(a.Name, subject.Name), Esteem.Of(b.Name, subject.Name), Esteem.DeedOf(subject.Name),
+                    full?.Kind, full?.About);
                 what = $"обсуждают {subject.Name}";
                 Esteem.Rumour(a, b, subject.Name);
             }

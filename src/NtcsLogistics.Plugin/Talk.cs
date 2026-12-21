@@ -356,9 +356,21 @@ internal static class Talk
     private static readonly string[] DefendWorse = ["Не наговаривай. {0} своё дело знает.", "Да ладно тебе, {0} не так уж плох."];
     private static readonly string[] DoubtBetter = ["Ага, как же. Ты его плохо знаешь.", "Хвали, хвали. Посмотрим, как он себя в следующем рейсе покажет."];
 
-    /// <summary>A tells B what he thinks of S; B answers by his own view.</summary>
-    internal static List<(Character, string)> Gossip(Random r, Character a, Character b, string subject, float aView, float bView, string? deed)
+    /// <summary>
+    /// A tells B what he thinks of S; B answers by his own view. With a deed of a known kind, A retells it as a rumour and adds his
+    /// own verdict.
+    /// </summary>
+    internal static List<(Character, string)> Gossip(Random r, Character a, Character b, string subject, float aView, float bView, string? deed,
+        string? kind = null, string? about = null)
     {
+        var answerLine = Math.Sign(aView) == Math.Sign(bView) || Math.Abs(bView) < 10 ? Pick(r, AgreeAbout)
+            : aView < 0 ? string.Format(Pick(r, DefendWorse), subject) : Pick(r, DoubtBetter);
+        if (kind is not null && TalkDeeds.Rumor.TryGetValue(kind, out var rumours) && r.NextDouble() < 0.75)
+        {
+            var told = string.Format(Pick(r, rumours), subject, about ?? "");
+            var verdict = TalkDeeds.Verdict(r, aView);
+            return [(a, verdict.Length > 0 ? $"{told} {verdict}" : told), (b, answerLine)];
+        }
         var what = deed ?? "делает что хочет";
         var line = aView switch
         {

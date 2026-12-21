@@ -26,7 +26,7 @@ namespace NtcsLogistics;
 internal static class Esteem
 {
     private static readonly Dictionary<string, Dictionary<string, float>> opinion = new(), pending = new();
-    private static readonly Dictionary<string, string> lastDeed = new();         // subject → his latest notable deed, for talk
+    private static readonly Dictionary<string, (string Why, string Kind, string? About)> lastDeed = new();   // subject → his latest notable deed
     private static readonly Dictionary<(string, string), float> roundCap = new(); // (subject, kind) → total this round
     internal static readonly List<(string Victim, string? Culprit, string Why)> Deaths = new();
     private static readonly HashSet<ushort> deathsSeen = new(), kills = new();
@@ -59,7 +59,9 @@ internal static class Esteem
         return votes.Count == 0 ? null : votes.Average();
     }
 
-    internal static string? DeedOf(string subject) => lastDeed.GetValueOrDefault(subject);
+    internal static string? DeedOf(string subject) => lastDeed.TryGetValue(subject, out var d) ? d.Why : null;
+
+    internal static (string Why, string Kind, string? About)? FullDeedOf(string subject) => lastDeed.TryGetValue(subject, out var d) ? d : null;
 
     /// <summary>
     /// How much a deed done to <paramref name="about"/> matters to <paramref name="observer"/>: his friend's harm (or rescue) twice as
@@ -91,8 +93,33 @@ internal static class Esteem
             var p = Map(pending, o.Name);
             p[subject.Name] = p.GetValueOrDefault(subject.Name) + delta * weight;
         }
-        if (Math.Abs(delta) >= 2) lastDeed[subject.Name] = why;
+        if (Math.Abs(delta) >= 2) lastDeed[subject.Name] = (why, kind, about);
         log($"экипаж: {subject.Name} {delta:+0;-0} — {why}", null);
+        React(subject, kind, about, delta, where);
+    }
+
+    private static readonly Dictionary<string, double> reactedAt = new();
+
+    /// <summary>
+    /// A witness blurts out what he thinks of it: praise or outrage (always for a killing or a death, 70% for other bad deeds, 50%
+    /// for good ones; each kind at most every 25 s). One who loathed the victim gloats instead.
+    /// </summary>
+    private static void React(Character subject, string kind, string? about, float delta, Vector2 where)
+    {
+        if (!TalkDeeds.React.TryGetValue(kind, out var lines)) return;
+        var grave = kind is "murder" || kind.StartsWith("death");
+        if (!grave && random.NextDouble() > (delta < 0 ? 0.7 : 0.5)) return;
+        if (reactedAt.TryGetValue(kind, out var at) && Timing.TotalTime - at < 25) return;
+        var witness = Bots().Where(b => b != subject && b.Name != about && !b.IsIncapacitated && !Morale.Talking.Contains(b.ID)
+                && Vector2.Distance(b.WorldPosition, where) < 1500)
+            .OrderByDescending(b => Math.Abs(Of(b.Name, about ?? subject.Name))).FirstOrDefault();
+        if (witness is null) return;
+        reactedAt[kind] = Timing.TotalTime;
+        var text = about is not null && kind is "attack" or "murder" && Of(witness.Name, about) <= -30
+            ? Talk.Pick(random, TalkDeeds.Gloat)
+            : Talk.Pick(random, lines);
+        witness.Speak(string.Format(text, subject.Name, about ?? ""), delay: 1.5f,
+            identifier: $"ntcslogistics.react.{kind}.{witness.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
     }
 
     /// <summary>Everyone holding a trade: players by job, bots by job.</summary>
@@ -272,23 +299,23 @@ internal static class Esteem
             {
                 why = $"не уберёг {dead.Name} от воды";
                 culprit = Helmsman(sub);
-                if (culprit is not null) Deed(culprit, -4, "death", why, everyone: true, about: dead.Name);
-                foreach (var m in Trade("mechanic")) Deed(m, -4, "death", why, everyone: true, about: dead.Name);
+                if (culprit is not null) Deed(culprit, -4, "death_water", why, everyone: true, about: dead.Name);
+                foreach (var m in Trade("mechanic")) Deed(m, -4, "death_water", why, everyone: true, about: dead.Name);
             }
             else if (killer is { IsHuman: false })
             {
                 why = $"не защитил {dead.Name} от тварей";
-                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death", why, everyone: true, about: dead.Name); }
+                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death_monsters", why, everyone: true, about: dead.Name); }
             }
             else if (aff.Contains("burn"))
             {
                 why = $"допустил пожар, в котором сгорел {dead.Name}";
-                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death", why, everyone: true, about: dead.Name); }
+                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death_fire", why, everyone: true, about: dead.Name); }
             }
             else
             {
                 why = $"не вылечил {dead.Name}";
-                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death", why, everyone: true, about: dead.Name); }
+                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death_medic", why, everyone: true, about: dead.Name); }
             }
         }
         foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true, about: dead.Name);
@@ -321,10 +348,10 @@ internal static class Esteem
         int Count(string skill) => brokenNow.Count(i => i.GetComponent<Repairable>()!.RequiredSkills.Any(s => s.Identifier == skill));
         var elec = Count("electrical");
         var mech = Count("mechanical");
-        foreach (var e in Trade("engineer")) Deed(e, elec == 0 ? 2 : -Math.Min(8, elec), "stopwork", elec == 0 ? "держит электрику в порядке" : $"оставил сломанными {elec} приборов", everyone: true);
-        foreach (var m in Trade("mechanic")) Deed(m, mech == 0 ? 2 : -Math.Min(8, mech), "stopwork", mech == 0 ? "держит механику в порядке" : $"оставил сломанными {mech} механизмов", everyone: true);
-        if (!roundCap.ContainsKey((Helmsman(sub)?.Name ?? "", "impact")) && Helmsman(sub) is { } h) Deed(h, 2, "stopwork", "провёл лодку без единого удара", everyone: true);
-        if (!roundCap.Keys.Any(k => k.Item2 == "death")) foreach (var m in Trade("medicaldoctor")) Deed(m, 2, "stopwork", "сберёг всех", everyone: true);
+        foreach (var e in Trade("engineer")) Deed(e, elec == 0 ? 2 : -Math.Min(8, elec), elec == 0 ? "stopwork_good" : "stopwork_bad", elec == 0 ? "держит электрику в порядке" : $"оставил сломанными {elec} приборов", everyone: true);
+        foreach (var m in Trade("mechanic")) Deed(m, mech == 0 ? 2 : -Math.Min(8, mech), mech == 0 ? "stopwork_good" : "stopwork_bad", mech == 0 ? "держит механику в порядке" : $"оставил сломанными {mech} механизмов", everyone: true);
+        if (!roundCap.ContainsKey((Helmsman(sub)?.Name ?? "", "impact")) && Helmsman(sub) is { } h) Deed(h, 2, "stopwork_good", "провёл лодку без единого удара", everyone: true);
+        if (!roundCap.Keys.Any(k => k.Item2.StartsWith("death"))) foreach (var m in Trade("medicaldoctor")) Deed(m, 2, "stopwork_good", "сберёг всех", everyone: true);
 
         // What was heard and seen sinks in: at most 10 points a stop.
         foreach (var (o, map) in pending)
@@ -455,7 +482,8 @@ internal static class Esteem
         foreach (var (o, map) in pending)
             foreach (var (s, v) in map.Where(x => !opinion.TryGetValue(o, out var m) || !m.ContainsKey(x.Key)))
                 e.Add(new XElement("opinion", new XAttribute("of", o), new XAttribute("about", s), new XAttribute("value", 0), new XAttribute("pending", v)));
-        foreach (var (s, d) in lastDeed) e.Add(new XElement("deed", new XAttribute("about", s), new XAttribute("text", d)));
+        foreach (var (s, d) in lastDeed)
+            e.Add(new XElement("deed", new XAttribute("about", s), new XAttribute("text", d.Why), new XAttribute("kind", d.Kind), new XAttribute("to", d.About ?? "")));
         root.Add(e);
     }
 
@@ -474,7 +502,9 @@ internal static class Esteem
             if (float.TryParse(x.Attribute("value")?.Value, System.Globalization.NumberStyles.Float, ci, out var v) && v != 0) Map(opinion, o)[s] = v;
             if (float.TryParse(x.Attribute("pending")?.Value, System.Globalization.NumberStyles.Float, ci, out var p) && p != 0) Map(pending, o)[s] = p;
         }
-        foreach (var x in e.Elements("deed")) lastDeed[x.Attribute("about")?.Value ?? ""] = x.Attribute("text")?.Value ?? "";
+        foreach (var x in e.Elements("deed"))
+            lastDeed[x.Attribute("about")?.Value ?? ""] = (x.Attribute("text")?.Value ?? "", x.Attribute("kind")?.Value ?? "",
+                x.Attribute("to")?.Value is { Length: > 0 } to ? to : null);
     }
 }
 
