@@ -66,7 +66,7 @@ internal static class Inspection
         if (arrested.Count > 0) Ustav.Banner($"Досмотр аванпоста: ордер на арест — {string.Join(", ", arrested)}. Не препятствовать!");
         if (squad.Count == 0) return;
 
-        var rooms = Hull.HullList.Where(h => h.Submarine == us).OrderBy(h => h.WorldPosition.X).ToList();
+        var rooms = Rooms(us);
         Rkkf.GrantAccess(squad);
         for (var i = 0; i < squad.Count; i++)
         {
@@ -79,6 +79,11 @@ internal static class Inspection
         Captain.Bot()?.Report(line, channel: Channel.Emergency, identifier: "ntcslogistics.inspection".ToIdentifier(), minDurationBetweenSimilar: 60);
         print($"досмотр: {string.Join(", ", squad.Select(c => c.Name))} — {rooms.Count} отсеков", Color.Orange);
     }
+
+    /// <summary>The rooms worth searching: dry ones (no ballast tanks or flooded rooms), left to right.</summary>
+    internal static List<Hull> Rooms(Submarine sub) => Hull.HullList
+        .Where(h => h.Submarine == sub && !h.IsWetRoom && h.WaterPercentage < 50 && !h.RoomName.Contains("ballast", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(h => h.WorldPosition.X).ToList();
 
     internal static bool Armed(Character c) =>
         c.Inventory?.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null || i.HasTag("weapon".ToIdentifier())
@@ -109,6 +114,10 @@ internal static class Inspection
 internal sealed class InspectObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics inspect".ToIdentifier();
+    // Guests in our sub (outpost guards, a patrol) and our men on their shuttle: the game allows an objective only in the bot's own
+    // team's sub unless told otherwise — without this it was dropped the moment they crossed the hatch (0 rooms searched in 0 s).
+    protected override bool AllowInAnySub => true;
+    public override bool IgnoreUnsafeHulls => true;
     private readonly Queue<Hull> rooms;
     private readonly Hull? homeHull;
     private readonly Action<string, Color?> log;
@@ -125,13 +134,18 @@ internal sealed class InspectObjective : AIObjective
 
     /// <param name="stillOn">While false the search is called off (the outpost undocked, the patrol turned hostile).</param>
     /// <param name="title">Who searches, for the closing notice ("Досмотр аванпоста").</param>
+    private readonly bool seize;
+
+    /// <param name="seize">Take what is forbidden (false: only look — our men on their shuttle).</param>
+    /// <param name="home">Where to go when done (default: where he stood).</param>
     internal InspectObjective(Character character, AIObjectiveManager manager, IEnumerable<Hull> rooms, Action<string, Color?> log,
-        Func<bool> stillOn, string title)
+        Func<bool> stillOn, string title, bool seize = true, Hull? home = null)
         : base(character, manager, priorityModifier: 1)
     {
         this.rooms = new Queue<Hull>(rooms);
         total = this.rooms.Count;
-        homeHull = character.CurrentHull;
+        this.seize = seize;
+        homeHull = home ?? character.CurrentHull;
         this.log = log;
         this.stillOn = stillOn;
         this.title = title;
@@ -170,7 +184,7 @@ internal sealed class InspectObjective : AIObjective
         {
             rooms.Dequeue();
             searched.Add(room.DisplayName.Value);
-            Inspection.Search(character, room);
+            if (seize) Inspection.Search(character, room);
             pause = 3;
             return;
         }

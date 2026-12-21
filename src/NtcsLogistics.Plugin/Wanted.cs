@@ -137,12 +137,13 @@ internal static class Wanted
     internal static bool BeingArrested(Character target) => Arrests.Any(a => a.Target == target && a.Live);
 
     /// <summary>Sends <paramref name="guard"/> after <paramref name="target"/>: cuffs, sleep (or paralysis), carried to <paramref name="destination"/>.</summary>
-    internal static AbductObjective? Arrest(Character guard, Character target, Hull destination, bool paralyse, Func<bool> stillOn, Action? onDone)
+    internal static AbductObjective? Arrest(Character guard, Character target, Hull destination, bool paralyse, Func<bool> stillOn, Action? onDone,
+        bool sedated = false)
     {
         if (guard.AIController is not HumanAIController ai) return null;
         ArrestGear(guard);
         Rkkf.GrantAccess(new[] { guard });
-        var job = new AbductObjective(guard, ai.ObjectiveManager, target, destination, paralyse, stillOn, onDone, Log);
+        var job = new AbductObjective(guard, ai.ObjectiveManager, target, destination, paralyse, stillOn, onDone, Log) { Sedated = sedated };
         ai.ObjectiveManager.AddObjective(job);
         Arrests.Add(job);
         return job;
@@ -393,6 +394,10 @@ internal static class Prison
 internal sealed class AbductObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics abduct".ToIdentifier();
+    protected override bool AllowInAnySub => true;
+    public override bool IgnoreUnsafeHulls => true;
+    /// <summary>Already cuffed and asleep (carried on to the shuttle after a redock): straight to carrying.</summary>
+    internal bool Sedated { init => sedated = value; }
     internal Character Target { get; }
     internal Character Arrester => character;
     internal Action? OnDone { get; }

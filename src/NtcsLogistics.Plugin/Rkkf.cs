@@ -213,6 +213,7 @@ internal static class Rkkf
         {
             active.Update(deltaTime);
             active.Doorman();
+            Executions.Update(deltaTime, active, active is PatrolVisit ? "coalition" : "rkkf", print);
             ReportStatus(deltaTime);
             if (active.Done)
             {

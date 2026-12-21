@@ -14,7 +14,7 @@ namespace NtcsLogistics;
 /// </summary>
 internal sealed class PatrolVisit : RkkfVisit
 {
-    private enum Phase { Approach, Hail, Align, Descend, Docked, Leave, Attack }
+    private enum Phase { Approach, Hail, Align, Descend, Docked, Hover, Redock, Pickup, Leave, Attack }
 
     private Phase phase;
     private double phaseStart;
@@ -22,7 +22,6 @@ internal sealed class PatrolVisit : RkkfVisit
     private DockingPort? theirs, ours;
     private readonly List<InspectObjective> search = new();
     private readonly List<AbductObjective> raids = new();
-    private bool searchStarted;
     private static readonly HashSet<Structure> watchedWalls = new();
     private static PatrolVisit? current;
 
@@ -31,7 +30,7 @@ internal sealed class PatrolVisit : RkkfVisit
     protected override bool Rkkfish => false;
     internal override string Who => $"патруль Коалиции «{Name}»";
     internal override string State => phase.ToString();
-    internal override bool HoldsUs => phase is Phase.Hail or Phase.Align or Phase.Descend or Phase.Docked;
+    internal override bool HoldsUs => phase is Phase.Hail or Phase.Align or Phase.Descend or Phase.Docked or Phase.Hover or Phase.Redock or Phase.Pickup;
 
     private double Elapsed => Timing.TotalTime - phaseStart;
     private void Go(Phase next) { phase = next; phaseStart = Timing.TotalTime; }
@@ -143,6 +142,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 var target = DockedPosition() + new Vector2(0, 1000);
                 var over = AlignAbove(us, target);
                 var off = Sub.WorldPosition - target;
+                if (Vector2.Distance(Sub.WorldPosition, target) < 3000) PostOurGuards();
                 if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f)
                 {
                     Tell("Над узлом. Начинаем спуск, контакт через несколько секунд.", "descend");
@@ -163,8 +163,9 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);
-                    Tell("Стыковка выполнена. Досмотровая группа поднимается на борт. Оружие не применять.", "docked");
-                    Print($"Коалиция: патруль «{Name}» пристыковался — досмотр", Color.Orange);
+                    Print($"Коалиция: патруль «{Name}» пристыковался — сначала наш осмотр челнока", Color.Orange);
+                    step = Step.OurCheck;
+                    stepStart = Timing.TotalTime;
                     Go(Phase.Docked);
                 }
                 else if (Elapsed > 180) Leave("стыковка не удалась");
@@ -173,6 +174,18 @@ internal sealed class PatrolVisit : RkkfVisit
 
             case Phase.Docked:
                 Docked(us);
+                break;
+
+            case Phase.Hover:
+                Hover(us);
+                break;
+
+            case Phase.Redock:
+                Redock(us);
+                break;
+
+            case Phase.Pickup:
+                Pickup(us);
                 break;
 
             case Phase.Leave:
@@ -242,68 +255,205 @@ internal sealed class PatrolVisit : RkkfVisit
         }
     }
 
-    /// <summary>The guards walk our rooms (split between them), searching each; when all are back aboard, it undocks.</summary>
+    // ---------------------------------------------------------------- the boarding protocol
+    //
+    //  Align/Descend: our security takes post at our top hatch, guns in hand.
+    //  Docked:  1) our security (bots) walks the shuttle's rooms — the shuttle is searched first;
+    //           2) everyone on the shuttle comes down to us;
+    //  Hover:   3) the shuttle undocks and hangs right over our hatch; its guards search our rooms (and arrest the wanted);
+    //           4) when done, the whole party gathers at our hatch;
+    //  Redock:  5) only then it docks again;
+    //  Pickup:  6) the party (with whoever they arrested) goes up; it undocks and leaves.
+    //  Docking again impossible (3 min): the party stays with us to the end of the round.
+
+    private enum Step { OurCheck, Disembark }
+    private Step step;
+    private double stepStart;
+    private readonly List<InspectObjective> ourCheck = new();
+    private readonly List<Character> party = new();
+    private readonly List<Character> stranded = new();
+    private Hull? ourHatch, theirHatch;
+
+    private double StepTime => Timing.TotalTime - stepStart;
+
+    /// <summary>The visit still needs our hatch watched.</summary>
+    private bool Watching => !Done && phase is Phase.Align or Phase.Descend or Phase.Docked or Phase.Hover or Phase.Redock or Phase.Pickup;
+
+    /// <summary>Our security bots to the hatch, armed (once, when the shuttle comes over us).</summary>
+    private void PostOurGuards()
+    {
+        if (ourHatch is not null || ours is null) return;
+        ourHatch = Boarding.HullAt(ours, below: true);
+        if (ourHatch is null) return;
+        var posted = Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated).ToList();
+        foreach (var b in posted) Boarding.Post(b, ourHatch, armed: true, () => Watching);
+        if (posted.Count > 0)
+            OurCommander?.Report($"СБ — к верхнему люку, с оружием: {string.Join(", ", posted.Select(p => p.Name))}.", channel: Channel.Command,
+                identifier: "ntcslogistics.hatchwatch".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Print($"Коалиция: наша СБ у люка ({ourHatch.DisplayName.Value}) — {posted.Count} чел.", null);
+    }
+
     private void Docked(Submarine us)
     {
-        var party = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander).ToList();
-        if (!searchStarted)
+        theirHatch ??= Boarding.HullAt(theirs!, below: false);
+        ourHatch ??= Boarding.HullAt(ours!, below: true);
+        if (ourHatch is null || theirHatch is null) { Undock("Досмотр невозможен. Следуйте своим курсом."); return; }
+        switch (step)
         {
-            searchStarted = true;
-            Inspection.Seized.Clear();
-            var guards = party.Where(c => c.HasJob("securityofficer")).ToList();
-            if (guards.Count == 0) guards = party.Take(2).ToList();
-            // The wanted (−30 and worse) first: one guard for each (the rest search); −50 and worse paralysed, else put to sleep.
-            // Never the last player alive in the game.
-            var alive = Character.CharacterList.Count(c => !c.IsBot && !c.IsDead && c.IsHuman);
-            var wanted = Wanted.WantedAboard("coalition", Wanted.Inspected).Where(c => c.Submarine == us && !Wanted.BeingArrested(c))
-                .Take(Math.Max(0, alive - 1)).ToList();
-            foreach (var target in wanted)
+            case Step.OurCheck:
             {
-                if (guards.FirstOrDefault() is not { } g) break;
-                var hold = g.CurrentHull?.Submarine == Sub ? g.CurrentHull : Hull.HullList.FirstOrDefault(h => h.Submarine == Sub);
-                if (hold is null) break;
-                var hunted = Wanted.Standing(target.Name, "coalition") <= Wanted.Hunted;
-                if (Wanted.Arrest(g, target, hold, paralyse: hunted, () => phase == Phase.Docked, onDone: null) is not { } raid) continue;
-                guards.Remove(g);
-                raids.Add(raid);
-                Print($"Коалиция: {g.Name} идёт за разыскиваемым {target.Name}{(hunted ? " (парализатор)" : "")}", Color.OrangeRed);
+                if (StepTime < 1) break;
+                if (ourCheck.Count == 0 && StepTime < 3)
+                {
+                    // Up to two of our security bots go through the shuttle; nothing is taken there.
+                    var rooms = Hull.HullList.Where(h => h.Submarine == Sub && !h.IsWetRoom).ToList();
+                    var checkers = Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated).Take(2).ToList();
+                    for (var i = 0; i < checkers.Count; i++)
+                    {
+                        if (checkers[i].AIController is not HumanAIController ai) continue;
+                        var job = new InspectObjective(checkers[i], ai.ObjectiveManager, rooms.Where((_, k) => k % checkers.Count == i), Print,
+                            () => phase == Phase.Docked, "Осмотр челнока Коалиции", seize: false, home: ourHatch);
+                        ourCheck.Add(job);
+                        ai.ObjectiveManager.AddObjective(job);
+                    }
+                    Tell(checkers.Count > 0 ? "Стыковка выполнена. Ваша служба безопасности может осмотреть челнок. Ждём." : "Стыковка выполнена. Осмотрите челнок, мы ждём.", "docked");
+                    stepStart = Timing.TotalTime - 3;
+                    break;
+                }
+                // Our bots done (or 2 minutes for players without bots: 40 s).
+                var limit = ourCheck.Count > 0 ? 150 : 40;
+                if (ourCheck.All(j => j.Finished) && (ourCheck.Count > 0 || StepTime > limit) || StepTime > limit)
+                {
+                    party.Clear();
+                    party.AddRange(Crew.Where(c => !c.IsDead && !c.IsIncapacitated));
+                    foreach (var c in party) Boarding.Post(c, ourHatch, armed: c.HasJob("securityofficer"), () => phase == Phase.Docked && step == Step.Disembark);
+                    Tell("Осмотр окончен. Группа досмотра спускается к вам.", "down");
+                    Print($"Коалиция: наш осмотр челнока окончен, спускаются {party.Count} чел.", Color.Orange);
+                    step = Step.Disembark;
+                    stepStart = Timing.TotalTime;
+                }
+                break;
             }
-            if (raids.Count > 0)
-                Ustav.Banner($"Патруль Коалиции: ордер на арест — {string.Join(", ", raids.Select(r => r.Target.Name))}. Не препятствовать!");
-            var rooms = Hull.HullList.Where(h => h.Submarine == us).OrderBy(h => h.WorldPosition.X).ToList();
-            for (var i = 0; i < guards.Count; i++)
-            {
-                var mine = rooms.Where((_, k) => k % guards.Count == i).ToList();
-                if (guards[i].AIController is not HumanAIController ai) continue;
-                var job = new InspectObjective(guards[i], ai.ObjectiveManager, mine, Print, () => phase == Phase.Docked, "Досмотр патруля Коалиции");
-                search.Add(job);
-                ai.ObjectiveManager.AddObjective(job);
-            }
-            Ustav.Banner($"Досмотр патруля Коалиции: на борт поднимаются {guards.Count} чел. Ищут краденое и экстракт каликса.");
-            Print($"Коалиция: досмотр — {string.Join(", ", guards.Select(g => g.Name))}, отсеков {rooms.Count}", Color.Orange);
-            if (guards.Count == 0) { Undock("Досмотр не проводится. Следуйте своим курсом."); return; }
+            case Step.Disembark:
+                if (party.All(c => c.IsDead || c.Submarine == us) || StepTime > 75)
+                {
+                    foreach (var c in party.Where(c => c.Submarine != us)) Print($"Коалиция: {c.Name} остался на челноке", null);
+                    theirs!.Undock();
+                    Tell("Группа на борту. Челнок отходит и держится над люком до окончания досмотра.", "hover");
+                    Go(Phase.Hover);
+                    StartSearch(us);
+                }
+                break;
         }
-        // All of them done and back aboard their shuttle (or 5 minutes gone; 7 with an arrest): off.
-        var done = search.All(j => j.Finished) && raids.All(r => r.IsCompleted || r.Abandon) && party.All(c => c.Submarine == Sub);
-        if (!done && raids.Count > 0 && Elapsed < 420 && Elapsed >= 300) return;
-        if (!done && Elapsed < 300)
+    }
+
+    private bool searchStarted, gathering;
+
+    /// <summary>Their guards search our rooms (and arrest the wanted); everyone else of them waits at the hatch.</summary>
+    private void StartSearch(Submarine us)
+    {
+        if (searchStarted) return;
+        searchStarted = true;
+        Inspection.Seized.Clear();
+        var down = party.Where(c => !c.IsDead && !c.IsIncapacitated && c.Submarine == us).ToList();
+        var guards = down.Where(c => c.HasJob("securityofficer")).ToList();
+        if (guards.Count == 0) guards = down.Where(c => c != Commander).Take(2).ToList();
+        // The wanted (−30 and worse) first: one guard for each; −50 and worse paralysed, else put to sleep. Carried to the hatch.
+        // Never the last player alive in the game.
+        var alive = Character.CharacterList.Count(c => !c.IsBot && !c.IsDead && c.IsHuman);
+        var wanted = Wanted.WantedAboard("coalition", Wanted.Inspected).Where(c => c.Submarine == us && !Wanted.BeingArrested(c))
+            .Take(Math.Max(0, alive - 1)).ToList();
+        foreach (var target in wanted)
         {
-            // Done searching but still on our side: back home.
-            var home = Hull.HullList.FirstOrDefault(h => h.Submarine == Sub);
-            if (home is not null)
-                foreach (var c in party.Where(c => c.Submarine != Sub && search.Any(j => j.Finished)
-                             && c.AIController is HumanAIController a && !a.ObjectiveManager.Objectives.OfType<InspectObjective>().Any(o => !o.Finished)
-                             && !a.ObjectiveManager.Objectives.OfType<AIObjectiveGoTo>().Any(o => o.Target == home)))
-                    if (c.AIController is HumanAIController ai) ai.ObjectiveManager.AddObjective(new AIObjectiveGoTo(home, c, ai.ObjectiveManager) { CloseEnough = 100 });
-            return;
+            if (guards.FirstOrDefault() is not { } g) break;
+            var hunted = Wanted.Standing(target.Name, "coalition") <= Wanted.Hunted;
+            if (Wanted.Arrest(g, target, ourHatch!, paralyse: hunted, () => !Done && phase is Phase.Hover or Phase.Redock or Phase.Pickup, onDone: null) is not { } raid) continue;
+            guards.Remove(g);
+            raids.Add(raid);
+            Print($"Коалиция: {g.Name} идёт за разыскиваемым {target.Name}{(hunted ? " (парализатор)" : "")}", Color.OrangeRed);
         }
-        Undock(Inspection.Seized.Count == 0 ? "Досмотр окончен, нарушений нет. Счастливого пути." : "Досмотр окончен, запрещённое изъято. Следуйте своим курсом.");
+        if (raids.Count > 0)
+            Ustav.Banner($"Патруль Коалиции: ордер на арест — {string.Join(", ", raids.Select(r => r.Target.Name))}. Не препятствовать!");
+        var rooms = Inspection.Rooms(us);
+        for (var i = 0; i < guards.Count; i++)
+        {
+            if (guards[i].AIController is not HumanAIController ai) continue;
+            var job = new InspectObjective(guards[i], ai.ObjectiveManager, rooms.Where((_, k) => k % guards.Count == i), Print,
+                () => phase == Phase.Hover && !gathering, "Досмотр патруля Коалиции", home: ourHatch);
+            search.Add(job);
+            ai.ObjectiveManager.AddObjective(job);
+        }
+        Ustav.Banner($"Досмотр патруля Коалиции: {guards.Count} чел. осматривают отсеки. Ищут краденое и экстракт каликса.");
+        Print($"Коалиция: досмотр — {string.Join(", ", guards.Select(g => g.Name))}, отсеков {rooms.Count}", Color.Orange);
+    }
+
+    /// <summary>Hanging over our hatch while its people search; then gathering them at the hatch.</summary>
+    private void Hover(Submarine us)
+    {
+        HoldAt(DockedPosition() + new Vector2(0, 160));
+        var done = search.All(j => j.Finished) && raids.All(r => !r.Live);
+        if (!gathering && (done || Elapsed > 300 && raids.Count == 0 || Elapsed > 420))
+        {
+            gathering = true;
+            foreach (var c in party.Where(c => !c.IsDead && c.Submarine == us))
+                Boarding.Post(c, ourHatch!, armed: false, () => phase is Phase.Hover or Phase.Redock);
+            Tell(Inspection.Seized.Count == 0 ? "Досмотр окончен, нарушений нет. Группе — к люку." : "Досмотр окончен, запрещённое изъято. Группе — к люку.", "gather");
+            stepStart = Timing.TotalTime;
+        }
+        if (!gathering) return;
+        var waiting = party.Where(c => !c.IsDead && !c.IsIncapacitated && c.Submarine == us).ToList();
+        // Everyone at the hatch (the arrested lie there too), or 2 minutes: down again.
+        if (waiting.All(c => Boarding.AtHatch(c, ours!, ourHatch)) || StepTime > 120)
+        {
+            Tell("Группа у люка. Захожу на стыковку.", "redock");
+            Go(Phase.Redock);
+        }
+    }
+
+    private void Redock(Submarine us)
+    {
+        var target = DockedPosition();
+        HoldAt(target);
+        var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
+        if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
+        {
+            theirs.Dock(ours);
+            // Up they go; whoever they arrested is carried up too.
+            foreach (var c in party.Where(c => !c.IsDead && !c.IsIncapacitated && c.Submarine == us && !raids.Any(r => r.Arrester == c && r.Target.Submarine == us)))
+                Boarding.Post(c, theirHatch!, armed: false, () => phase == Phase.Pickup);
+            foreach (var r in raids.Where(r => !r.Target.IsDead && !r.Target.Removed && r.Target.Submarine == us && !r.Arrester.IsDead).ToList())
+                if (Wanted.Arrest(r.Arrester, r.Target, theirHatch!, paralyse: false, () => phase == Phase.Pickup, onDone: null, sedated: true) is { } carry)
+                    raids.Add(carry);
+            Tell("Стыковка. Группа поднимается на борт.", "pickup");
+            Go(Phase.Pickup);
+        }
+        else if (Elapsed > 180)
+        {
+            // Cannot dock again: the party stays aboard to the end of the round.
+            stranded.AddRange(party.Where(c => !c.IsDead && c.Submarine == us));
+            Tell($"Повторная стыковка невозможна. Группа досмотра ({stranded.Count} чел.) остаётся у вас на борту до конца рейса.", "stranded");
+            Print($"Коалиция: не смогли пристыковаться снова — {stranded.Count} чел. остаются у нас до конца раунда", Color.Orange);
+            Leave("повторная стыковка не удалась");
+        }
+    }
+
+    private void Pickup(Submarine us)
+    {
+        var aboard = party.Where(c => !c.IsDead && !c.IsIncapacitated).All(c => c.Submarine == Sub);
+        var carried = raids.Where(r => r.Target.Submarine == us && !r.Target.IsDead && !r.Target.Removed).All(r => !r.Live);
+        if (aboard && carried || Elapsed > 120)
+        {
+            stranded.AddRange(party.Where(c => !c.IsDead && c.Submarine == us));
+            if (stranded.Count > 0) Print($"Коалиция: не поднялись на челнок — {string.Join(", ", stranded.Select(c => c.Name))}; остаются у нас до конца раунда", Color.Orange);
+            Undock(Inspection.Seized.Count == 0 ? "Все на борту. Досмотр окончен, нарушений нет. Счастливого пути." : "Все на борту. Досмотр окончен, запрещённое изъято. Следуйте своим курсом.");
+        }
     }
 
     private void Undock(string line)
     {
         // Whoever they arrested and carried aboard goes with them.
-        foreach (var r in raids.Where(r => r.Aboard)) Prison.Take(r.Target, "coalition", Print);
+        foreach (var t in raids.Select(r => r.Target).Distinct().Where(t => !t.Removed && !t.IsDead && t.Submarine == Sub).ToList())
+            Prison.Take(t, "coalition", Print);
         theirs?.Undock();
         Tell(line, "undock");
         Leave("досмотр окончен");

@@ -65,6 +65,7 @@ internal sealed class Logistics
         Sobering.Reset();
         Outfit.Reset();
         Leisure.Reset();
+        Executions.Reset();
         Wanted.OnRoundStarted();
         Inspection.Reset();
         GameRecipes.Invalidate();
