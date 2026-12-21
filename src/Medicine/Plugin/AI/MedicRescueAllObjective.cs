@@ -87,7 +87,7 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
     private (string Reason, bool Transient)? Veto(Character target, DutyState duty)
     {
         if (target.CurrentHull is null) return duty.HasDivingProtection ? null : ("outside the sub without protection", false);
-        if (character.Submarine is { } sub && !sub.IsEntityFoundOnThisSub(target.CurrentHull, includingConnectedSubs: true, allowDifferentTeam: false, allowDifferentType: true))
+        if (character.Submarine is { } sub && !sub.IsEntityFoundOnThisSub(target.CurrentHull, includingConnectedSubs: true, allowDifferentTeam: true, allowDifferentType: true))
             return ("other submarine", false);
         // A medic (or acting medic) without a suit is not left out: the "go to" objective fetches diving gear when the path requires it.
         // Fire, and a non-medic without an order, remain vetoed as in the base game.

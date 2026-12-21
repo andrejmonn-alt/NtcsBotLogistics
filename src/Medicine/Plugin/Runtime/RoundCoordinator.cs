@@ -460,13 +460,28 @@ internal sealed class RoundCoordinator
     /// care team, so the wounded brought to an outpost are treated by its medics (and our medics there help its people).
     /// </summary>
     internal static int CareTeam(Character c) =>
-        c.Submarine is { Info.IsOutpost: true } && c.TeamID is CharacterTeamType.Team1 or CharacterTeamType.FriendlyNPC
+        c.Submarine is { } in_ && (in_.Info.IsOutpost || in_ == Submarine.MainSub && DockedAtOutpost())
+        && c.TeamID is CharacterTeamType.Team1 or CharacterTeamType.FriendlyNPC
             ? (int)CharacterTeamType.FriendlyNPC
         // A friendly NPC aboard our own sub (an RKKF man come to help, or rescued) is one of us for care: our medics treat him, and an
         // RKKF medic who came over treats our wounded.
         : c.TeamID == CharacterTeamType.FriendlyNPC && c.Submarine is { } on && on == Submarine.MainSub
             ? (int)CharacterTeamType.Team1
         : (int)c.TeamID;
+
+    /// <summary>
+    /// Our sub docked at an outpost: then our sub and the outpost are one care team — the outpost's medics come aboard for our wounded
+    /// (and ours may help theirs). Cached for a second; CareTeam is asked for every character many times a frame.
+    /// </summary>
+    private static bool DockedAtOutpost()
+    {
+        if (Timing.TotalTime - dockedCheckedAt < 1) return dockedAtOutpost;
+        dockedCheckedAt = Timing.TotalTime;
+        return dockedAtOutpost = Submarine.MainSub is { } us && us.DockedTo.Any(d => d.Info.IsOutpost);
+    }
+
+    private static double dockedCheckedAt = double.MinValue;
+    private static bool dockedAtOutpost;
 
     /// <summary>The team's medic (or acting medic) closest to the patient and able to act: who tells a player their injury is minor.</summary>
     private static Character? NoticeSpeaker(Character patient) =>

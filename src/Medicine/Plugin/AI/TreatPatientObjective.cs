@@ -60,6 +60,13 @@ internal sealed class TreatPatientObjective : AIObjective
 
     public override Identifier Identifier { get; set; } = "ntcsbotai.treat".ToIdentifier();
 
+    /// <summary>
+    /// NTCS Bot Logistics: like the game's own rescue, valid in any sub. Without it the game drops the priority to 0 whenever the medic
+    /// stands in a sub of another team — an outpost medic aboard our sub, or our medic inside the outpost: the treatment "started" and
+    /// then stood still until it expired with "no progress".
+    /// </summary>
+    protected override bool AllowInAnySub => true;
+
     internal bool IsCurrent => round.IsCurrent(key, generation);
 
     public override void Update(float deltaTime)
