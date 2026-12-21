@@ -67,6 +67,9 @@ internal static class Wanted
         try
         {
             if (!Logistics.RunsAi || npc is null || attacker is null || attacker.IsBot || !attacker.IsOurCrew() || attackResult.Damage <= 0) return true;
+            // The game calls this for every blow and checks inside that the victim is an outpost's (or visitor's) person: so must we.
+            // Our own crew (our bots, our security) is never a faction's people — the ship's own justice handles that.
+            if (npc.IsOurCrew() || npc.TeamID != CharacterTeamType.FriendlyNPC) return true;
             var faction = FactionOf(npc);
             if (faction is null) return true;
             if (recent.TryGetValue((attacker.Name, npc.Name), out var at) && Timing.TotalTime - at < 10) return !Personal(attacker, faction);

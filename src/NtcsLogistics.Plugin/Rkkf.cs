@@ -248,9 +248,9 @@ internal static class Rkkf
     /// The RKKF may always open our doors and hatches: every access tag our sub's doors ask of an ID card is added to their cards
     /// (a card is given to whoever has none). The game's own pathing then takes them through our airlocks like our own crew.
     /// </summary>
-    internal static void GrantAccess(IEnumerable<Character> crew)
+    internal static void GrantAccess(IEnumerable<Character> crew, Submarine? of = null)
     {
-        if (Submarine.MainSub is not { } us || !ItemPrefab.Prefabs.TryGet("idcard".ToIdentifier(), out var cardPrefab)) return;
+        if ((of ?? Submarine.MainSub) is not { } us || !ItemPrefab.Prefabs.TryGet("idcard".ToIdentifier(), out var cardPrefab)) return;
         // The doors' own tags and their buttons' (a door worked by buttons is checked on the button: without its tag a guest's
         // path through it does not exist at all, and he gives each room up in seconds).
         var tags = Item.ItemList.Where(i => i.Submarine == us && (i.GetComponent<Door>() is not null || i.GetComponent<Controller>() is not null))
@@ -1334,6 +1334,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);
+                    Boarding.Bridge(ours, Print);
                     Say(stance switch
                     {
                         Rkkf.Stance.Excellent => "docked_excellent",

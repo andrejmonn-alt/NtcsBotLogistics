@@ -19,6 +19,42 @@ internal static class Boarding
             .OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, port.Item.WorldPosition)).FirstOrDefault();
     }
 
+    private static readonly HashSet<Door> opened = new();
+
+    /// <summary>
+    /// Makes sure bots can walk through a docked pair of ports. The game joins the two subs' paths only through a waypoint sitting
+    /// on each hatch's gap; a sub built without one (common in custom subs) leaves no path at all between them — every guest gives
+    /// each room up in seconds. Missing that, the nearest path waypoints on each side are joined, and the hatches are opened for the
+    /// crossing (shut again by <see cref="Seal"/> before undocking).
+    /// </summary>
+    internal static void Bridge(DockingPort port, Action<string, Color?> print)
+    {
+        if (port.DockingTarget is not { } other) return;
+        WayPoint? DoorPoint(DockingPort p) => p.Door is { LinkedGap: { } gap } ? WayPoint.WayPointList.FirstOrDefault(wp => wp.ConnectedGap == gap) : null;
+        WayPoint? Near(DockingPort p) => WayPoint.WayPointList
+            .Where(wp => wp.Submarine == p.Item.Submarine && wp.SpawnType == SpawnType.Path && wp.CurrentHull is not null)
+            .OrderBy(wp => Vector2.DistanceSquared(wp.WorldPosition, p.Item.WorldPosition)).FirstOrDefault();
+        var a = DoorPoint(port);
+        var b = DoorPoint(other);
+        var ga = a ?? Near(port);
+        var gb = b ?? Near(other);
+        if (ga is null || gb is null) { print($"люк: нет точек пути у {(ga is null ? port.Item.Submarine.Info.Name : other.Item.Submarine.Info.Name)} — гости не пройдут", Color.Orange); return; }
+        var linked = ga.linkedTo.Contains(gb) || gb.linkedTo.Contains(ga);
+        if (!linked) ga.ConnectTo(gb);
+        if (a is null || b is null)
+            foreach (var d in new[] { port.Door, other.Door })
+                if (d is not null && !d.IsOpen) { d.TrySetState(open: true, isNetworkMessage: false, sendNetworkMessage: true); opened.Add(d); }
+        print($"люк: {port.Item.Submarine.Info.Name} ↔ {other.Item.Submarine.Info.Name} — точка у люка {(a is null ? "нет (взята ближайшая)" : "есть")} / {(b is null ? "нет (взята ближайшая)" : "есть")}, "
+            + (linked ? "путь был" : "путь проложен модом") + (a is null || b is null ? ", люки открыты на время" : ""), null);
+    }
+
+    /// <summary>Shuts hatches <see cref="Bridge"/> opened (before undocking: an open top hatch at sea floods the sub).</summary>
+    internal static void Seal(DockingPort port)
+    {
+        foreach (var d in new[] { port.Door, port.DockingTarget?.Door })
+            if (d is not null && opened.Remove(d) && d.IsOpen) d.TrySetState(open: false, isNetworkMessage: false, sendNetworkMessage: true);
+    }
+
     /// <summary>Near the hatch: in that room, or within a few steps of the port.</summary>
     internal static bool AtHatch(Character c, DockingPort port, Hull? hull) =>
         c.CurrentHull == hull || Vector2.Distance(c.WorldPosition, port.Item.WorldPosition) < 300;
@@ -61,8 +97,8 @@ internal sealed class PostObjective : AIObjective
     protected override float GetPriority()
     {
         if (!IsAllowed) { HandleDisallowed(); return Priority; }
-        // Below a search (70) and an arrest (85): a guard on post still goes through the shuttle when sent to.
-        Priority = Abandon || IsCompleted ? 0 : 66;
+        // Above routine orders (a turret, a patrol: about 70), below an arrest (85) and a fight.
+        Priority = Abandon || IsCompleted ? 0 : 80;
         return Priority;
     }
 

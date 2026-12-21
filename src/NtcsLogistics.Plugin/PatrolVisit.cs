@@ -77,7 +77,7 @@ internal sealed class PatrolVisit : RkkfVisit
     private void Provoke(Character attacker, string why)
     {
         if (phase == Phase.Attack || Done) return;
-        if (theirs is { Docked: true }) theirs.Undock();
+        if (theirs is { Docked: true }) Off();
         Tell("По нам открыт огонь! Отвечаем огнём!", "fire");
         TurnHostile();
         Go(Phase.Attack);
@@ -163,6 +163,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);
+                    Boarding.Bridge(ours, Print);
                     Print($"Коалиция: патруль «{Name}» пристыковался — сначала наш осмотр челнока", Color.Orange);
                     step = Step.OurCheck;
                     stepStart = Timing.TotalTime;
@@ -308,6 +309,11 @@ internal sealed class PatrolVisit : RkkfVisit
                     // Up to two of our security bots go through the shuttle; nothing is taken there.
                     var rooms = Hull.HullList.Where(h => h.Submarine == Sub && !h.IsWetRoom).ToList();
                     var checkers = Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated).Take(2).ToList();
+                    Rkkf.GrantAccess(checkers, Sub);
+                    // Off their post while they go through the shuttle (back on it when the party comes down).
+                    foreach (var c in checkers)
+                        if (c.AIController is HumanAIController hai)
+                            foreach (var p in hai.ObjectiveManager.Objectives.OfType<PostObjective>()) p.Abandon = true;
                     for (var i = 0; i < checkers.Count; i++)
                     {
                         if (checkers[i].AIController is not HumanAIController ai) continue;
@@ -327,6 +333,8 @@ internal sealed class PatrolVisit : RkkfVisit
                     party.Clear();
                     party.AddRange(Crew.Where(c => !c.IsDead && !c.IsIncapacitated));
                     foreach (var c in party) Boarding.Post(c, ourHatch, armed: c.HasJob("securityofficer"), () => phase == Phase.Docked && step == Step.Disembark);
+                    // Our security back at the hatch, guns in hand, for as long as they are aboard.
+                    foreach (var b in Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated)) Boarding.Post(b, ourHatch, armed: true, () => Watching);
                     Tell("Осмотр окончен. Группа досмотра спускается к вам.", "down");
                     Print($"Коалиция: наш осмотр челнока окончен, спускаются {party.Count} чел.", Color.Orange);
                     step = Step.Disembark;
@@ -338,7 +346,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (party.All(c => c.IsDead || c.Submarine == us) || StepTime > 75)
                 {
                     foreach (var c in party.Where(c => c.Submarine != us)) Print($"Коалиция: {c.Name} остался на челноке", null);
-                    theirs!.Undock();
+                    Off();
                     Tell("Группа на борту. Челнок отходит и держится над люком до окончания досмотра.", "hover");
                     Go(Phase.Hover);
                     StartSearch(us);
@@ -418,6 +426,7 @@ internal sealed class PatrolVisit : RkkfVisit
         if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
         {
             theirs.Dock(ours);
+            Boarding.Bridge(ours, Print);
             // Up they go; whoever they arrested is carried up too.
             foreach (var c in party.Where(c => !c.IsDead && !c.IsIncapacitated && c.Submarine == us && !raids.Any(r => r.Arrester == c && r.Target.Submarine == us)))
                 Boarding.Post(c, theirHatch!, armed: false, () => phase == Phase.Pickup);
@@ -454,15 +463,22 @@ internal sealed class PatrolVisit : RkkfVisit
         // Whoever they arrested and carried aboard goes with them.
         foreach (var t in raids.Select(r => r.Target).Distinct().Where(t => !t.Removed && !t.IsDead && t.Submarine == Sub).ToList())
             Prison.Take(t, "coalition", Print);
-        theirs?.Undock();
+        Off();
         Tell(line, "undock");
         Leave("досмотр окончен");
+    }
+
+    /// <summary>Undock — our hatch shut first if the mod had opened it for the crossing.</summary>
+    private void Off()
+    {
+        if (ours is not null) Boarding.Seal(ours);
+        if (theirs is { Docked: true }) theirs.Undock();
     }
 
     /// <summary>Off along the main passage to the far end of the level, where it disappears.</summary>
     private void Leave(string why)
     {
-        if (theirs is { Docked: true }) theirs.Undock();
+        if (theirs is { Docked: true }) Off();
         if (Rkkf.MainPath().Count == 0) { Hide(); return; }
         Travel(Rkkf.ExitRoad(Sub.WorldPosition));
         Print($"Коалиция: патруль «{Name}» уходит — {why}", Color.LightBlue);

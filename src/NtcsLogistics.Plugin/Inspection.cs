@@ -68,6 +68,9 @@ internal static class Inspection
 
         var rooms = Rooms(us);
         Rkkf.GrantAccess(squad);
+        // The crossing between the outpost and us must exist for them to walk it (custom subs often lack a waypoint at the hatch).
+        if (Barotrauma.Items.Components.DockingPort.List.FirstOrDefault(p => p.Item.Submarine == us && p.Docked && p.DockingTarget?.Item.Submarine is { Info.IsOutpost: true }) is { } port)
+            Boarding.Bridge(port, print);
         for (var i = 0; i < squad.Count; i++)
         {
             var mine = rooms.Where((_, k) => k % squad.Count == i).ToList();
