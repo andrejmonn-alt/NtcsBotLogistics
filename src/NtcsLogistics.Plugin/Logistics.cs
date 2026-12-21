@@ -64,6 +64,7 @@ internal sealed class Logistics
         Storm.Reset();
         Sobering.Reset();
         Outfit.Reset();
+        Wanted.OnRoundStarted();
         Inspection.Reset();
         GameRecipes.Invalidate();
         GameSalvage.Invalidate();
@@ -91,6 +92,7 @@ internal sealed class Logistics
         Suits.Update(deltaTime, print);
         Payroll.Update(deltaTime, print);
         Outfit.Update(deltaTime);
+        Wanted.Update(deltaTime, print);
         Rkkf.Update(deltaTime, print);
         Treasury.Update(deltaTime, print);
         Storm.Update(deltaTime, print);
