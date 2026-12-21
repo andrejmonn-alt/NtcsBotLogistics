@@ -547,6 +547,12 @@ internal abstract class RkkfVisit
             item.CreateServerEvent(reactor);
 #endif
         }
+        // Subs run on batteries (the Coalition shuttle has no reactor): charged full. The helm works even without power (its
+        // autopilot drives the engines; unpowered it did nothing, and the shuttle never moved), as the engines already do.
+        foreach (var pc in Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<PowerContainer>()).Where(p => p is not null))
+            pc!.Charge = pc.GetCapacity();
+        foreach (var helm in Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).Where(s => s is not null))
+            helm!.MinVoltage = 0;
         EnginesOn();
     }
 

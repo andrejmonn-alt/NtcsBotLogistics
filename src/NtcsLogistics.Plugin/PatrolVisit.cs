@@ -18,6 +18,7 @@ internal sealed class PatrolVisit : RkkfVisit
 
     private Phase phase;
     private double phaseStart;
+    private double nextReport;
     private DockingPort? theirs, ours;
     private readonly List<InspectObjective> search = new();
     private bool searchStarted;
@@ -102,6 +103,12 @@ internal sealed class PatrolVisit : RkkfVisit
         {
             case Phase.Approach:
                 if (Elapsed > 0 && (int)Elapsed % 20 == 0) Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition + new Vector2(0, 2000)));
+                // Every 30 s: how far, how fast, whether the helm has power (to see why it does not come).
+                if (Timing.TotalTime >= nextReport)
+                {
+                    nextReport = Timing.TotalTime + 30;
+                    Print($"Коалиция: патруль идёт к нам — {(int)(Vector2.Distance(Sub.WorldPosition, us.WorldPosition) / 100)} м, скорость {Sub.Velocity.Length():0.0}, штурвал {(Helm?.HasPower == true ? "под током" : "без тока")}, автопилот {(Helm?.AutoPilot == true ? "вкл" : "выкл")}", null);
+                }
                 if (Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000 || Travel())
                 {
                     HoldAt(Sub.WorldPosition);
