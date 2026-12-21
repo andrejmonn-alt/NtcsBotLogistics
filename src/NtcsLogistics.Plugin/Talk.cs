@@ -229,15 +229,22 @@ internal static class Talk
 
     internal static List<(Character, string)> Agitation(Random r, Character a, string side, Character? b, string? sideB)
     {
-        var lines = new List<(Character, string)> { (a, Pick(r, Thesis[side])) };
-        if (b is null) { lines.Add((a, Pick(r, Thesis[side]))); return Distinct(lines); }
+        // To one of another side: a thesis, his objection to it, and the answer to the objection.
+        if (b is not null && sideB is not null and not "none" && sideB != side && r.NextDouble() < 0.7)
+            return Distinct(TalkDebate.Exchange(r, a, side, b, sideB));
+        var lines = new List<(Character, string)> { (a, r.NextDouble() < 0.5 ? TalkDebate.Thesis(r, side) : Pick(r, Thesis[side])) };
+        if (b is null) { lines.Add((a, r.NextDouble() < 0.5 ? TalkDebate.Thesis(r, side) : Pick(r, Thesis[side]))); return Distinct(lines); }
         if (sideB == side) lines.Add((b, Pick(r, Agree)));
         else if (sideB is null or "none") lines.Add((b, Pick(r, Shrug)));
         else lines.Add((b, Against(r, sideB, side)));
         return Distinct(lines);
     }
 
-    internal static List<(Character, string)> Debate(Random r, Character a, string sideA, Character b, string sideB) => Distinct(
+    /// <summary>A debate: argued point by point (<see cref="TalkDebate"/>); now and then the old free-form exchange of jabs.</summary>
+    internal static List<(Character, string)> Debate(Random r, Character a, string sideA, Character b, string sideB) =>
+        r.NextDouble() < 0.8 ? TalkDebate.Debate(r, a, sideA, b, sideB) : Jabs(r, a, sideA, b, sideB);
+
+    private static List<(Character, string)> Jabs(Random r, Character a, string sideA, Character b, string sideB) => Distinct(
     [
         (a, Pick(r, Thesis[sideA])),
         (b, Against(r, sideB, sideA)),
