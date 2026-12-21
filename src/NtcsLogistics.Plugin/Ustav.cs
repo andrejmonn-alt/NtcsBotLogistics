@@ -184,6 +184,8 @@ internal static class Ustav
     internal static class Alarm
     {
         internal const string Marker = "Объявляю «";
+        /// <summary>The undocking countdown's notice (1 min, 30 s, 10 s): the horn sounds for it too.</summary>
+        internal const string DepartMarker = "До отстыковки";
 
         /// <summary>The plugin's console output (set by the plugin).</summary>
         internal static Action<string, Microsoft.Xna.Framework.Color?>? Print;
@@ -213,7 +215,7 @@ internal static class Ustav
             {
                 if (!seen.Add(box) || box is not GUIMessageBox mb) continue;
                 var text = $"{mb.Header?.Text.SanitizedValue} {mb.Text?.Text.SanitizedValue}";
-                if (text.Contains(Marker))
+                if (text.Contains(Marker) || text.Contains(DepartMarker))
                 {
                     Play();
                     Print?.Invoke($"тревога: {status}", Microsoft.Xna.Framework.Color.Orange);

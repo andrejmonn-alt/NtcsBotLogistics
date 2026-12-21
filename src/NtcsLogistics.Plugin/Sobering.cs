@@ -233,6 +233,16 @@ internal sealed class DrunkArrestObjective : AIObjective
 
     private void Done(string what)
     {
+        // An outsider (outpost people, a patrol) who attacked one of ours: not freed — the medic takes his organs, as with our own
+        // convicts (his share of the body's price goes to the bank).
+        if (!sedate && !Target.IsOurCrew())
+        {
+            Security.Convict(Target);
+            character.Report($"{Target.Name} задержан за нападение на экипаж. Передаю Медблоку — на органы.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            Security.SentenceNow(Target, "чужой, напавший на экипаж, задержан — приговор: на органы");
+            IsCompleted = true;
+            return;
+        }
         Sobering.Hold(Target, forAssault: !sedate);
         character.Report($"{Target.Name} {what}.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         log($"вытрезвление: {Target.Name} {what} ({character.Name})", Color.LightGreen);

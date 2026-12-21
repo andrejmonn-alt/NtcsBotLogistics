@@ -35,6 +35,9 @@ internal static class Security
     /// <summary>Sentenced this round (the card was taken for violence or murder).</summary>
     internal static bool IsSentenced(Character c) => sentenced.Contains(c);
 
+    /// <summary>An outsider arrested for an attack on our crew: sentenced like our own (organs; his share to the bank).</summary>
+    internal static void Convict(Character c) => sentenced.Add(c);
+
     internal static List<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic)
         .OrderBy(c => c.ID).ToList();

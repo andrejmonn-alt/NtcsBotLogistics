@@ -28,6 +28,8 @@ internal static class Captain
     /// <summary>What was done at this stop, for the briefing.</summary>
     private static readonly List<string> stopLog = new();
     private static int lastMinuteSaid = int.MaxValue;
+    private static readonly int[] HornMarks = [60, 30, 10];
+    private static readonly HashSet<int> hornsSounded = new();
 
     internal static Character? Bot() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
@@ -36,6 +38,7 @@ internal static class Captain
     internal static void Reset()
     {
         MissionDesk.Reset();
+        hornsSounded.Clear();
         docked = -1;
         speed = 1;
         hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
@@ -52,6 +55,7 @@ internal static class Captain
         hired = upgraded = routed = warned = departing = repaired = sold = supplied = briefed = false;
         stopLog.Clear();
         lastMinuteSaid = int.MaxValue;
+        hornsSounded.Clear();
         return "капитан: найм через 15 с, улучшения через 17 с, маршрут через 18 с, отход через 60 с";
     }
 
@@ -79,6 +83,13 @@ internal static class Captain
                 lastMinuteSaid = minutesLeft;
                 captain.Report($"До отстыковки {minutesLeft} мин.", channel: Channel.Command,
                     identifier: $"ntcslogistics.departmin.{minutesLeft}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            }
+            // The horn at 1 minute, 30 s and 10 s before undocking: a notice on every screen, which the players' games sound.
+            foreach (var mark in HornMarks)
+            {
+                if (hornsSounded.Contains(mark) || docked < StopSeconds - mark || docked >= StopSeconds) continue;
+                hornsSounded.Add(mark);
+                Ustav.Banner($"{Ustav.Alarm.DepartMarker} {(mark >= 60 ? $"{mark / 60} мин" : $"{mark} с")}! Экипажу — на борт.");
             }
             if (!warned && docked >= StopSeconds - 30)
             {
