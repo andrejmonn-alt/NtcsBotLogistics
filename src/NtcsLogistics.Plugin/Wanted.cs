@@ -153,7 +153,7 @@ internal static class Wanted
     /// <summary>The faction a person belongs to: a visiting crew's (RKKF, the Coalition patrol), his own, or the outpost's.</summary>
     internal static string? FactionOf(Character npc)
     {
-        if (Rkkf.Active is { } visit && visit.Crew.Contains(npc)) return visit is PatrolVisit ? "coalition" : "rkkf";
+        if (Rkkf.Active is { } visit && visit.Crew.Contains(npc)) return visit is PatrolVisit p ? p.Faction : "rkkf";
         if (!npc.Faction.IsEmpty) return npc.Faction.Value;
         return GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value;
     }

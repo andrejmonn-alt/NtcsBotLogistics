@@ -161,15 +161,20 @@ internal static class Rkkf
         // Which sub sails this crossing: drawn anew for every stop (and for every change of destination). An unlocked encounter stays
         // in the location's list, so taking "the one already there" kept sending the same sub down the same route every time.
         var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
-        var patrol = MissionPrefab.Prefabs.FirstOrDefault(m => m.Tags.Contains(PatrolTag));
+        // The patrol of whoever holds this route: the separatists' Kapsul on their waters (either end theirs), else the Coalition's.
+        var patrols = MissionPrefab.Prefabs.Where(m => m.Tags.Contains(PatrolTag)).ToList();
+        string FactionOf(MissionPrefab m) => m.ConfigElement.GetAttributeIdentifier("faction", "coalition".ToIdentifier()).Value.ToLowerInvariant();
+        var holder = new[] { here, next }.Any(l => l.Faction?.Prefab.Identifier == "separatists") ? "separatists" : "coalition";
+        var patrol = patrols.FirstOrDefault(m => FactionOf(m) == holder) ?? patrols.FirstOrDefault(m => FactionOf(m) == "coalition");
+        var patrolFaction = patrol is null ? "coalition" : FactionOf(patrol);
         if (prefabs.Count == 0 && patrol is null) return;
-        if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || drawn == patrol))
+        if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || patrols.Contains(drawn)))
         {
             drawnFor = (here, next);
             // Either the Coalition patrol or an RKKF sub, never both: the patrol on the campaign's first crossing, then on half of them.
             // Someone wanted by the Coalition aboard: its patrol comes for him, always.
-            var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || Wanted.AnyWanted("coalition", Wanted.Hunted) || random.NextDouble() < PatrolChance);
-            drawn = takePatrol ? patrol : prefabs[random.Next(prefabs.Count)];
+            var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || Wanted.AnyWanted(patrolFaction, Wanted.Hunted) || random.NextDouble() < PatrolChance);
+            drawn = takePatrol ? patrol : PickRkkf(prefabs);
         }
         foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
         {
@@ -182,7 +187,7 @@ internal static class Rkkf
             mission = here.ForceUnlockMission(drawn, route);
             if (mission is null) return;
             changed = true;
-            Log($"{(mission.Prefab == patrol ? "Коалиция" : "РККФ")}: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
+            Log($"{(patrols.Contains(mission.Prefab) ? (patrolFaction == "separatists" ? "Сепаратисты" : "Коалиция") : "РККФ")}: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
         }
         if (!here.SelectedMissions.Contains(mission))
         {
@@ -193,6 +198,17 @@ internal static class Rkkf
 #if SERVER
         if (changed && campaign is MultiPlayerCampaign mp) mp.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
 #endif
+    }
+
+    /// <summary>The «Legat-3» is rare: one RKKF crossing in ten. The rest share the other nine equally.</summary>
+    private const double LegatChance = 0.10;
+
+    private static MissionPrefab PickRkkf(List<MissionPrefab> prefabs)
+    {
+        var legat = prefabs.FirstOrDefault(p => p.Identifier == "rkkflegat");
+        var others = prefabs.Where(p => p != legat).ToList();
+        if (legat is null || others.Count == 0) return prefabs[random.Next(prefabs.Count)];
+        return random.NextDouble() < LegatChance ? legat : others[random.Next(others.Count)];
     }
 
     /// <summary>The console output (set on every update), for messages from event handlers.</summary>
@@ -226,7 +242,7 @@ internal static class Rkkf
         {
             active.Update(deltaTime);
             active.Doorman();
-            Executions.Update(deltaTime, active, active is PatrolVisit ? "coalition" : "rkkf", print);
+            Executions.Update(deltaTime, active, active is PatrolVisit p ? p.Faction : "rkkf", print);
             ReportStatus(deltaTime);
             if (active.Done)
             {
@@ -353,6 +369,7 @@ internal static class Rkkf
             "rkkfzhuchara" => new ZhucharaVisit(mission, print),
             "rkkfseimanus" => new SeimanusVisit(mission, print),
             "rkkflegat" => new LegatVisit(mission, print),
+            "rkkfprofsoyuz" => new ProfsoyuzVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
@@ -360,9 +377,9 @@ internal static class Rkkf
         active = visit;
         visitedThisRound = true;
         // Firing on it from our sub costs us with its faction (as a crew, not a person).
-        Wanted.WatchHull(visit.Sub, visit is PatrolVisit ? "coalition" : "rkkf");
+        Wanted.WatchHull(visit.Sub, visit is PatrolVisit pv ? pv.Faction : "rkkf");
         if (visit is PatrolVisit) PatrolSeen = true;
-        var line = visit is PatrolVisit ? $"Коалиция: на уровне появился патруль «{visit.Name}»"
+        var line = visit is PatrolVisit pp ? $"{(pp.Faction == "separatists" ? "Сепаратисты" : "Коалиция")}: на уровне появился патруль «{visit.Name}»"
             : $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
         print(line, Color.LightBlue);
         return line;

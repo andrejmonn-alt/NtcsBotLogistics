@@ -25,10 +25,20 @@ internal sealed class PatrolVisit : RkkfVisit
     private static readonly HashSet<Structure> watchedWalls = new();
     private static PatrolVisit? current;
 
-    internal PatrolVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
+    /// <summary>Whose patrol: the Coalition's (its patrol sub) or the separatists' (the Kapsul-56B), from the mission's faction.</summary>
+    internal string Faction { get; }
+    /// <summary>"Коалиции" / "сепаратистов": whose patrol, in the genitive.</summary>
+    private string Of => Faction == "separatists" ? "сепаратистов" : "Коалиции";
+    /// <summary>Its name at the head of a console line.</summary>
+    private string Side => Faction == "separatists" ? "Сепаратисты" : "Коалиция";
+
+    internal PatrolVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print)
+    {
+        Faction = mission.Prefab.ConfigElement.GetAttributeIdentifier("faction", Faction.ToIdentifier()).Value.ToLowerInvariant();
+    }
 
     protected override bool Rkkfish => false;
-    internal override string Who => $"патруль Коалиции «{Name}»";
+    internal override string Who => $"патруль {Of} «{Name}»";
     internal override string State => phase.ToString();
     internal override bool HoldsUs => phase is Phase.Hail or Phase.Align or Phase.Descend or Phase.Docked or Phase.Hover or Phase.Redock or Phase.Pickup;
 
@@ -40,9 +50,9 @@ internal sealed class PatrolVisit : RkkfVisit
     {
         if (Commander is not { } cmd) return;
         var rank = cmd.HasJob("captain") ? "капитан" : "патрульный";
-        if (Ustav.Radio(cmd, $"[К1] Патруль Коалиции «{Name}», {rank} {cmd.Name}: {text}", 1,
+        if (Ustav.Radio(cmd, $"[К1] Патруль {Of} «{Name}», {rank} {cmd.Name}: {text}", 1,
                 identifier: $"ntcslogistics.patrol.{key}".ToIdentifier(), minDurationBetweenSimilar: 20))
-            Ustav.Banner($"Патруль Коалиции «{Name}»: {text}");
+            Ustav.Banner($"Патруль {Of} «{Name}»: {text}");
     }
 
     protected override bool Place()
@@ -67,7 +77,7 @@ internal sealed class PatrolVisit : RkkfVisit
             };
         Go(Phase.Approach);
         Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition));
-        Print($"Коалиция: патруль «{Name}» вышел на главный проход в {(int)(Vector2.Distance(spot, us.WorldPosition) / 100)} м от нас", Color.LightBlue);
+        Print($"{Side}: патруль «{Name}» вышел на главный проход в {(int)(Vector2.Distance(spot, us.WorldPosition) / 100)} м от нас", Color.LightBlue);
         return true;
     }
 
@@ -81,7 +91,7 @@ internal sealed class PatrolVisit : RkkfVisit
         Tell("По нам открыт огонь! Отвечаем огнём!", "fire");
         TurnHostile();
         Go(Phase.Attack);
-        Print($"Коалиция: патруль «{Name}» открывает огонь — {why} ({attacker.Name})", Color.OrangeRed);
+        Print($"{Side}: патруль «{Name}» открывает огонь — {why} ({attacker.Name})", Color.OrangeRed);
     }
 
     internal override void Update(float deltaTime)
@@ -89,7 +99,7 @@ internal sealed class PatrolVisit : RkkfVisit
         if (Submarine.MainSub is not { } us) { Hide(); return; }
         if (Crew.All(c => c.IsDead || c.Removed))
         {
-            Print($"Коалиция: экипаж патруля «{Name}» погиб", Color.OrangeRed);
+            Print($"{Side}: экипаж патруля «{Name}» погиб", Color.OrangeRed);
             Done = true;
             return;
         }
@@ -107,7 +117,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (Timing.TotalTime >= nextReport)
                 {
                     nextReport = Timing.TotalTime + 30;
-                    Print($"Коалиция: патруль идёт к нам — {(int)(Vector2.Distance(Sub.WorldPosition, us.WorldPosition) / 100)} м, скорость {Sub.Velocity.Length():0.0}, штурвал {(Helm?.HasPower == true ? "под током" : "без тока")}, автопилот {(Helm?.AutoPilot == true ? "вкл" : "выкл")}", null);
+                    Print($"{Side}: патруль идёт к нам — {(int)(Vector2.Distance(Sub.WorldPosition, us.WorldPosition) / 100)} м, скорость {Sub.Velocity.Length():0.0}, штурвал {(Helm?.HasPower == true ? "под током" : "без тока")}, автопилот {(Helm?.AutoPilot == true ? "вкл" : "выкл")}", null);
                 }
                 if (Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000 || Travel())
                 {
@@ -164,7 +174,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 {
                     theirs.Dock(ours);
                     Boarding.Bridge(ours, Print);
-                    Print($"Коалиция: патруль «{Name}» пристыковался — сначала наш осмотр челнока", Color.Orange);
+                    Print($"{Side}: патруль «{Name}» пристыковался — сначала наш осмотр челнока", Color.Orange);
                     step = Step.OurCheck;
                     stepStart = Timing.TotalTime;
                     Go(Phase.Docked);
@@ -207,9 +217,9 @@ internal sealed class PatrolVisit : RkkfVisit
     private void Hail(Submarine us)
     {
         protocolStep = 0;
-        Tell($"Подлодка «{Ustav.CallSign(us)}», говорит патрульное судно Коалиции «{Name}», бортовой {Number}. "
+        Tell($"Подлодка «{Ustav.CallSign(us)}», говорит патрульное судно {Of} «{Name}», бортовой {Number}. "
             + "По уставу патрульной службы: застопорить ход, лечь в дрейф, назвать себя, порт выхода и порт назначения.", "hail");
-        Print($"Коалиция: патруль «{Name}» требует остановиться для досмотра", Color.Orange);
+        Print($"{Side}: патруль «{Name}» требует остановиться для досмотра", Color.Orange);
     }
 
     private int protocolStep;
@@ -229,14 +239,14 @@ internal sealed class PatrolVisit : RkkfVisit
         {
             case 0 when Elapsed > 6:
                 protocolStep = 1;
-                cmd?.Report($"Патруль Коалиции «{Name}», говорит «{Ustav.CallSign(us)}», {cmd.Name}. Ход застопорен, лежим в дрейфе. "
+                cmd?.Report($"Патруль {Of} «{Name}», говорит «{Ustav.CallSign(us)}», {cmd.Name}. Ход застопорен, лежим в дрейфе. "
                     + $"На борту {crew} человек. Вышли из «{from}», следуем в «{to}».",
                     identifier: "ntcslogistics.patrolp1".ToIdentifier(), minDurationBetweenSimilar: 30);
                 break;
             case 1 when Elapsed > 14:
             {
                 protocolStep = 2;
-                var hunted = Wanted.WantedAboard("coalition", Wanted.Inspected).Select(c => c.Name).ToList();
+                var hunted = Wanted.WantedAboard(Faction, Wanted.Inspected).Select(c => c.Name).ToList();
                 Tell(hunted.Count > 0
                     ? $"Принято, «{Ustav.CallSign(us)}». Основание: ордер на арест — {string.Join(", ", hunted)}. Разыскиваемым оставаться на месте. "
                       + "Открыть верхний стыковочный узел, экипажу собраться, оружие убрать. Сопротивление будет пресечено."
@@ -291,7 +301,7 @@ internal sealed class PatrolVisit : RkkfVisit
         if (posted.Count > 0)
             OurCommander?.Report($"СБ — к верхнему люку, с оружием: {string.Join(", ", posted.Select(p => p.Name))}.", channel: Channel.Command,
                 identifier: "ntcslogistics.hatchwatch".ToIdentifier(), minDurationBetweenSimilar: 60);
-        Print($"Коалиция: наша СБ у люка ({ourHatch.DisplayName.Value}) — {posted.Count} чел.", null);
+        Print($"{Side}: наша СБ у люка ({ourHatch.DisplayName.Value}) — {posted.Count} чел.", null);
     }
 
     private void Docked(Submarine us)
@@ -318,7 +328,7 @@ internal sealed class PatrolVisit : RkkfVisit
                     {
                         if (checkers[i].AIController is not HumanAIController ai) continue;
                         var job = new InspectObjective(checkers[i], ai.ObjectiveManager, rooms.Where((_, k) => k % checkers.Count == i), Print,
-                            () => phase == Phase.Docked, "Осмотр челнока Коалиции", seize: false, home: ourHatch);
+                            () => phase == Phase.Docked, $"Осмотр челнока {Of}", seize: false, home: ourHatch);
                         ourCheck.Add(job);
                         ai.ObjectiveManager.AddObjective(job);
                     }
@@ -336,7 +346,7 @@ internal sealed class PatrolVisit : RkkfVisit
                     // Our security back at the hatch, guns in hand, for as long as they are aboard.
                     foreach (var b in Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated)) Boarding.Post(b, ourHatch, armed: true, () => Watching);
                     Tell("Осмотр окончен. Группа досмотра спускается к вам.", "down");
-                    Print($"Коалиция: наш осмотр челнока окончен, спускаются {party.Count} чел.", Color.Orange);
+                    Print($"{Side}: наш осмотр челнока окончен, спускаются {party.Count} чел.", Color.Orange);
                     step = Step.Disembark;
                     stepStart = Timing.TotalTime;
                 }
@@ -345,7 +355,7 @@ internal sealed class PatrolVisit : RkkfVisit
             case Step.Disembark:
                 if (party.All(c => c.IsDead || c.Submarine == us) || StepTime > 75)
                 {
-                    foreach (var c in party.Where(c => c.Submarine != us)) Print($"Коалиция: {c.Name} остался на челноке", null);
+                    foreach (var c in party.Where(c => c.Submarine != us)) Print($"{Side}: {c.Name} остался на челноке", null);
                     Off();
                     Tell("Группа на борту. Челнок отходит и держится над люком до окончания досмотра.", "hover");
                     Go(Phase.Hover);
@@ -369,31 +379,31 @@ internal sealed class PatrolVisit : RkkfVisit
         // The wanted (−30 and worse) first: one guard for each; −50 and worse paralysed, else put to sleep. Carried to the hatch.
         // Never the last player alive in the game.
         var alive = Character.CharacterList.Count(c => !c.IsBot && !c.IsDead && c.IsHuman);
-        var wanted = Wanted.WantedAboard("coalition", Wanted.Inspected).Where(c => c.Submarine == us && !Wanted.BeingArrested(c))
+        var wanted = Wanted.WantedAboard(Faction, Wanted.Inspected).Where(c => c.Submarine == us && !Wanted.BeingArrested(c))
             .Take(Math.Max(0, alive - 1)).ToList();
         foreach (var target in wanted)
         {
             if (guards.FirstOrDefault() is not { } g) break;
-            var hunted = Wanted.Standing(target.Name, "coalition") <= Wanted.Hunted;
+            var hunted = Wanted.Standing(target.Name, Faction) <= Wanted.Hunted;
             if (Wanted.Arrest(g, target, ourHatch!, paralyse: hunted, () => !Done && phase is Phase.Hover or Phase.Redock or Phase.Pickup, onDone: null) is not { } raid) continue;
             guards.Remove(g);
             raids.Add(raid);
-            Esteem.Deed(target, -5, "wantedtrouble", "навлёк на нас патруль Коалиции", everyone: true, cap: 10);
-            Print($"Коалиция: {g.Name} идёт за разыскиваемым {target.Name}{(hunted ? " (парализатор)" : "")}", Color.OrangeRed);
+            Esteem.Deed(target, -5, "wantedtrouble", $"навлёк на нас патруль {Of}", everyone: true, cap: 10);
+            Print($"{Side}: {g.Name} идёт за разыскиваемым {target.Name}{(hunted ? " (парализатор)" : "")}", Color.OrangeRed);
         }
         if (raids.Count > 0)
-            Ustav.Banner($"Патруль Коалиции: ордер на арест — {string.Join(", ", raids.Select(r => r.Target.Name))}. Не препятствовать!");
+            Ustav.Banner($"Патруль {Of}: ордер на арест — {string.Join(", ", raids.Select(r => r.Target.Name))}. Не препятствовать!");
         var rooms = Inspection.Rooms(us);
         for (var i = 0; i < guards.Count; i++)
         {
             if (guards[i].AIController is not HumanAIController ai) continue;
             var job = new InspectObjective(guards[i], ai.ObjectiveManager, rooms.Where((_, k) => k % guards.Count == i), Print,
-                () => phase == Phase.Hover && !gathering, "Досмотр патруля Коалиции", home: ourHatch);
+                () => phase == Phase.Hover && !gathering, $"Досмотр патруля {Of}", home: ourHatch);
             search.Add(job);
             ai.ObjectiveManager.AddObjective(job);
         }
-        Ustav.Banner($"Досмотр патруля Коалиции: {guards.Count} чел. осматривают отсеки. Ищут краденое и экстракт каликса.");
-        Print($"Коалиция: досмотр — {string.Join(", ", guards.Select(g => g.Name))}, отсеков {rooms.Count}", Color.Orange);
+        Ustav.Banner($"Досмотр патруля {Of}: {guards.Count} чел. осматривают отсеки. Ищут краденое и экстракт каликса.");
+        Print($"{Side}: досмотр — {string.Join(", ", guards.Select(g => g.Name))}, отсеков {rooms.Count}", Color.Orange);
     }
 
     /// <summary>Hanging over our hatch while its people search; then gathering them at the hatch.</summary>
@@ -442,7 +452,7 @@ internal sealed class PatrolVisit : RkkfVisit
             // Cannot dock again: the party stays aboard to the end of the round.
             stranded.AddRange(party.Where(c => !c.IsDead && c.Submarine == us));
             Tell($"Повторная стыковка невозможна. Группа досмотра ({stranded.Count} чел.) остаётся у вас на борту до конца рейса.", "stranded");
-            Print($"Коалиция: не смогли пристыковаться снова — {stranded.Count} чел. остаются у нас до конца раунда", Color.Orange);
+            Print($"{Side}: не смогли пристыковаться снова — {stranded.Count} чел. остаются у нас до конца раунда", Color.Orange);
             Leave("повторная стыковка не удалась");
         }
     }
@@ -454,7 +464,7 @@ internal sealed class PatrolVisit : RkkfVisit
         if (aboard && carried || Elapsed > 120)
         {
             stranded.AddRange(party.Where(c => !c.IsDead && c.Submarine == us));
-            if (stranded.Count > 0) Print($"Коалиция: не поднялись на челнок — {string.Join(", ", stranded.Select(c => c.Name))}; остаются у нас до конца раунда", Color.Orange);
+            if (stranded.Count > 0) Print($"{Side}: не поднялись на челнок — {string.Join(", ", stranded.Select(c => c.Name))}; остаются у нас до конца раунда", Color.Orange);
             Undock(Inspection.Seized.Count == 0 ? "Все на борту. Досмотр окончен, нарушений нет. Счастливого пути." : "Все на борту. Досмотр окончен, запрещённое изъято. Следуйте своим курсом.");
         }
     }
@@ -463,7 +473,7 @@ internal sealed class PatrolVisit : RkkfVisit
     {
         // Whoever they arrested and carried aboard goes with them.
         foreach (var t in raids.Select(r => r.Target).Distinct().Where(t => !t.Removed && !t.IsDead && t.Submarine == Sub).ToList())
-            Prison.Take(t, "coalition", Print);
+            Prison.Take(t, Faction, Print);
         Off();
         Tell(line, "undock");
         Leave("досмотр окончен");
@@ -482,7 +492,7 @@ internal sealed class PatrolVisit : RkkfVisit
         if (theirs is { Docked: true }) Off();
         if (Rkkf.MainPath().Count == 0) { Hide(); return; }
         Travel(Rkkf.ExitRoad(Sub.WorldPosition));
-        Print($"Коалиция: патруль «{Name}» уходит — {why}", Color.LightBlue);
+        Print($"{Side}: патруль «{Name}» уходит — {why}", Color.LightBlue);
         Go(Phase.Leave);
     }
 

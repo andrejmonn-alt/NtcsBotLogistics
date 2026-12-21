@@ -448,6 +448,18 @@ internal static class Esteem
         print($"экипаж: драка — {a.Name} бросился на {b.Name} (мнение {Of(a.Name, b.Name):0})", Color.OrangeRed);
     }
 
+    /// <summary>The crew pulls together: every bot thinks a little better of every crewmate (felt at the next stops).</summary>
+    internal static void Solidarity(float amount, string why)
+    {
+        var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew()).ToList();
+        foreach (var o in Bots())
+        {
+            var p = Map(pending, o.Name);
+            foreach (var s in crew.Where(s => s != o)) p[s.Name] = p.GetValueOrDefault(s.Name) + amount;
+        }
+        log($"экипаж: сплочённость +{amount:0} — {why}", Color.LightGreen);
+    }
+
     // ---------------------------------------------------------------- rumours
 
     /// <summary>A told B what he thinks of S: B's view leans towards A's (up to 3 points, felt at the next stops).</summary>
