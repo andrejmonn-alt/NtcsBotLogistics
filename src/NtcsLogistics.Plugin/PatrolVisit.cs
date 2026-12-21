@@ -121,7 +121,8 @@ internal sealed class PatrolVisit : RkkfVisit
 
             case Phase.Hail:
                 HoldAt(Sub.WorldPosition);
-                if (Elapsed > 10)
+                Protocol(us);
+                if (Elapsed > 34)
                 {
                     ours = KomarikVisit.OurTopPort(us);
                     theirs = KomarikVisit.LowerPortOf(Sub);
@@ -131,7 +132,7 @@ internal sealed class PatrolVisit : RkkfVisit
                         Leave("нет подходящих узлов");
                         break;
                     }
-                    Tell("Заходим на стыковку сверху. Держите позицию.", "approach");
+                    Tell($"Заходим на стыковку к верхнему узлу. Держите позицию, ход не давать до команды «отстыковка».", "approach");
                     ResetDetour();
                     Go(Phase.Align);
                 }
@@ -142,7 +143,13 @@ internal sealed class PatrolVisit : RkkfVisit
                 var target = DockedPosition() + new Vector2(0, 1000);
                 var over = AlignAbove(us, target);
                 var off = Sub.WorldPosition - target;
-                if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
+                if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f)
+                {
+                    Tell("Над узлом. Начинаем спуск, контакт через несколько секунд.", "descend");
+                    OurCommander?.Report("Патруль, вижу вас над узлом. Спуск разрешаю, люк открыт.", delay: 4,
+                        identifier: "ntcslogistics.patroldescend".ToIdentifier(), minDurationBetweenSimilar: 30);
+                    Go(Phase.Descend);
+                }
                 else if (Elapsed > 360) Leave("не смогли встать над узлом");
                 break;
             }
@@ -180,16 +187,59 @@ internal sealed class PatrolVisit : RkkfVisit
         }
     }
 
+    /// <summary>The patrol's hull number: КП- and four digits, steady for the same sub.</summary>
+    private string Number => $"КП-{Math.Abs((Sub.Info?.Name ?? Name).Aggregate(23, (h, ch) => unchecked(h * 37 + ch)) % 9000) + 1000}";
+
     private void Hail(Submarine us)
     {
-        var wanted = Wanted.WantedAboard("coalition", Wanted.Inspected).Select(c => c.Name).ToList();
-        Tell(wanted.Count > 0
-            ? $"Подлодка «{Ustav.CallSign(us)}», говорит патруль Коалиции «{Name}». У вас на борту разыскиваемый: {string.Join(", ", wanted)}. Застопорить ход! Принять группу задержания."
-            : $"Подлодка «{Ustav.CallSign(us)}», говорит патруль Коалиции «{Name}». Застопорить ход! Приготовиться к досмотру.", "hail");
-        if (OurCommander is { } cmd)
-            cmd.Report($"Патруль Коалиции, вас понял. Стопорим ход, стыковку сверху разрешаю. Экипажу — оружие не применять.",
-                delay: 5, identifier: "ntcslogistics.patrolok".ToIdentifier(), minDurationBetweenSimilar: 30);
+        protocolStep = 0;
+        Tell($"Подлодка «{Ustav.CallSign(us)}», говорит патрульное судно Коалиции «{Name}», бортовой {Number}. "
+            + "По уставу патрульной службы: застопорить ход, лечь в дрейф, назвать себя, порт выхода и порт назначения.", "hail");
         Print($"Коалиция: патруль «{Name}» требует остановиться для досмотра", Color.Orange);
+    }
+
+    private int protocolStep;
+
+    /// <summary>
+    /// The formal exchange before docking (≈35 s): they hail; our commander answers (name, crew, ports); they state the reason
+    /// (routine inspection or a warrant) and the order of docking; we confirm the top hatch ready; they come in.
+    /// </summary>
+    private void Protocol(Submarine us)
+    {
+        var map = GameMain.GameSession?.Campaign?.Map;
+        var from = map?.CurrentLocation?.DisplayName.Value ?? "неизвестно";
+        var to = map?.SelectedLocation is { } dest && dest != map.CurrentLocation ? dest.DisplayName.Value : "не определён";
+        var crew = Character.CharacterList.Count(c => !c.IsDead && c.IsHuman && c.IsOurCrew());
+        var cmd = OurCommander;
+        switch (protocolStep)
+        {
+            case 0 when Elapsed > 6:
+                protocolStep = 1;
+                cmd?.Report($"Патруль Коалиции «{Name}», говорит «{Ustav.CallSign(us)}», {cmd.Name}. Ход застопорен, лежим в дрейфе. "
+                    + $"На борту {crew} человек. Вышли из «{from}», следуем в «{to}».",
+                    identifier: "ntcslogistics.patrolp1".ToIdentifier(), minDurationBetweenSimilar: 30);
+                break;
+            case 1 when Elapsed > 14:
+            {
+                protocolStep = 2;
+                var hunted = Wanted.WantedAboard("coalition", Wanted.Inspected).Select(c => c.Name).ToList();
+                Tell(hunted.Count > 0
+                    ? $"Принято, «{Ustav.CallSign(us)}». Основание: ордер на арест — {string.Join(", ", hunted)}. Разыскиваемым оставаться на месте. "
+                      + "Открыть верхний стыковочный узел, экипажу собраться, оружие убрать. Сопротивление будет пресечено."
+                    : $"Принято, «{Ustav.CallSign(us)}». Основание: плановый досмотр — краденое и экстракт каликса. "
+                      + "Открыть верхний стыковочный узел, экипажу собраться, оружие убрать.", "reason");
+                break;
+            }
+            case 2 when Elapsed > 23:
+                protocolStep = 3;
+                cmd?.Report($"«{Name}», вас понял. Верхний узел свободен, люк открыт, экипаж предупреждён. Стыковку разрешаю.",
+                    identifier: "ntcslogistics.patrolp3".ToIdentifier(), minDurationBetweenSimilar: 30);
+                break;
+            case 3 when Elapsed > 30:
+                protocolStep = 4;
+                Tell("Подтверждаю. Внимание экипажу: досмотровая группа поднимается после стыковки. Выполнять её требования.", "confirm");
+                break;
+        }
     }
 
     /// <summary>The guards walk our rooms (split between them), searching each; when all are back aboard, it undocks.</summary>

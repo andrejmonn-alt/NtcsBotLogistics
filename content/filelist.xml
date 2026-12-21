@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<contentpackage name="NTCS Bot Logistics" modversion="0.53.0" steamworkshopid="3859736535" corepackage="false" gameversion="1.15.40.0">
+<contentpackage name="NTCS Bot Logistics" modversion="0.53.1" steamworkshopid="3859736535" corepackage="false" gameversion="1.15.40.0">
   <!-- No dependencies: works in vanilla and with Neurotrauma CS. Recipes and items are read from whatever is loaded, at run time. -->
   <PluginInfo file="%ModDir%/plugin.xml" />
   <!-- РККФ: the faction and its submarines. The subs are copied in from LocalMods by tools/deploy.ps1 (list: Rkkf/subs.txt),

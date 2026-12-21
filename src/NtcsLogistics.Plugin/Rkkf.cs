@@ -250,7 +250,9 @@ internal static class Rkkf
     internal static void GrantAccess(IEnumerable<Character> crew)
     {
         if (Submarine.MainSub is not { } us || !ItemPrefab.Prefabs.TryGet("idcard".ToIdentifier(), out var cardPrefab)) return;
-        var tags = Item.ItemList.Where(i => i.Submarine == us && i.GetComponent<Door>() is not null)
+        // The doors' own tags and their buttons' (a door worked by buttons is checked on the button: without its tag a guest's
+        // path through it does not exist at all, and he gives each room up in seconds).
+        var tags = Item.ItemList.Where(i => i.Submarine == us && (i.GetComponent<Door>() is not null || i.GetComponent<Controller>() is not null))
             .SelectMany(i => i.Components)
             .SelectMany(c => c.RequiredItems.Values.SelectMany(list => list))
             .SelectMany(r => r.Identifiers)
@@ -1602,10 +1604,28 @@ internal sealed class KomarikVisit : RkkfVisit
         .Where(p => p.Item.Submarine == sub && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y < sub.WorldPosition.Y)
         .OrderBy(p => p.Item.WorldPosition.Y).FirstOrDefault();
 
-    /// <summary>Our sub's free top docking port (the upper hatch).</summary>
-    internal static DockingPort? OurTopPort(Submarine us) => DockingPort.List
-        .Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y)
-        .OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
+    /// <summary>Where on our hull (offset from the sub's centre) the port we last docked to a station with sits.</summary>
+    private static Vector2? stationPortOffset;
+
+    /// <summary>Seen docked to an outpost: remember which of our ports it was.</summary>
+    internal static void NoteStationPort(Submarine us)
+    {
+        if (DockingPort.List.FirstOrDefault(p => p.Item.Submarine == us && p.Docked && p.DockingTarget?.Item.Submarine is { Info.IsOutpost: true }) is { } port)
+            stationPortOffset = port.Item.WorldPosition - us.WorldPosition;
+    }
+
+    /// <summary>
+    /// Our sub's free top docking port for a visitor: the one we dock to stations with (seen docked, or marked as the main port in
+    /// the sub), else the highest one.
+    /// </summary>
+    internal static DockingPort? OurTopPort(Submarine us)
+    {
+        var top = DockingPort.List.Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y).ToList();
+        if (stationPortOffset is { } off && top.OrderBy(p => Vector2.Distance(p.Item.WorldPosition - us.WorldPosition, off)).FirstOrDefault() is { } seen
+            && Vector2.Distance(seen.Item.WorldPosition - us.WorldPosition, off) < 50)
+            return seen;
+        return top.FirstOrDefault(p => p.MainDockingPort) ?? top.OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
+    }
 }
 
 /// <summary>

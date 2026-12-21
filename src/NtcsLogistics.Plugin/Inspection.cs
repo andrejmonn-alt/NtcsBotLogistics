@@ -39,6 +39,7 @@ internal static class Inspection
         }
         var now = Timing.TotalTime;
         dockedSince ??= now;
+        KomarikVisit.NoteStationPort(us);
         if (done || now - dockedSince < StartAfter) return;
         done = true;
         Seized.Clear();
@@ -117,6 +118,8 @@ internal sealed class InspectObjective : AIObjective
     private AIObjectiveGoTo? walk;
     private float pause, elapsed;
     private bool returning;
+    private readonly int total;
+    private readonly List<string> searched = new(), unreachable = new();
 
     /// <summary>Done (searched his rooms and back home, or gave up).</summary>
     internal bool Finished => IsCompleted || Abandon;
@@ -128,6 +131,7 @@ internal sealed class InspectObjective : AIObjective
         : base(character, manager, priorityModifier: 1)
     {
         this.rooms = new Queue<Hull>(rooms);
+        total = this.rooms.Count;
         homeHull = character.CurrentHull;
         this.log = log;
         this.stillOn = stillOn;
@@ -166,18 +170,22 @@ internal sealed class InspectObjective : AIObjective
         if (character.CurrentHull == room)
         {
             rooms.Dequeue();
+            searched.Add(room.DisplayName.Value);
             Inspection.Search(character, room);
             pause = 3;
             return;
         }
         TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(room, character, objectiveManager),
-            onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); rooms.Dequeue(); });
+            onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); unreachable.Add(rooms.Dequeue().DisplayName.Value); });
     }
 
     private void Finish()
     {
         if (IsCompleted) return;
         IsCompleted = true;
+        log($"досмотр: {character.Name} осмотрел {searched.Count} из {total} отсеков за {elapsed:0} с"
+            + (unreachable.Count > 0 ? $"; не смог пройти в: {string.Join(", ", unreachable.Distinct())}" : "")
+            + (rooms.Count > 0 ? $"; не успел: {rooms.Count}" : ""), unreachable.Count > total / 2 ? Color.Orange : null);
         // The last of the squad to finish reports the result.
         var stillWorking = Character.CharacterList.Any(c => c != character && c.AIController is HumanAIController a
             && a.ObjectiveManager.Objectives.OfType<InspectObjective>().Any(o => !o.IsCompleted && !o.Abandon));
