@@ -79,8 +79,8 @@ internal static class Sobering
             {
                 if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman) return;
                 if (attacker.TeamID != CharacterTeamType.FriendlyNPC || attacker.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
-                // A Coalition arrest under warrant: not our security's business.
-                if (Rkkf.Active is PatrolVisit { Raiding: true } raid && raid.Crew.Contains(attacker)) return;
+                // An arrest under warrant (outpost guards, an inspection, the patrol): not our security's business.
+                if (Wanted.LawfulArrest(attacker)) return;
                 if (!Ustav.Hurt(attacker, result)) return;
                 assaults.TryAdd(attacker.ID, victim.Name);
             };

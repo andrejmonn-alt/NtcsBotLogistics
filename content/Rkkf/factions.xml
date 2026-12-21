@@ -8,8 +8,8 @@
   <Faction identifier="rkkf" name="РККФ" shortdescription="Рабоче-Крестьянский Красный Флот" description="Рабоче-Крестьянский Красный Флот на Европе. Своих аванпостов не имеет: встречается в пути — челноки снабжения, исследовательские, добывающие и военные подлодки."
            initialreputation="10" minreputation="-100" maxreputation="100" reputationrecoverythreshold="-50" reputationrecoveryperworldstep="1"
            menuorder="4" opposingfaction="coalition">
-    <Icon name="RkkfIcon" texture="Content/UI/CampaignUIAtlas2.png" sourcerect="268,523,105,113" color="200,30,30,255"/>
-    <IconSmall name="RkkfIconSmall" texture="Content/Map/MapAtlas.png" sourcerect="58,837,50,50" color="200,30,30,255"/>
+    <Icon name="RkkfIcon" texture="%ModDir%/Rkkf/Emblem.png" sourcerect="0,0,256,256" color="255,255,255,255"/>
+    <IconSmall name="RkkfIconSmall" texture="%ModDir%/Rkkf/Emblem.png" sourcerect="0,0,256,256" color="255,255,255,255"/>
     <Portrait name="RkkfPortrait" texture="Content/UI/Server/PlaystyleCasual.png" sourcerect="0,0,1920,768" color="200,30,30,255"/>
     <!-- Every route level carries ONE RKKF sub, picked at random among the missions tagged "rkkfencounter" (same commonness =
          same chance), hidden above the level until the plugin brings it in after 10 minutes away from an outpost — one visit per level. -->

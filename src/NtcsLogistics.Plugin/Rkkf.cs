@@ -155,7 +155,7 @@ internal static class Rkkf
             drawnFor = (here, next);
             // Either the Coalition patrol or an RKKF sub, never both: the patrol on the campaign's first crossing, then on half of them.
             // Someone wanted by the Coalition aboard: its patrol comes for him, always.
-            var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || Wanted.AnyWanted("coalition") || random.NextDouble() < PatrolChance);
+            var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || Wanted.AnyWanted("coalition", Wanted.Hunted) || random.NextDouble() < PatrolChance);
             drawn = takePatrol ? patrol : prefabs[random.Next(prefabs.Count)];
         }
         foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())

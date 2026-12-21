@@ -21,7 +21,7 @@
 [*]Жалование игрокам по должностям; инженер, навигатор и капитан получают процент от банка за результат работы.
 [*]Штрафы: смерти на борту, обесточка, сломанные устройства, удары о стены, ремонт корпуса за счёт механиков.
 [*]Нападение на своих: предупреждения, затем у нарушителя изымают карту и медик разбирает его на органы.
-[*][b]Личная репутация и розыск (новое):[/b] за нападение, кражу или убийство в одиночку репутация падает у самого игрока, а не у всей фракции. На −10 игрока объявляют в розыск: патруль Коалиции приходит за ним и увозит в тюрьму на своём аванпосте. Оттуда его можно вызволить.
+[*][b]Личная репутация и розыск (новое):[/b] за нападение, кражу или убийство в одиночку репутация падает у самого игрока, а не у всей фракции. Розыск в три ступени: на −10 арестовывают, только если зайдёшь на их аванпост; на −30 забирают с подлодки при досмотре; на −50 за тобой приходит челнок с парализатором. Арестованного в наручниках и под пропофолом уводят в тюрьму их аванпоста, оттуда его можно вызволить.
 [/list]
 
 [h2]Флот РККФ и Коалиция[/h2]
@@ -60,10 +60,9 @@ Mod do Barotrauma i Neurotrauma CS. Boty obsadzają wszystkie stanowiska i same 
 [*][b]Inżynier, nawigator, ochrona:[/b] naprawy i reaktor, misje i dokowanie, wieżyczki, ratowanie na zewnątrz, gniazda, aresztowanie agresywnych i pijanych.
 [*][b]Kapitan:[/b] w pierwszych 50 s bierze misje od zarządcy posterunku, wybiera trasę, naprawia, sprzedaje, rekrutuje, kupuje; syrena przed odcumowaniem.
 [*][b]Ekonomia:[/b] wspólny bank, fundusz medyczny i obronny, pensje i kary.
-[*][b]Osobista reputacja (nowość):[/b] atak, kradzież lub zabójstwo w pojedynkę obniża reputację gracza, nie frakcji. Przy −10 patrol Koalicji go aresztuje i zabiera do więzienia na swoim posterunku.
+[*][b]Osobista reputacja (nowość):[/b] atak, kradzież lub zabójstwo w pojedynkę obniża reputację gracza, nie frakcji. Przy −10 areszt na ich posterunku, przy −30 także podczas kontroli na okręcie, przy −50 przypływa po ciebie wahadłowiec. Aresztowany trafia do więzienia na ich posterunku.
 [*][b]Flota RKKF:[/b] Komarik, Żuczara-K2, Seimanus, Legat-3; załogi mówią po rosyjsku, litewsku, polsku, białorusku i niemiecku; polują na piratów, wzywają pomocy i pomagają nam.
 [*][b]Patrol Koalicji:[/b] na połowie przepraw zatrzymuje nas i przeprowadza kontrolę.
-[*]Radio na kanałach: kanał N pokazuje tylko [KN], kanał 0 — wszystko.
 [/list]
 Wymagane: Neurotrauma CS. Wyłącz NTCS Bot AI Support (jego silnik medyczny jest wbudowany). W trybie wieloosobowym botami steruje serwer; każdy gracz musi sam zasubskrybować mod. Silnik medyczny: NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), licencja MIT.
 
@@ -78,9 +77,8 @@ A mod for Barotrauma and Neurotrauma CS. Bots fill every post and run the submar
 [*][b]Engineer, navigator, security:[/b] repairs and reactor, missions and docking, turrets, rescue outside, nests, arresting the violent and the drunk.
 [*][b]Captain:[/b] takes the outpost manager's missions in the first 50 s, picks the route, repairs, sells, hires, buys; horn before undocking.
 [*][b]Economy:[/b] shared bank, medical and defence funds, pay and fines.
-[*][b]Personal reputation (new):[/b] attacking, stealing or killing on your own lowers your own standing, not the faction's. At −10 the Coalition patrol arrests you and takes you to a prison at its outpost.
+[*][b]Personal reputation (new):[/b] attacking, stealing or killing on your own lowers your own standing, not the faction's. At −10 you are arrested in their outposts, at −30 also during inspections aboard, at −50 a shuttle comes for you. Prisoners end up in a cell at their outpost.
 [*][b]RKKF fleet:[/b] Komarik, Zhuchara-K2, Seimanus, Legat-3; crews speak Russian, Lithuanian, Polish, Belarusian and German; they hunt pirates, call for help and help you.
 [*][b]Coalition patrol:[/b] on half the crossings it stops you and searches the sub.
-[*]Radio channels: headset channel N shows only [KN], channel 0 shows everything.
 [/list]
 Requires Neurotrauma CS. Disable NTCS Bot AI Support (its medical engine is built in). In multiplayer the server runs the bots; every player must subscribe to the mod themselves. Medical engine: NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), MIT License.

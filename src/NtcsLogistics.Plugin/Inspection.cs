@@ -49,6 +49,23 @@ internal static class Inspection
             .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, us.WorldPosition)).Take(SquadSize).ToList();
         if (squad.Count == 0) { print("досмотр: на аванпосте нет вооружённой охраны — досмотра не будет", Color.Gray); return; }
 
+        // −30 and worse with the outpost's faction: one of the squad takes him to the outpost's cell (the rest search).
+        var arrested = new List<string>();
+        if (squad[0].Submarine is { } outpost && Prison.BrigOf(outpost) is { } brig
+            && GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value is { } faction)
+            foreach (var target in Wanted.WantedAboard(faction, Wanted.Inspected).Where(t => !Wanted.BeingArrested(t)).ToList())
+            {
+                if (squad.Count == 0) break;
+                var guard = squad.OrderBy(g => Vector2.DistanceSquared(g.WorldPosition, target.WorldPosition)).First();
+                var who = target;
+                if (Wanted.Arrest(guard, who, brig, paralyse: false, () => Outpost.Docked() || who.IsHandcuffed, () => Prison.Lock(who, faction, brig, print)) is null) continue;
+                squad.Remove(guard);
+                arrested.Add(who.Name);
+                print($"досмотр: {guard.Name} арестовывает разыскиваемого {who.Name}", Color.OrangeRed);
+            }
+        if (arrested.Count > 0) Ustav.Banner($"Досмотр аванпоста: ордер на арест — {string.Join(", ", arrested)}. Не препятствовать!");
+        if (squad.Count == 0) return;
+
         var rooms = Hull.HullList.Where(h => h.Submarine == us).OrderBy(h => h.WorldPosition.X).ToList();
         Rkkf.GrantAccess(squad);
         for (var i = 0; i < squad.Count; i++)
@@ -63,7 +80,7 @@ internal static class Inspection
         print($"досмотр: {string.Join(", ", squad.Select(c => c.Name))} — {rooms.Count} отсеков", Color.Orange);
     }
 
-    private static bool Armed(Character c) =>
+    internal static bool Armed(Character c) =>
         c.Inventory?.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null || i.HasTag("weapon".ToIdentifier())
             || i.HasTag(Tags.StunnerItem), recursive: true) is not null || c.HasJob("securityofficer");
 
