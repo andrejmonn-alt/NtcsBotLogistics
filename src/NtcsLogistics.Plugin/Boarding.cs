@@ -138,7 +138,7 @@ internal sealed class PostObjective : AIObjective
 
 /// <summary>
 /// Faction enemies aboard our sub: a visiting crew shoots, on sight, the people of the factions it is at war with — the Coalition
-/// separatists and the Church of the Husk, the separatists the Coalition, the RKKF the Church of the Husk. Passengers included
+/// separatists and the Church of the Husk, the separatists the Coalition, the RKKF the Coalition and the Church of the Husk. Passengers included
 /// (an escorted separatist civilian is a separatist).
 /// </summary>
 internal static class Executions
@@ -147,7 +147,7 @@ internal static class Executions
     {
         ["coalition"] = ["separatists", "huskcult"],
         ["separatists"] = ["coalition"],
-        ["rkkf"] = ["huskcult"],
+        ["rkkf"] = ["coalition", "huskcult"],
     };
     private static readonly HashSet<(ushort Shooter, ushort Victim)> ordered = new();
     private static float timer;
