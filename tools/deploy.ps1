@@ -75,23 +75,23 @@ if (Test-Path $subList) {
     [System.IO.File]::WriteAllText($fl, $text, (New-Object System.Text.UTF8Encoding $false))
 }
 
-# Bayan melodies: content\Rkkf\Music\*.ogg (recordings of your own, kept local, never committed). If any are there, the accordion
-# gets them as extra tunes (one picked at random each time someone starts playing): an override of the game's accordion is written
-# next to them and listed in filelist.xml in place of the marker. No files -> nothing changes.
+# Melodies (recordings of your own, kept local, never committed): content\Rkkf\Music\*.ogg for the bayan (accordion),
+# content\Rkkf\Music\Guitar\*.ogg for the guitar. Where there are any, that instrument gets them as extra tunes (one picked at random
+# each time someone starts playing; the game's own tunes stay): an override of the game's item is written next to them and listed
+# in filelist.xml in place of the marker. No files -> nothing changes.
 $musicDir = Join-Path $root 'content\Rkkf\Music'
 $musicLine = ''
-$tunes = @()
-if (Test-Path $musicDir) { $tunes = @(Get-ChildItem -LiteralPath $musicDir -Filter *.ogg | Sort-Object Name) }
-if ($tunes.Count -gt 0) {
+$items = @()
+$bayan = @(); $guitar = @()
+if (Test-Path $musicDir) { $bayan = @(Get-ChildItem -LiteralPath $musicDir -Filter *.ogg -File | Sort-Object Name) }
+if (Test-Path "$musicDir\Guitar") { $guitar = @(Get-ChildItem -LiteralPath "$musicDir\Guitar" -Filter *.ogg -File | Sort-Object Name) }
+if ($bayan.Count -gt 0) {
     $sounds = @('        <sound file="Content/Items/Misc/AccordionLoop.ogg" type="OnUse" range="600" loop="true" />')
-    foreach ($t in $tunes) {
+    foreach ($t in $bayan) {
         $sounds += "        <sound file=""%ModDir%/Rkkf/Music/$($t.Name)"" type=""OnUse"" range=""900"" loop=""true"" />"
         Write-Host "Bayan tune: $($t.Name)"
     }
-    $xml = @"
-<?xml version="1.0" encoding="utf-8"?>
-<Items>
-  <Override>
+    $items += @"
     <Item name="" identifier="accordion" category="Misc" Tags="smallitem,instrument" scale="0.5" description="" price="300" impactsoundtag="impact_metal_light" isshootable="true">
       <PreferredContainer primary="crewcab" spawnprobability="0.05" notcampaign="true"/>
       <PreferredContainer secondary="wreckcrewcab,abandonedcrewcab,piratecrewcab" spawnprobability="0.1"/>
@@ -112,12 +112,47 @@ if ($tunes.Count -gt 0) {
 $($sounds -join "`r`n")
       </Holdable>
     </Item>
-  </Override>
-</Items>
 "@
+}
+if ($guitar.Count -gt 0) {
+    $sounds = @()
+    foreach ($n in 1..3) { $sounds += "          <sound file=""Content/Items/Misc/Guitar$n.ogg"" range=""600"" loop=""true"" />" }
+    foreach ($t in $guitar) {
+        $sounds += "          <sound file=""%ModDir%/Rkkf/Music/Guitar/$($t.Name)"" range=""900"" loop=""true"" />"
+        Write-Host "Guitar tune: $($t.Name)"
+    }
+    $items += @"
+    <Item name="" identifier="guitar" category="Misc" Tags="bigitem,instrument" scale="0.5" description="" price="300" isshootable="true">
+      <Upgrade gameversion="0.9.2.0" scale="0.5"/>
+      <Price baseprice="50">
+        <Price storeidentifier="merchantoutpost" minavailable="1"/>
+        <Price storeidentifier="merchantcity" minavailable="1"/>
+        <Price storeidentifier="merchantresearch" sold="false" />
+        <Price storeidentifier="merchantmilitary" sold="false" />
+        <Price storeidentifier="merchantmine" sold="false" />
+      </Price>
+      <InventoryIcon texture="Content/Items/InventoryIconAtlas.png" sourcerect="512,256,64,64" origin="0.5,0.5" />
+      <Sprite texture="Content/Items/Misc/Misc.png" sourcerect="0,0,97,254" depth="0.6" origin="0.5,0.5" />
+      <Body radius="40" height="160" density="12" />
+      <RangedWeapon reload="1" />
+      <Holdable slots="RightHand+LeftHand" controlpose="true" aimpos="30,-20" handle1="-2,-40" handle2="5,50" swingamount="10,20" swingspeed="1" swingwhenusing="true" msg="ItemMsgPickUpSelect">
+        <StatusEffect type="OnUse" target="Character">
+          <Conditional HasStatusTag="!equals clown" />
+$($sounds -join "`r`n")
+        </StatusEffect>
+        <StatusEffect type="OnUse" target="Character">
+          <Conditional HasStatusTag="clown" />
+          <sound file="Content/Items/Misc/GuitarClown.ogg" range="600" loop="true" />
+        </StatusEffect>
+      </Holdable>
+    </Item>
+"@
+}
+if ($items.Count -gt 0) {
+    $xml = "<?xml version=""1.0"" encoding=""utf-8""?>`r`n<Items>`r`n  <Override>`r`n" + ($items -join "`r`n") + "`r`n  </Override>`r`n</Items>`r`n"
     New-Item -ItemType Directory -Force "$dest\Rkkf\Music" | Out-Null
-    [System.IO.File]::WriteAllText("$dest\Rkkf\Music\accordion.xml", $xml, (New-Object System.Text.UTF8Encoding $false))
-    $musicLine = '  <Item file="%ModDir%/Rkkf/Music/accordion.xml" />'
+    [System.IO.File]::WriteAllText("$dest\Rkkf\Music\instruments.xml", $xml, (New-Object System.Text.UTF8Encoding $false))
+    $musicLine = '  <Item file="%ModDir%/Rkkf/Music/instruments.xml" />'
 }
 $fl = "$dest\filelist.xml"
 $text = [System.IO.File]::ReadAllText($fl, [System.Text.Encoding]::UTF8).Replace('<!--RKKF-MUSIC-->', $musicLine)

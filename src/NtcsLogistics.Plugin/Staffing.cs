@@ -91,14 +91,14 @@ internal sealed class MusicObjective : AIObjective
     private readonly ItemInventory? from;
     private AIObjectiveGoTo? walk;
     private float played;
-    /// <summary>How long he plays: the accordion (bayan, with the mod's melodies of 30 s to 3 min) longer.</summary>
+    /// <summary>How long he plays: the accordion and the guitar (with the mod's melodies of 30 s to 3.5 min) longer.</summary>
     private readonly float length;
 
     internal MusicObjective(Character character, AIObjectiveManager manager, Item instrument) : base(character, manager, priorityModifier: 1)
     {
         this.instrument = instrument;
         from = instrument.ParentInventory as ItemInventory;
-        length = instrument.Prefab.Identifier == "accordion" ? 90 + new Random().Next(90) : 30;
+        length = instrument.Prefab.Identifier.Value is "accordion" or "guitar" ? 90 + new Random().Next(90) : 30;
     }
 
     /// <summary>Just above idling: any real work comes first.</summary>
