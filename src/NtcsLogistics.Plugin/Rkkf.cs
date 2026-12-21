@@ -915,9 +915,28 @@ internal abstract class RkkfVisit
     protected void HoldAt(Vector2 point)
     {
         if (Helm is null) return;
+        KeepOffHelm();
         Helm.AutoPilot = true;
         Helm.SetMaintainPosition();
         Helm.PosToMaintain = point;
+    }
+
+    /// <summary>
+    /// Their own crew off the helm: an NPC at the nav terminal with the game's order to «navigate to the destination» or «tactically»
+    /// reset the autopilot every tick to its own course — the patrol moved, but never towards us. Orders to steer are dropped, and
+    /// whoever stands at the terminal steps away; the plugin's hold-position autopilot does the steering.
+    /// </summary>
+    private void KeepOffHelm()
+    {
+        foreach (var c in Crew)
+        {
+            if (c.IsDead || c.Removed || c.AIController is not HumanAIController ai) continue;
+            var manager = ai.ObjectiveManager;
+            manager.CurrentOrders.RemoveAll(o => o.TargetItemComponent is Steering || o.Objective is AIObjectiveOperateItem { Component: Steering });
+            c.CurrentOrders?.RemoveAll(o => o.TargetItemComponent is Steering);
+            manager.Objectives.RemoveAll(o => o is AIObjectiveOperateItem { Component: Steering });
+            if (c.SelectedItem == Helm!.Item) c.SelectedItem = null;
+        }
     }
 
     /// <summary>Follows a road of waypoints; true once the last one is reached.</summary>
