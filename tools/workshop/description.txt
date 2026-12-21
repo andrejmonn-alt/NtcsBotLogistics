@@ -1,44 +1,86 @@
-[RU]
-NTCS Bot Logistics — боты экипажа ведут подлодку сами. Тестовая версия.
+[h1]РККФ — экипаж из ботов и флот РККФ[/h1]
+Мод для Barotrauma и Neurotrauma CS. Боты занимают все должности на подлодке и сами ведут её от аванпоста к аванпосту: лечат, чинят, добывают, стреляют, торгуют. В игре появляется своя фракция, РККФ, со своими подлодками, а на маршруте ходит патруль Коалиции.
+[b]Тестовая версия:[/b] мод быстро меняется, возможны ошибки.
 
-• Медик (Neurotrauma): лечит по сортировке, носит раненых в медотсек, кладёт на хирургический стол и оперирует, следит за запасами медицины, крафтит недостающее.
-• Механики: добывают минералы за бортом и обыскивают затонувшие подлодки, выходят только в скафандре по глубине.
-• Инженер, навигатор, СБ: ремонт и реактор, путь к цели и стыковка, турели, спасение за бортом, зачистка гнёзд.
-• Капитан на аванпосте: ремонт, продажа добычи, наём, маршрут, улучшения и снабжение, отсчёт до отстыковки.
-• Флот РККФ: подлодки со своими экипажами (русский, литовский, польский, белорусский, немецкий языки), охота на пиратов, сигналы бедствия, помощь нам.
-• Рация по каналам: канал гарнитуры N показывает только [КN], канал 0 — всё.
+[h2]Экипаж[/h2]
+[list]
+[*][b]Всегда полный штат:[/b] капитан, навигатор, инженер, медик, два механика и два СБ, сколько бы ботов ни стояло в настройках.
+[*][b]Медик[/b] лечит по семинару РККФ: сортировка, швы до закрытия раны, наркоз, операции на столе, ампутация при гангрене, замена конечностей, промывание инфицированной брюшной полости. Следит за запасами, сам крафтит и разбирает сырьё, носит раненых и тела.
+[*][b]Раненые[/b] сами идут в медотсек и говорят, что болит; тяжёлые ждут, пока их не примут.
+[*][b]Механики[/b] заделывают пробоины, первыми чинят балластные насосы, добывают минералы за бортом и обыскивают затонувшие подлодки. Выходят только в скафандре по глубине.
+[*][b]Инженер[/b] чинит щитки и устройства, заправляет реактор, сдаёт отработанные стержни.
+[*][b]Навигатор[/b] ведёт к точкам миссий и сам стыкуется на аванпосте.
+[*][b]СБ[/b] в форме и бронешлеме: турели со стороны угрозы, закупка патронов, спасение за бортом, зачистка гнёзд, арест буйных и пьяных (шокер и наручники).
+[*][b]Капитан[/b] за первые 50 секунд на аванпосте берёт миссии у администратора, затем выбирает маршрут, чинит корпус, продаёт добычу, нанимает, покупает улучшения и снабжение. Гудок за минуту, 30 и 10 секунд до отстыковки.
+[*][b]Боевая готовность[/b] с тревожным гудком; на повышенной все надевают скафандры.
+[/list]
 
-Нужно: Neurotrauma CS (для медика). Отключите NTCS Bot AI Support — его медицинский движок уже встроен в этот мод.
-В мультиплеере ботами управляет сервер; мод нужен всем игрокам.
+[h2]Экономика и порядок[/h2]
+[list]
+[*]Общий банк с резервом 3000 мк, медицинский фонд и Фонд обороны (оружие, патроны, жалование СБ).
+[*]Жалование игрокам по должностям; инженер, навигатор и капитан получают процент от банка за результат работы.
+[*]Штрафы: смерти на борту, обесточка, сломанные устройства, удары о стены, ремонт корпуса за счёт механиков.
+[*]Нападение на своих: предупреждения, затем у нарушителя изымают карту и медик разбирает его на органы.
+[*][b]Личная репутация и розыск (новое):[/b] за нападение, кражу или убийство в одиночку репутация падает у самого игрока, а не у всей фракции. На −10 игрока объявляют в розыск: патруль Коалиции приходит за ним и увозит в тюрьму на своём аванпосте. Оттуда его можно вызволить.
+[/list]
+
+[h2]Флот РККФ и Коалиция[/h2]
+[list]
+[*]Подлодки РККФ: снабженец «Комарик», исследовательская «Жучара-К2», добытчик «Сейманус», боевой «Легат-3». Экипажи говорят по-русски, по-литовски, по-польски, по-белорусски и по-немецки.
+[*]РККФ охотится на пиратов и Коалицию, подаёт сигналы бедствия и приходит на помощь, если тонем мы. При плохих отношениях идёт на абордаж и устраивает диверсию на реакторе.
+[*]Военные и стажёр с «Комарика» проходят у нас практику до следующей стоянки.
+[*][b]Патрульный челнок Коалиции[/b] на половине переходов (на первом — обязательно): приказывает застопорить ход, стыкуется на верхний шлюз и проводит досмотр. Если его обстрелять, откроет огонь.
+[/list]
+
+[h2]Прочее[/h2]
+[list]
+[*]Рация по каналам: на канале N гарнитуры видны только строки [КN], канал 0 видит всё.
+[*]Штурм аванпоста: дайте капитану патрон для револьвера.
+[*]Психоз у ботов, музыка в свободное время.
+[*]Журналы мода в папке игры (NtcsLogistics_Server.log, NtcsLogistics_Client.log). Консоль сервера: ntcslog pay, ntcslog rep.
+[/list]
+
+[h2]Что нужно[/h2]
+[list]
+[*]Neurotrauma CS (для медика).
+[*]Отключите NTCS Bot AI Support: его медицинский движок уже встроен в этот мод.
+[*]В мультиплеере ботами управляет сервер. Каждый игрок должен сам подписаться на мод: сервер его не раздаёт.
+[/list]
 
 Медицинский движок взят из NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), лицензия MIT — файл LICENSE-NTCS-Bot-AI-Support.txt в папке мода.
 
-[PL]
-NTCS Bot Logistics — boty załogi same prowadzą okręt. Wersja testowa.
+[hr][/hr]
 
-• Medyk (Neurotrauma): leczy według segregacji, nosi rannych do ambulatorium, kładzie na stół operacyjny i operuje, pilnuje zapasów leków, wytwarza brakujące.
-• Mechanicy: wydobywają minerały na zewnątrz i przeszukują zatopione okręty, wychodzą tylko w skafandrze dobranym do głębokości.
-• Inżynier, nawigator, ochrona: naprawy i reaktor, droga do celu i dokowanie, wieżyczki, ratowanie na zewnątrz, czyszczenie gniazd.
-• Kapitan na posterunku: naprawy, sprzedaż łupów, rekrutacja, trasa, ulepszenia i zaopatrzenie, odliczanie do odcumowania.
-• Flota RKKF: okręty z własnymi załogami (rosyjski, litewski, polski, białoruski, niemiecki), polowanie na piratów, sygnały alarmowe, pomoc dla nas.
-• Radio na kanałach: kanał N w słuchawkach pokazuje tylko [KN], kanał 0 — wszystko.
+[h1]PL — RKKF: załoga z botów i flota RKKF[/h1]
+Mod do Barotrauma i Neurotrauma CS. Boty obsadzają wszystkie stanowiska i same prowadzą okręt od posterunku do posterunku. Dochodzi własna frakcja RKKF z okrętami, a na trasie pływa patrol Koalicji. [b]Wersja testowa.[/b]
+[list]
+[*][b]Załoga zawsze pełna:[/b] kapitan, nawigator, inżynier, medyk, dwóch mechaników i dwóch ochroniarzy.
+[*][b]Medyk:[/b] segregacja, szwy, znieczulenie, operacje na stole, amputacje, wymiana kończyn, płukanie zakażonej jamy brzusznej; pilnuje zapasów i wytwarza leki. Ranni sami idą do ambulatorium.
+[*][b]Mechanicy:[/b] łatają przecieki, najpierw naprawiają pompy balastowe, wydobywają minerały i przeszukują wraki, tylko w skafandrze dobranym do głębokości.
+[*][b]Inżynier, nawigator, ochrona:[/b] naprawy i reaktor, misje i dokowanie, wieżyczki, ratowanie na zewnątrz, gniazda, aresztowanie agresywnych i pijanych.
+[*][b]Kapitan:[/b] w pierwszych 50 s bierze misje od zarządcy posterunku, wybiera trasę, naprawia, sprzedaje, rekrutuje, kupuje; syrena przed odcumowaniem.
+[*][b]Ekonomia:[/b] wspólny bank, fundusz medyczny i obronny, pensje i kary.
+[*][b]Osobista reputacja (nowość):[/b] atak, kradzież lub zabójstwo w pojedynkę obniża reputację gracza, nie frakcji. Przy −10 patrol Koalicji go aresztuje i zabiera do więzienia na swoim posterunku.
+[*][b]Flota RKKF:[/b] Komarik, Żuczara-K2, Seimanus, Legat-3; załogi mówią po rosyjsku, litewsku, polsku, białorusku i niemiecku; polują na piratów, wzywają pomocy i pomagają nam.
+[*][b]Patrol Koalicji:[/b] na połowie przepraw zatrzymuje nas i przeprowadza kontrolę.
+[*]Radio na kanałach: kanał N pokazuje tylko [KN], kanał 0 — wszystko.
+[/list]
+Wymagane: Neurotrauma CS. Wyłącz NTCS Bot AI Support (jego silnik medyczny jest wbudowany). W trybie wieloosobowym botami steruje serwer; każdy gracz musi sam zasubskrybować mod. Silnik medyczny: NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), licencja MIT.
 
-Wymagane: Neurotrauma CS (dla medyka). Wyłącz NTCS Bot AI Support — jego silnik medyczny jest już wbudowany w ten mod.
-W trybie wieloosobowym botami steruje serwer; mod musi mieć każdy gracz.
+[hr][/hr]
 
-Silnik medyczny pochodzi z NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), licencja MIT — plik LICENSE-NTCS-Bot-AI-Support.txt w folderze moda.
-
-[EN]
-NTCS Bot Logistics — the crew bots run the submarine by themselves. Test version.
-
-• Medic (Neurotrauma): triage, carries the wounded to the medbay, puts them on the operating table and operates, keeps medical stock and crafts what is missing.
-• Mechanics: mine minerals outside and loot sunken subs, going out only in a suit rated for the depth.
-• Engineer, navigator, security: repairs and reactor, route to the target and docking, turrets, rescue outside, clearing nests.
-• Captain at outposts: repairs, sells loot, hires, picks the route, buys upgrades and supplies, counts down to undocking.
-• RKKF fleet: submarines with their own crews (Russian, Lithuanian, Polish, Belarusian, German), hunting pirates, distress calls, helping you.
-• Radio channels: headset channel N shows only [KN], channel 0 shows everything.
-
-Requires: Neurotrauma CS (for the medic). Disable NTCS Bot AI Support — its medical engine is already built into this mod.
-In multiplayer the server runs the bots; every player needs the mod.
-
-Medical engine from NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), MIT License — see LICENSE-NTCS-Bot-AI-Support.txt in the mod folder.
+[h1]EN — RKKF: a bot crew and the RKKF fleet[/h1]
+A mod for Barotrauma and Neurotrauma CS. Bots fill every post and run the submarine from outpost to outpost by themselves. It adds the RKKF faction with its own submarines, and a Coalition patrol on the route. [b]Test version.[/b]
+[list]
+[*][b]Always a full crew:[/b] captain, navigator, engineer, medic, two mechanics and two security officers.
+[*][b]Medic:[/b] triage, sutures, anaesthesia, surgery on the operating table, amputations, limb replacement, washing an infected abdominal cavity; keeps and crafts medical stock. The wounded walk to the medbay themselves.
+[*][b]Mechanics:[/b] fix leaks, repair ballast pumps first, mine minerals and loot wrecks, only in a suit rated for the depth.
+[*][b]Engineer, navigator, security:[/b] repairs and reactor, missions and docking, turrets, rescue outside, nests, arresting the violent and the drunk.
+[*][b]Captain:[/b] takes the outpost manager's missions in the first 50 s, picks the route, repairs, sells, hires, buys; horn before undocking.
+[*][b]Economy:[/b] shared bank, medical and defence funds, pay and fines.
+[*][b]Personal reputation (new):[/b] attacking, stealing or killing on your own lowers your own standing, not the faction's. At −10 the Coalition patrol arrests you and takes you to a prison at its outpost.
+[*][b]RKKF fleet:[/b] Komarik, Zhuchara-K2, Seimanus, Legat-3; crews speak Russian, Lithuanian, Polish, Belarusian and German; they hunt pirates, call for help and help you.
+[*][b]Coalition patrol:[/b] on half the crossings it stops you and searches the sub.
+[*]Radio channels: headset channel N shows only [KN], channel 0 shows everything.
+[/list]
+Requires Neurotrauma CS. Disable NTCS Bot AI Support (its medical engine is built in). In multiplayer the server runs the bots; every player must subscribe to the mod themselves. Medical engine: NTCS Bot AI Support (github.com/dahaka637/NTCS-Bot-AI-Support), MIT License.
