@@ -256,6 +256,7 @@ internal sealed class RefuelObjective : AIObjective
     {
         if (deconstructor is { IsActive: false } d && d.InputContainer.Inventory.AllItems.Any(IsRod))
             d.SetActive(active: true, user: character, createNetworkEvent: true);
+        if (!IsCompleted) Esteem.Deed(character, 1, "refuel", "вовремя перезарядил реактор", everyone: true, cap: 3);
         IsCompleted = true;
     }
 

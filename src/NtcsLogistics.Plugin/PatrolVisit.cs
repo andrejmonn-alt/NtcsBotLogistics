@@ -378,6 +378,7 @@ internal sealed class PatrolVisit : RkkfVisit
             if (Wanted.Arrest(g, target, ourHatch!, paralyse: hunted, () => !Done && phase is Phase.Hover or Phase.Redock or Phase.Pickup, onDone: null) is not { } raid) continue;
             guards.Remove(g);
             raids.Add(raid);
+            Esteem.Deed(target, -5, "wantedtrouble", "навлёк на нас патруль Коалиции", everyone: true, cap: 10);
             Print($"Коалиция: {g.Name} идёт за разыскиваемым {target.Name}{(hunted ? " (парализатор)" : "")}", Color.OrangeRed);
         }
         if (raids.Count > 0)

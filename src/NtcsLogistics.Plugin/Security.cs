@@ -568,7 +568,12 @@ internal sealed class EscortObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         inside = Target.Submarine is not null ? inside + deltaTime : 0;
-        if (inside > 5) { IsCompleted = true; return; }
+        if (inside > 5)
+        {
+            IsCompleted = true;
+            Esteem.Deed(character, 2, "escort", $"прикрывал {Target.Name} за бортом", everyone: true, cap: 6);
+            return;
+        }
         if (subObjectives.Any()) return;
         // Never out there unarmed: a gun from the sub first (once).
         if (!armed)

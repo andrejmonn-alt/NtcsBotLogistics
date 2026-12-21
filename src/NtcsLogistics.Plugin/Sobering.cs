@@ -59,6 +59,7 @@ internal static class Sobering
                 .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
             if (officer?.AIController is not HumanAIController ai) continue;
             ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print, "пьян на службе", sedate: true));
+            Esteem.Deed(drunk, -4, "drunk", "напился на вахте", everyone: true, cap: 8);
             if (captain.IsBot)
                 captain.Report($"{drunk.Name} пьян на службе. Гвардии — задержать и усыпить до вытрезвления.", channel: Channel.Command,
                     identifier: $"ntcslogistics.drunk.{drunk.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
@@ -99,6 +100,7 @@ internal static class Sobering
             if (officer?.AIController is not HumanAIController ai) continue;
             assaults.Remove(id);
             ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, attacker, print, $"напал на нашего — {victimName}", sedate: false));
+            if (attacker.IsOurCrew()) Esteem.Deed(officer, 2, "order", "навёл порядок на борту", cap: 6);
             print($"СБ: чужой {attacker.Name} напал на {victimName} — задерживает {officer.Name}", Color.Orange);
         }
     }

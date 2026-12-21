@@ -134,6 +134,7 @@ internal static class Wanted
             var faction = GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value;
             if (string.IsNullOrEmpty(faction)) return true;
             Offence(thief, faction, Theft, $"кража «{item.Name}»");
+            Esteem.Deed(thief, -2, "theft", "ворует на аванпостах, а отвечать за это всем нам", cap: 8);
             __result = 0;
             return false;
         }

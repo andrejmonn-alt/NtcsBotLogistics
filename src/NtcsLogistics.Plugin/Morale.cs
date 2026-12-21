@@ -172,7 +172,7 @@ internal static class Morale
             if (!dead.IsOurCrew()) continue;
             foreach (var mate in Character.CharacterList.Where(m => m.IsBot && !m.IsDead && m.IsOurCrew() && m != dead))
             {
-                if (seenThisRound.Contains((mate.Name, "lost:" + dead.Name))) continue;
+                if (seenThisRound.Contains((mate.Name, "lost:" + dead.Name)) || Esteem.Of(mate.Name, dead.Name) <= -30) continue;
                 seenThisRound.Add((mate.Name, "lost:" + dead.Name));
                 var s = Of(mate);
                 s.Events.Add(("lostfriend", dead.Name));
@@ -238,7 +238,7 @@ internal static class Morale
             else if (Esteem.Deaths.Count > 0 && roll < 0.65)
             {
                 var d = Esteem.Deaths[Esteem.Deaths.Count - 1 - random.Next(Math.Min(3, Esteem.Deaths.Count))];
-                script = Talk.MournDeath(random, a, b, d.Victim, d.Culprit, d.Why, d.Culprit is null ? 0 : Esteem.Of(a.Name, d.Culprit));
+                script = Talk.MournDeath(random, a, b, d.Victim, d.Culprit, d.Why, d.Culprit is null ? 0 : Esteem.Of(a.Name, d.Culprit), Esteem.Of(a.Name, d.Victim));
                 what = $"поминают {d.Victim}" + (d.Culprit is null ? "" : $", винят {d.Culprit}");
                 if (d.Culprit is not null) Esteem.Rumour(a, b, d.Culprit);
             }
@@ -249,6 +249,11 @@ internal static class Morale
                 script = Talk.Gossip(random, a, b, subject.Name, Esteem.Of(a.Name, subject.Name), Esteem.Of(b.Name, subject.Name), Esteem.DeedOf(subject.Name));
                 what = $"обсуждают {subject.Name}";
                 Esteem.Rumour(a, b, subject.Name);
+            }
+            else if (random.NextDouble() < 0.55)
+            {
+                script = Talk.Chat(random, a, b);
+                what = "болтают";
             }
             else
             {

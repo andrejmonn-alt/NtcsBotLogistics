@@ -142,6 +142,8 @@ internal sealed class MusicObjective : AIObjective
         character.SetInput(InputType.Shoot, false, true);
         played += deltaTime;
         if (played < length) return;
+        if (Character.CharacterList.Any(c => c != character && !c.IsDead && c.IsHuman && c.IsOurCrew() && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 700))
+            Esteem.Deed(character, 1, "music", $"играл для экипажа на {(instrument.Prefab.Identifier == "guitar" ? "гитаре" : "баяне")}", cap: 3);
         PutBack();
         IsCompleted = true;
     }

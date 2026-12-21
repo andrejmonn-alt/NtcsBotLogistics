@@ -118,6 +118,11 @@ internal static class Treasury
         {
             attached.Remove(mineral);
             if (mineral.Removed || !paidMinerals.Add(mineral)) continue;
+            // Whoever cut it (bot or player) earns the crew's respect; only a player is paid.
+            if (Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine is null
+                    && Vector2.Distance(c.WorldPosition, mineral.WorldPosition) < 400)
+                    .OrderBy(c => Vector2.Distance(c.WorldPosition, mineral.WorldPosition)).FirstOrDefault() is { } miner)
+                Esteem.Deed(miner, 2, "mining", "добывает руду за бортом", everyone: true, cap: 10);
             var cutter = Players.Where(p => p.HasJob("mechanic") && p.Submarine is null
                     && Vector2.Distance(p.WorldPosition, mineral.WorldPosition) < 400)
                 .OrderBy(p => Vector2.Distance(p.WorldPosition, mineral.WorldPosition)).FirstOrDefault();

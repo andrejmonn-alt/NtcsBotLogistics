@@ -11,6 +11,35 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class Talk
 {
+    /// <summary>The extra lines of <see cref="TalkMore"/> joined in.</summary>
+    static Talk()
+    {
+        Merge(Thesis, TalkMore.Thesis);
+        Merge(Critique, TalkMore.Critique);
+        Merge(RedCritique, TalkMore.RedCritique);
+        Merge(Told, TalkMore.Told);
+        Merge(Panic, TalkMore.Panic);
+        Agree = [.. Agree, .. TalkMore.Agree];
+        Shrug = [.. Shrug, .. TalkMore.Shrug];
+        Closer = [.. Closer, .. TalkMore.Closer];
+        Quiet = [.. Quiet, .. TalkMore.Quiet];
+        Sympathy = [.. Sympathy, .. TalkMore.Sympathy];
+    }
+
+    private static void Merge(Dictionary<string, string[]> into, Dictionary<string, string[]> more)
+    {
+        foreach (var (k, v) in more) into[k] = into.TryGetValue(k, out var old) ? [.. old, .. v] : v;
+    }
+
+    /// <summary>Small talk, or talk of the speaker's trade (when he has one with lines).</summary>
+    internal static List<(Character, string)> Chat(Random r, Character a, Character b)
+    {
+        var job = a.Info?.Job?.Prefab.Identifier.Value;
+        var (line, answer) = job is not null && TalkMore.Trade.TryGetValue(job, out var trade) && r.NextDouble() < 0.45
+            ? trade[r.Next(trade.Length)]
+            : TalkMore.SmallTalk[r.Next(TalkMore.SmallTalk.Length)];
+        return [(a, line), (b, answer)];
+    }
     internal static string Pick(Random r, IReadOnlyList<string> lines) => lines[r.Next(lines.Count)];
 
     internal static string PickSide(Random r)
@@ -344,13 +373,30 @@ internal static class Talk
     }
 
     private static readonly string[] Mourn = ["Жаль {0}. Хороший был моряк.", "Не могу поверить, что {0} больше нет.", "Помянем {0}. Он своё отстоял."];
+    private static readonly string[] Grieve =
+    [
+        "{0} был мне как брат. Я... я не знаю, как дальше без него.", "Мы с {0} с первого дня вместе. А теперь его койка пустая.",
+        "Я обещал {0}, что мы вместе увидим настоящее небо. Не сдержал.",
+    ];
+    private static readonly string[] Cold =
+    [
+        "Врать не буду: не любил я {0}. Но смерти никому не желал.", "{0}? Что ж. Плакать не стану.", "Туда ему и дорога. Ладно, молчу.",
+    ];
+    internal static readonly string[] Vengeance =
+    [
+        "Ты убил {1}! Сдохни, {0}!", "{0}! Это тебе за {1}!", "За {1} ты ответишь, {0}. Прямо сейчас.",
+    ];
     private static readonly string[] Scold = ["А всё потому, что {0} {1}.", "Скажу прямо: {0} {1}. Это на его совести."];
     private static readonly string[] Damn = ["Будь он проклят, {0}. Это он {1}.", "{0} {1}. Я ему этого никогда не прощу."];
 
     /// <summary>Mourning a dead crewmate, and blaming whoever is to blame — as hard as the speaker thinks of him.</summary>
-    internal static List<(Character, string)> MournDeath(Random r, Character a, Character b, string victim, string? culprit, string why, float aView)
+    internal static List<(Character, string)> MournDeath(Random r, Character a, Character b, string victim, string? culprit, string why, float aView,
+        float victimView = 0)
     {
-        var lines = new List<(Character, string)> { (a, string.Format(Pick(r, Mourn), victim)) };
+        var grief = victimView >= 50 ? Grieve : victimView <= -30 ? Cold : Mourn;
+        var lines = new List<(Character, string)> { (a, string.Format(Pick(r, grief), victim)) };
+        // He did not like the dead man: no curses for whoever is to blame.
+        if (victimView <= -30) aView = Math.Max(aView, 0);
         if (culprit is not null && aView <= -50) lines.Add((a, string.Format(Pick(r, Damn), culprit, why)));
         else if (culprit is not null && aView <= -15) lines.Add((a, string.Format(Pick(r, Scold), culprit, why)));
         lines.Add((b, Pick(r, ["Светлая память.", "Мы его не забудем.", "Европа забирает лучших."])));

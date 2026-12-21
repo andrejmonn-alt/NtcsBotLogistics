@@ -31,6 +31,10 @@ internal static class Esteem
     internal static readonly List<(string Victim, string? Culprit, string Why)> Deaths = new();
     private static readonly HashSet<ushort> deathsSeen = new(), kills = new();
     private static readonly Dictionary<Item, Character?> broken = new();
+    private static readonly HashSet<Hull> burning = new();
+    private static readonly HashSet<Gap> leaking = new();
+    private static readonly Dictionary<ushort, (Character? Carer, double Since)> ill = new();
+    private static readonly Dictionary<ushort, float> playing = new();
     private static readonly HashSet<(ushort, ushort)> carried = new(), pulledOut = new();
     private static readonly Dictionary<(ushort, ushort), double> blows = new();
     private static readonly Random random = new();
@@ -57,8 +61,19 @@ internal static class Esteem
 
     internal static string? DeedOf(string subject) => lastDeed.GetValueOrDefault(subject);
 
-    /// <summary>A deed of <paramref name="subject"/>: felt in full by witnesses near <paramref name="at"/>, by the rest at 30%.</summary>
-    internal static void Deed(Character subject, float delta, string kind, string why, Vector2? at = null, bool everyone = false, float cap = 0)
+    /// <summary>
+    /// How much a deed done to <paramref name="about"/> matters to <paramref name="observer"/>: his friend's harm (or rescue) twice as
+    /// much and more, a man he loathes hardly at all. 1 for a stranger.
+    /// </summary>
+    internal static float Concern(string observer, string? about) =>
+        about is null || about == observer ? 1 : Math.Clamp(1 + Of(observer, about) / 100f * 1.5f, 0.1f, 2.5f);
+
+    /// <summary>
+    /// A deed of <paramref name="subject"/>: felt in full by witnesses near <paramref name="at"/>, by the rest at 30%; if it was done
+    /// to someone (<paramref name="about"/>), each one weighs it by how close he was to that man.
+    /// </summary>
+    internal static void Deed(Character subject, float delta, string kind, string why, Vector2? at = null, bool everyone = false, float cap = 0,
+        string? about = null)
     {
         if (subject is null || !subject.IsOurCrew()) return;
         if (cap > 0)
@@ -72,7 +87,7 @@ internal static class Esteem
         var where = at ?? subject.WorldPosition;
         foreach (var o in Bots().Where(b => b != subject))
         {
-            var weight = everyone || Vector2.Distance(o.WorldPosition, where) < 1500 ? 1f : 0.3f;
+            var weight = (everyone || Vector2.Distance(o.WorldPosition, where) < 1500 ? 1f : 0.3f) * Concern(o.Name, about);
             var p = Map(pending, o.Name);
             p[subject.Name] = p.GetValueOrDefault(subject.Name) + delta * weight;
         }
@@ -94,7 +109,7 @@ internal static class Esteem
     {
         if (blows.TryGetValue((attacker.ID, victim.ID), out var at) && Timing.TotalTime - at < 10) return;
         blows[(attacker.ID, victim.ID)] = Timing.TotalTime;
-        Deed(attacker, -5, "attack", $"напал на {victim.Name}", victim.WorldPosition, cap: 30);
+        Deed(attacker, -5, "attack", $"напал на {victim.Name}", victim.WorldPosition, cap: 30, about: victim.Name);
     }
 
     internal static void Impact(Submarine sub) { if (Helmsman(sub) is { } h) Deed(h, -3, "impact", "посадил лодку на скалы", everyone: true, cap: 12); }
@@ -120,6 +135,10 @@ internal static class Esteem
         deathsSeen.Clear();
         kills.Clear();
         broken.Clear();
+        burning.Clear();
+        leaking.Clear();
+        ill.Clear();
+        playing.Clear();
         carried.Clear();
         pulledOut.Clear();
         blows.Clear();
@@ -154,7 +173,7 @@ internal static class Esteem
             var (patient, savers) = Ledger.Saves[savesSeen++];
             foreach (var s in savers)
                 if (Character.CharacterList.FirstOrDefault(c => c.Name == s && !c.Removed) is { } saver)
-                    Deed(saver, 6, "save", $"вытащил {patient} с того света");
+                    Deed(saver, 6, "save", $"вытащил {patient} с того света", about: patient);
         }
         // Carried out of the sea: someone dragging a helpless crewmate who was outside, now inside our sub.
         foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsOurCrew() && c.SelectedCharacter is { } v && v.IsOurCrew() && v.IsIncapacitated))
@@ -162,7 +181,7 @@ internal static class Esteem
             var v = c.SelectedCharacter!;
             if (v.CurrentHull is null) carried.Add((c.ID, v.ID));
             else if (carried.Contains((c.ID, v.ID)) && v.Submarine == sub && pulledOut.Add((c.ID, v.ID)))
-                Deed(c, 10, "rescue", $"вытащил {v.Name} из моря", everyone: true);
+                Deed(c, 10, "rescue", $"вытащил {v.Name} из моря", everyone: true, about: v.Name);
         }
         // Deaths: monsters killed; our dead and who is to blame.
         foreach (var dead in Character.CharacterList.Where(d => d.IsDead && deathsSeen.Add(d.ID)).ToList())
@@ -172,8 +191,52 @@ internal static class Esteem
                 if (dead.CauseOfDeath?.Killer is { } k && k.IsOurCrew() && dead.IsHostile()) Deed(k, 2, "monsters", "бьёт тварей исправно", cap: 12);
                 continue;
             }
-            if (!dead.IsOurCrew()) continue;
+            if (!dead.IsOurCrew())
+            {
+                if (dead.IsHostile() && dead.CauseOfDeath?.Killer is { } slayer && slayer.IsOurCrew())
+                    Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12);
+                continue;
+            }
             Blame(dead, sub);
+        }
+        // Fires put out: whoever is in that room with an extinguisher in hand (or right there).
+        foreach (var hull in Hull.HullList.Where(h => h.Submarine == sub))
+        {
+            if (hull.FireSources.Count > 0) { burning.Add(hull); continue; }
+            if (!burning.Remove(hull)) continue;
+            var hero = Character.CharacterList.Where(c => !c.IsDead && c.IsOurCrew() && (c.CurrentHull == hull || Vector2.Distance(c.WorldPosition, hull.WorldPosition) < 400))
+                .OrderByDescending(c => c.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("extinguisher"))).FirstOrDefault();
+            if (hero is not null) Deed(hero, 2, "fire", $"потушил пожар в «{hull.DisplayName.Value}»", hull.WorldPosition, cap: 8);
+        }
+        // Hull breaches welded shut: whoever is at the spot with a welding tool.
+        foreach (var gap in Gap.GapList.Where(g => g.Submarine == sub && !g.IsRoomToRoom))
+        {
+            if (gap.Open > 0.01f) { leaking.Add(gap); continue; }
+            if (!leaking.Remove(gap)) continue;
+            var welder = Character.CharacterList.Where(c => !c.IsDead && c.IsOurCrew() && Vector2.Distance(c.WorldPosition, gap.WorldPosition) < 300
+                    && c.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("weld")))
+                .OrderBy(c => Vector2.Distance(c.WorldPosition, gap.WorldPosition)).FirstOrDefault();
+            if (welder is not null) Deed(welder, 2, "leak", "заварил пробоину", gap.WorldPosition, cap: 10);
+        }
+        // Brought back to health: the last one who tended him while he was in a bad way.
+        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew()))
+        {
+            var bad = c.Vitality < c.MaxVitality * 0.5f;
+            var carer = Character.CharacterList.FirstOrDefault(m => m != c && !m.IsDead && m.IsOurCrew() && m.SelectedCharacter == c);
+            if (bad)
+            {
+                var prev = ill.GetValueOrDefault(c.ID, (null, Timing.TotalTime));
+                ill[c.ID] = (carer ?? prev.Carer, prev.Since);
+            }
+            else if (c.Vitality > c.MaxVitality * 0.85f && ill.Remove(c.ID, out var was) && was.Carer is { IsDead: false } healer)
+                Deed(healer, 3, "heal", $"поставил на ноги {c.Name}", c.WorldPosition, cap: 15, about: c.Name);
+        }
+        // Music for the crew: anyone playing an instrument with somebody near (players count too).
+        foreach (var c in Character.CharacterList.Where(c => !c.IsBot && !c.IsDead && c.IsOurCrew() && c.HeldItems.Any(i => i.HasTag("instrument".ToIdentifier()))))
+        {
+            if (!Character.CharacterList.Any(o => o != c && !o.IsDead && o.IsBot && o.IsOurCrew() && Vector2.Distance(o.WorldPosition, c.WorldPosition) < 700)) continue;
+            playing[c.ID] = playing.GetValueOrDefault(c.ID) + 2;
+            if (playing[c.ID] >= 60) { playing[c.ID] = 0; Deed(c, 1, "music", "играет для экипажа", cap: 3); }
         }
         // Repairs to full.
         foreach (var item in Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Repairable>() is not null))
@@ -198,7 +261,8 @@ internal static class Esteem
         {
             culprit = killer;
             why = $"убил {dead.Name}";
-            Deed(killer, -35, "murder", why, everyone: true);
+            Deed(killer, -35, "murder", why, everyone: true, about: dead.Name);
+            Revenge(killer, dead);
         }
         else
         {
@@ -208,27 +272,44 @@ internal static class Esteem
             {
                 why = $"не уберёг {dead.Name} от воды";
                 culprit = Helmsman(sub);
-                if (culprit is not null) Deed(culprit, -4, "death", why, everyone: true);
-                foreach (var m in Trade("mechanic")) Deed(m, -4, "death", why, everyone: true);
+                if (culprit is not null) Deed(culprit, -4, "death", why, everyone: true, about: dead.Name);
+                foreach (var m in Trade("mechanic")) Deed(m, -4, "death", why, everyone: true, about: dead.Name);
             }
             else if (killer is { IsHuman: false })
             {
                 why = $"не защитил {dead.Name} от тварей";
-                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death", why, everyone: true); }
+                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death", why, everyone: true, about: dead.Name); }
             }
             else if (aff.Contains("burn"))
             {
                 why = $"допустил пожар, в котором сгорел {dead.Name}";
-                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death", why, everyone: true); }
+                foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death", why, everyone: true, about: dead.Name); }
             }
             else
             {
                 why = $"не вылечил {dead.Name}";
-                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death", why, everyone: true); }
+                foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death", why, everyone: true, about: dead.Name); }
             }
         }
-        foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true);
+        foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true, about: dead.Name);
         Deaths.Add((dead.Name, culprit?.Name, why));
+    }
+
+    /// <summary>
+    /// A murder: a bot who was the dead man's close friend (60 or more) may (50%) go for the killer himself — one avenger at most.
+    /// </summary>
+    private static void Revenge(Character killer, Character dead)
+    {
+        var avenger = Bots().Where(b => b != killer && !b.IsIncapacitated && !b.IsHandcuffed && Of(b.Name, dead.Name) >= 60)
+            .OrderByDescending(b => Of(b.Name, dead.Name)).FirstOrDefault();
+        if (avenger?.AIController is not HumanAIController ai || random.NextDouble() > 0.5) return;
+        if (avenger.Inventory?.FindItem(i => i.GetComponent<RangedWeapon>() is not null || i.Components.Any(c => c.GetType().Name == "MeleeWeapon"), recursive: true) is null
+            && ItemPrefab.Prefabs.TryGet("divingknife".ToIdentifier(), out var knife))
+            Entity.Spawner?.AddItemToSpawnQueue(knife, avenger.Inventory);
+        avenger.Speak(string.Format(Talk.Pick(random, Talk.Vengeance), killer.Name, dead.Name),
+            identifier: $"ntcslogistics.revenge.{avenger.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        ai.ObjectiveManager.AddObjective(new AIObjectiveCombat(avenger, killer, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager));
+        log($"экипаж: месть — {avenger.Name} (друг {dead.Name}, {Of(avenger.Name, dead.Name):0}) бросился на убийцу {killer.Name}", Color.OrangeRed);
     }
 
     // ---------------------------------------------------------------- the stop

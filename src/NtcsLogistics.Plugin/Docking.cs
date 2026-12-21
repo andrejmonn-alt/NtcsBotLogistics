@@ -93,6 +93,7 @@ internal static class Docking
                 if (Math.Abs(gap.X) < AlignX && Math.Abs(gap.Y) < AlignY + theirs.DockedDistance)
                 {
                     mine.Dock(theirs);
+                    Esteem.Deed(nav, 2, "dock", "чисто пришвартовался", everyone: true, cap: 4);
                     nav.Report("Стыковка завершена. Командарм, доклад: пришвартованы.", identifier: "ntcslogistics.docked".ToIdentifier(), minDurationBetweenSimilar: 30);
                     print($"{nav.Name}, штурман: пристыковались", Color.LightGreen);
                     Reset();
