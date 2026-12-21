@@ -8,6 +8,8 @@ namespace NtcsLogistics;
 /// a drink: one bottle — beer or rum — and drink it to the bottom. If none is to be found on him or in our sub, one cigar instead,
 /// smoked to the end. Only what is ours (his pockets, our sub's lockers): nothing is taken from the outpost (that would be theft).
 /// One a stop at most. One beer leaves him merry (drunk ≈ 24), well short of the 40 at which the captain has him arrested.
+/// The captain (a bot) has his own way: a pipe. At every stop he fills it with tobacco (which appears by itself, as does the pipe
+/// if he has none), smokes it out and thinks aloud.
 /// </summary>
 internal static class Leisure
 {
@@ -19,6 +21,7 @@ internal static class Leisure
     internal static readonly HashSet<Item> Taken = new();
     private static readonly Random random = new();
     private static float timer = 15;
+    private static bool sharedThisStop;
 
     internal static void Reset()
     {
@@ -36,15 +39,25 @@ internal static class Leisure
         {
             // Back at sea: the next stop is a new chance for everyone.
             decided.Clear();
+            sharedThisStop = false;
             Taken.RemoveWhere(i => i.Removed);
             return;
         }
+        // Friends share at the stop (one gift a stop).
+        if (!sharedThisStop) { sharedThisStop = true; Moods.Share(print); }
         foreach (var bot in Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && !c.IsHandcuffed
                      && c.IsOurCrew() && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: null or AIObjectiveIdle }
                      && !decided.Contains(c.ID)).ToList())
         {
+            if (bot.HasJob("captain"))
+            {
+                if (Pipe(bot, print)) decided.Add(bot.ID);
+                continue;
+            }
             decided.Add(bot.ID);
-            if (random.NextDouble() >= Chance) continue;
+            // One he was given (or keeps) he always has at a stop; otherwise a 35% chance.
+            var hasOwn = bot.Inventory?.FindItem(i => !Taken.Contains(i) && (Drinks.Contains(i.Prefab.Identifier.Value) || Smokes.Contains(i.Prefab.Identifier.Value)) && i.Condition > 1, recursive: true) is not null;
+            if (!hasOwn && random.NextDouble() >= Chance) continue;
             var drink = Find(bot, sub, Drinks);
             var item = drink ?? Find(bot, sub, Smokes);
             if (item is null)
@@ -57,6 +70,36 @@ internal static class Leisure
             ai.ObjectiveManager.AddObjective(new LeisureObjective(bot, ai.ObjectiveManager, item, drink is not null));
             print($"досуг: {bot.Name} — {(drink is not null ? "выпивает" : "курит")} «{item.Name}»", null);
         }
+    }
+
+    /// <summary>
+    /// The captain's pipe: given to him if he has none, filled with a fresh plug of tobacco, then smoked. Spawning takes a moment,
+    /// so the first call only brings the pipe and the tobacco; the smoke starts on the next round (10 s later).
+    /// </summary>
+    private static bool Pipe(Character captain, Action<string, Color?> print)
+    {
+        if (!ItemPrefab.Prefabs.TryGet("captainspipe".ToIdentifier(), out var pipePrefab)
+            || !ItemPrefab.Prefabs.TryGet("pipetobacco".ToIdentifier(), out var tobaccoPrefab)) return true;
+        var pipe = captain.Inventory?.FindItemByIdentifier(pipePrefab.Identifier, recursive: true);
+        if (pipe is null)
+        {
+            Entity.Spawner?.AddItemToSpawnQueue(pipePrefab, captain.Inventory, onSpawned: p =>
+            {
+                if (p.OwnInventory is { } inv) Entity.Spawner?.AddItemToSpawnQueue(tobaccoPrefab, inv);
+            });
+            print($"досуг: капитан {captain.Name} достаёт трубку", null);
+            return false;
+        }
+        if (pipe.OwnInventory is not { } bowl) return true;
+        if (!bowl.AllItems.Any(i => i.Prefab.Identifier == tobaccoPrefab.Identifier && i.Condition > 1))
+        {
+            Entity.Spawner?.AddItemToSpawnQueue(tobaccoPrefab, bowl);
+            return false;
+        }
+        if (captain.AIController is not HumanAIController ai) return true;
+        ai.ObjectiveManager.AddObjective(new LeisureObjective(captain, ai.ObjectiveManager, pipe, drink: false, pipe: true));
+        print($"досуг: капитан {captain.Name} закуривает трубку", null);
+        return true;
     }
 
     /// <summary>His own first, then anything of the kind lying in our sub that nobody carries.</summary>
@@ -79,17 +122,42 @@ internal sealed class LeisureObjective : AIObjective
     private static readonly string[] SmokeLines =
         ["Перекур.", "Пять минут — покурить.", "Пока стоим — подымлю.", "Огонька не найдётся? А, сам."];
 
+    /// <summary>What the captain thinks about over his pipe, a thought every few puffs.</summary>
+    private static readonly string[] Thoughts =
+    [
+        "Хм... Море — оно как история. Сверху тихо, а внизу давление копится.",
+        "Каждый рейс думаю: кому на самом деле принадлежит эта лодка? Тем, кто её ведёт, — вот кому.",
+        "Топливо дорожает, а жалованье — нет. Странная арифметика у Коалиции.",
+        "Команда устала. Надо будет дать людям отдохнуть на следующей станции.",
+        "Бездна не прощает ошибок. Значит, и мне нельзя.",
+        "Маркс писал: бытие определяет сознание. Тут, на глубине, это особенно видно.",
+        "Интересно, сколько ещё таких лодок, как наша, ходит сейчас подо льдом...",
+        "Прибавочная стоимость... Вот мы привезли груз, а кто снял сливки? Не мы.",
+        "Хороший экипаж — это не приказы. Это доверие.",
+        "Европа большая, а людей на ней мало. И всё равно друг друга грызут.",
+        "Надо проверить балласт. И реактор. И людей. Людей — в первую очередь.",
+        "Когда-нибудь эти станции будут общими. Не компаний — людей.",
+        "Табак нынче не тот... Хотя на Европе всё не то. Кроме моря.",
+        "Кто не помнит, откуда пришёл, тот не знает, куда плывёт.",
+        "Один капитан — ничто. Капитан с командой — сила.",
+        "Тише... Слышно, как лёд над нами поёт.",
+    ];
+
     private readonly Item item;
-    private readonly bool drink;
+    private readonly bool drink, pipe;
+    private float nextThought = 6;
     private AIObjectiveGoTo? walk;
     private float using_, elapsed;
     private bool said;
 
-    internal LeisureObjective(Character character, AIObjectiveManager manager, Item item, bool drink) : base(character, manager, priorityModifier: 1)
+    internal LeisureObjective(Character character, AIObjectiveManager manager, Item item, bool drink, bool pipe = false) : base(character, manager, priorityModifier: 1)
     {
         this.item = item;
         this.drink = drink;
+        this.pipe = pipe;
     }
+
+    private bool BowlEmpty => item.OwnInventory?.AllItems.Any(i => i.Prefab.Identifier == "pipetobacco" && i.Condition > 0) != true;
 
     /// <summary>Just above idling, like the music: any real work comes first.</summary>
     protected override float GetPriority()
@@ -105,8 +173,8 @@ internal sealed class LeisureObjective : AIObjective
     {
         elapsed += deltaTime;
         // Drunk or smoked away: the game removes the empty bottle and the stub itself.
-        if (item.Removed || using_ > 0 && item.Condition <= 0) { Done(); return; }
-        if (elapsed > 120 || item.GetRootInventoryOwner() is Character other && other != character) { Abandon = true; return; }
+        if (item.Removed || using_ > 0 && (pipe ? BowlEmpty : item.Condition <= 0)) { Done(); return; }
+        if (elapsed > (pipe ? 180 : 120) || item.GetRootInventoryOwner() is Character other && other != character) { Abandon = true; return; }
         if (subObjectives.Any()) return;
         if (!character.HeldItems.Contains(item))
         {
@@ -126,18 +194,31 @@ internal sealed class LeisureObjective : AIObjective
         if (!said)
         {
             said = true;
-            var lines = drink ? DrinkLines : SmokeLines;
+            var lines = pipe ? ["Набью-ка трубочку, пока стоим.", "Трубку. И тишины минут на пять."] : drink ? DrinkLines : SmokeLines;
             character.Speak(lines[new Random().Next(lines.Length)], identifier: $"ntcslogistics.leisure.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
         }
         // Held down like the right mouse button: the bottle empties (≈4 s), the cigar burns down (≈25 s).
         character.SetInput(InputType.Aim, false, true);
         using_ += deltaTime;
-        if (using_ > 60) Done();
+        if (pipe && using_ > nextThought)
+        {
+            // Smokes and thinks.
+            nextThought = using_ + 9;
+            character.Speak(Thoughts[new Random().Next(Thoughts.Length)], identifier: $"ntcslogistics.pipe.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 8);
+        }
+        if (using_ > (pipe ? 90 : 60)) Done();
     }
 
     private void Done()
     {
-        if (!item.Removed && character.HeldItems.Contains(item)) item.Drop(character);
+        if (pipe)
+        {
+            // The pipe is kept: back into a pocket. A smoke settles his nerves.
+            if (!item.Removed && character.HeldItems.Contains(item))
+                character.Inventory.TryPutItem(item, character, new List<InvSlotType> { InvSlotType.Any });
+            Moods.AddStress(character, -15);
+        }
+        else if (!item.Removed && character.HeldItems.Contains(item)) item.Drop(character);
         IsCompleted = true;
     }
 

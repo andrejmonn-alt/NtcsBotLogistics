@@ -52,6 +52,16 @@ internal static class Esteem
 
     internal static float Of(string observer, string subject) => opinion.TryGetValue(observer, out var m) ? m.GetValueOrDefault(subject) : 0;
 
+    /// <summary>A personal change of heart, felt at once (a gift, a theft from him).</summary>
+    internal static void Adjust(string observer, string subject, float delta)
+    {
+        var m = Map(opinion, observer);
+        m[subject] = Math.Clamp(m.GetValueOrDefault(subject) + delta, -100, 100);
+    }
+
+    internal static bool IsBad(string kind) => kind is "attack" or "murder" or "impact" or "blackout" or "stopwork_bad" or "drunk" or "theft"
+        or "wantedtrouble" or "defy" or "missionsfail" or "outsider" || kind.StartsWith("death");
+
     /// <summary>The crew's standing of a person: the average of the bots' opinions of him (null: nobody to ask).</summary>
     internal static float? Standing(string subject)
     {
@@ -220,8 +230,13 @@ internal static class Esteem
             }
             if (!dead.IsOurCrew())
             {
-                if (dead.IsHostile() && dead.CauseOfDeath?.Killer is { } slayer && slayer.IsOurCrew())
-                    Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12);
+                if (dead.CauseOfDeath?.Killer is not { } slayer || !slayer.IsOurCrew()) continue;
+                if (dead.IsHostile()) Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12);
+                else if (!Storm.Active && !Wanted.LawfulArrest(slayer))
+                {
+                    // A man who was no enemy, killed by one of ours: shock all round.
+                    Deed(slayer, -6, "outsider", $"убил ни в чём не повинного {dead.Name}", dead.WorldPosition, cap: 18);
+                }
                 continue;
             }
             Blame(dead, sub);
@@ -283,6 +298,12 @@ internal static class Esteem
     {
         string why;
         Character? culprit = null;
+        // He took his own life: nobody to blame.
+        if (Moods.IsSuicide(dead))
+        {
+            Deaths.Add((dead.Name, null, "не выдержал"));
+            return;
+        }
         var killer = dead.CauseOfDeath?.Killer;
         if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead)
         {

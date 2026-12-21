@@ -174,7 +174,9 @@ internal static class Rkkf
             // Either the Coalition patrol or an RKKF sub, never both: the patrol on the campaign's first crossing, then on half of them.
             // Someone wanted by the Coalition aboard: its patrol comes for him, always.
             var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || Wanted.AnyWanted(patrolFaction, Wanted.Hunted) || random.NextDouble() < PatrolChance);
-            drawn = takePatrol ? patrol : PickRkkf(prefabs);
+            var komarik = prefabs.FirstOrDefault(p => p.Identifier == "rkkfkomarik");
+            drawn = takePatrol && !(UnionCalled && komarik is not null && !Wanted.AnyWanted(patrolFaction, Wanted.Hunted)) ? patrol
+                : UnionCalled && komarik is not null ? komarik : PickRkkf(prefabs);
         }
         foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
         {
@@ -199,6 +201,9 @@ internal static class Rkkf
         if (changed && campaign is MultiPlayerCampaign mp) mp.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
 #endif
     }
+
+    /// <summary>The Profsoyuz announced it: on the next crossing the Komarik comes with union people.</summary>
+    internal static bool UnionCalled;
 
     /// <summary>The «Legat-3» is rare: one RKKF crossing in ten. The rest share the other nine equally.</summary>
     private const double LegatChance = 0.10;
@@ -1298,7 +1303,13 @@ internal sealed class KomarikVisit : RkkfVisit
         repair = stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && Damage(us).Total > 0;
         // On good terms, three times in five the shuttle carries trade-union people: union workers (its repair crew, when we are
         // damaged), traders or agitators — equally.
-        if (stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && unionRandom.NextDouble() < 0.6)
+        // Called by the Profsoyuz: union people for sure (traders or agitators), unless we are on bad terms or at war.
+        if (Rkkf.UnionCalled && stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal)
+        {
+            Rkkf.UnionCalled = false;
+            unionKind = unionRandom.Next(2) == 0 ? UnionCrew.Kind.Traders : UnionCrew.Kind.Agitators;
+        }
+        else if (stance is Rkkf.Stance.Excellent or Rkkf.Stance.Normal && unionRandom.NextDouble() < 0.6)
         {
             var pick = unionRandom.Next(3);
             if (pick == 0 && !repair) pick = 1 + unionRandom.Next(2);

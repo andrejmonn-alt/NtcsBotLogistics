@@ -259,6 +259,7 @@ internal static class Ledger
         Payroll.Save(element);
         Morale.Save(element);
         Esteem.Save(element);
+        Moods.Save(element);
         Wanted.Save(element);
         Rkkf.Save(element);
         save.Add(element);
@@ -276,6 +277,7 @@ internal static class Ledger
         Payroll.Load(element);
         Morale.Load(element);
         Esteem.Load(element);
+        Moods.Load(element);
         Wanted.Load(element);
         Rkkf.Load(element);
     }

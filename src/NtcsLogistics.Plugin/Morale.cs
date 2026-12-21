@@ -52,6 +52,20 @@ internal static class Morale
 
     internal static int Fear(Character c, string kind) => sailors.TryGetValue(c.Name, out var s) ? s.Fears.GetValueOrDefault(kind) : 0;
 
+    internal static int FearTotal(Character c) => sailors.TryGetValue(c.Name, out var s) ? s.Fears.Values.Sum() : 0;
+
+    /// <summary>A husk came close to him.</summary>
+    internal static void NoteHusk(Character c) => Note(c, "huskseen", "", log);
+
+    private static Action<string, Color?> log = (_, _) => { };
+
+    /// <summary>How much each experience strains a man.</summary>
+    private static readonly Dictionary<string, float> Strain = new()
+    {
+        ["flood"] = 15, ["outside"] = 20, ["fire"] = 10, ["burn"] = 5, ["wounded"] = 10, ["knockedout"] = 10, ["neardeath"] = 25,
+        ["husk"] = 15, ["huskseen"] = 10, ["killed"] = 10, ["arrested"] = 5, ["monsters"] = 10,
+    };
+
     private static readonly Dictionary<string, double> overriddenUntil = new(), threatenedAt = new();
 
     /// <summary>Afraid of going out (of the outside, or of water): he will not take a trip out — unless the captain broke it.</summary>
@@ -90,14 +104,17 @@ internal static class Morale
         lastPanic.Clear();
         Talking.Clear();
         busyUntil = 0;
+        Moods.Reset();
     }
 
     private static bool docked;
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        log = print;
         if (!Logistics.RunsAi || Submarine.MainSub is not { } sub) return;
         Tick();
+        Moods.Update(deltaTime, sub, print);
         watch -= deltaTime;
         if (watch <= 0)
         {
@@ -119,10 +136,15 @@ internal static class Morale
     private static void Note(Character c, string kind, string detail, Action<string, Color?> print)
     {
         if (!seenThisRound.Add((c.Name, kind))) return;
+        Moods.AddStress(c, Strain.GetValueOrDefault(kind));
         var s = Of(c);
         s.Events.Add((kind, detail));
         if (s.Events.Count > 8) s.Events.RemoveAt(0);
-        var fear = kind switch { "flood" => ("water", 0.4), "outside" => ("outside", 0.6), "fire" or "burn" => ("fire", 0.4), "monsters" => ("monsters", 0.25), _ => (null, 0.0) };
+        var fear = kind switch
+        {
+            "flood" => ("water", 0.4), "outside" => ("outside", 0.6), "fire" or "burn" => ("fire", 0.4), "monsters" => ("monsters", 0.25),
+            "husk" => ("husk", 0.5), "huskseen" => ("husk", 0.35), _ => (null, 0.0),
+        };
         if (fear.Item1 is { } f && random.NextDouble() < fear.Item2)
         {
             var was = s.Fears.GetValueOrDefault(f);
@@ -156,6 +178,8 @@ internal static class Morale
             if (s.Fears.GetValueOrDefault("water") > 0 && (c.AnimController.InWater || hull is { WaterPercentage: > 30 })) scare = "water";
             else if (s.Fears.GetValueOrDefault("outside") > 0 && hull is null) scare = "outside";
             else if (s.Fears.GetValueOrDefault("fire") > 0 && hull is { FireSources.Count: > 0 }) scare = "fire";
+            else if (s.Fears.GetValueOrDefault("husk") > 0 && Character.CharacterList.Any(m => !m.IsDead && !m.IsHuman
+                         && m.SpeciesName.Value.ToLowerInvariant().Contains("husk") && Vector2.Distance(m.WorldPosition, c.WorldPosition) < 1500)) scare = "husk";
             else if (s.Fears.GetValueOrDefault("monsters") > 0 && monster is not null) scare = "monsters";
             if (scare is not null && (!lastPanic.TryGetValue(c.ID, out var at) || now - at > 40))
             {
@@ -175,6 +199,7 @@ internal static class Morale
                 if (seenThisRound.Contains((mate.Name, "lost:" + dead.Name)) || Esteem.Of(mate.Name, dead.Name) <= -30) continue;
                 seenThisRound.Add((mate.Name, "lost:" + dead.Name));
                 var s = Of(mate);
+                Moods.AddStress(mate, 15 * Esteem.Concern(mate.Name, dead.Name));
                 s.Events.Add(("lostfriend", dead.Name));
                 if (s.Events.Count > 8) s.Events.RemoveAt(0);
             }
@@ -184,6 +209,7 @@ internal static class Morale
     /// <summary>An outpost stop: every fear not stirred for four stops fades a step.</summary>
     private static void Stop(Action<string, Color?> print)
     {
+        Moods.Stop();
         foreach (var (name, s) in sailors)
         {
             if (s.Fears.Count == 0) continue;
@@ -271,6 +297,7 @@ internal static class Morale
             delay += 4.5f + Math.Min(5, line.Length / 30f);
         }
         busyUntil = Timing.TotalTime + delay + 5;
+        foreach (var who in script.Select(s => s.Who).Distinct()) Moods.AddStress(who, -2);
         foreach (var who in script.Select(s => s.Who).Distinct()) Talking.Add(who.ID);
         var talkers = script.Select(s => s.Who).Distinct().ToList();
         CoroutineEnd(talkers, delay);

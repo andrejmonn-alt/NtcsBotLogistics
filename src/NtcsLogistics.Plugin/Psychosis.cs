@@ -75,7 +75,11 @@ internal static class Psychosis
     }
 }
 
-/// <summary>Panic: running about, spraying an extinguisher; armed and in deep psychosis, shooting about and at players.</summary>
+/// <summary>
+/// Panic: running about, spraying an extinguisher; armed and in deep psychosis, shooting about and at players. Anyone (bot or
+/// player) who comes within a few steps is run from. Rarely, one of two acts per episode: from 55, welding a door shut (any door,
+/// with a welder found or carried); and (1 in 10) out through the airlock into the sea without a suit.
+/// </summary>
 internal sealed class PsychosisObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics psychosis".ToIdentifier();
@@ -89,6 +93,12 @@ internal sealed class PsychosisObjective : AIObjective
     private float pause;           // seconds until the next burst
     private Vector2 aim;
     private Character? victim;
+    private AIObjectiveGoTo? flee, outside, toDoor;
+    private AIObjectiveGetItem? getWelder;
+    private enum Act2 { None, Outside, Weld }
+    private Act2 act = Act2.None;
+    private bool actChosen, actDone;
+    private Item? door;
 
     internal PsychosisObjective(Character character, AIObjectiveManager manager) : base(character, manager, priorityModifier: 1) { }
 
@@ -133,7 +143,30 @@ internal sealed class PsychosisObjective : AIObjective
             if (character.HeldItems.Any(i => i.Prefab.Identifier == Extinguisher)) { StartSpraying(); return; }
         }
 
+        // Someone comes close: run from him to the farthest room.
+        if (flee is null && Character.CharacterList.FirstOrDefault(c => c != character && !c.IsDead && c.IsHuman && c.Submarine == character.Submarine
+                && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 250) is { } near
+            && Hull.HullList.Where(h => h.Submarine is not null && h.Submarine == character.Submarine)
+                .OrderByDescending(h => Vector2.DistanceSquared(h.WorldPosition, near.WorldPosition)).FirstOrDefault() is { } away)
+        {
+            subObjectives.Clear();
+            run = null;
+            character.Speak(near.IsBot ? "Не подходи! НЕ ПОДХОДИ!" : $"{near.Name}, отойди! Я знаю, кто ты!", identifier: $"ntcslogistics.psychoflee.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+            TryAddSubObjective(ref flee, constructor: () => new AIObjectiveGoTo(away, character, objectiveManager) { CloseEnough = 120 },
+                onCompleted: () => RemoveSubObjective(ref flee), onAbandon: () => RemoveSubObjective(ref flee));
+            return;
+        }
         if (subObjectives.Any()) return;
+
+        // Once an episode: maybe one of the rare acts.
+        if (!actChosen)
+        {
+            actChosen = true;
+            var roll = random.NextDouble();
+            act = roll < 0.10 ? Act2.Outside : strength >= 55 && roll < 0.35 ? Act2.Weld : Act2.None;
+        }
+        if (act == Act2.Outside && !actDone) { GoOutside(); return; }
+        if (act == Act2.Weld && !actDone) { WeldDoor(); return; }
 
         // Panicking: once grab an extinguisher, then run from room to room.
         if (!triedExtinguisher && gun is null && random.NextDouble() < 0.5)
@@ -153,6 +186,57 @@ internal sealed class PsychosisObjective : AIObjective
             constructor: () => new AIObjectiveGoTo(room, character, objectiveManager) { CloseEnough = 100 },
             onCompleted: () => RemoveSubObjective(ref run),
             onAbandon: () => RemoveSubObjective(ref run));
+    }
+
+    /// <summary>Off with the suit and out into the sea through an airlock: "I have to get out!"</summary>
+    private void GoOutside()
+    {
+        if (outside is null)
+        {
+            foreach (var gear in character.Inventory.AllItems.Where(i => i.HasTag(Tags.DivingGear) || i.HasTag("divingsuit".ToIdentifier()) || i.HasTag("diving".ToIdentifier())).ToList())
+                gear.Drop(character);
+            var spot = WayPoint.WayPointList.Where(w => w.CurrentHull is null && w.Submarine is null && character.Submarine is not null
+                    && Vector2.Distance(w.WorldPosition, character.Submarine.WorldPosition) < 2500)
+                .OrderBy(_ => random.Next()).FirstOrDefault();
+            if (spot is null) { actDone = true; return; }
+            character.Speak("Мне надо наружу! Там воздух, там свобода! Пустите!", identifier: $"ntcslogistics.psychoout.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        }
+        if (character.CurrentHull is null) { actDone = true; return; }
+        var target = WayPoint.WayPointList.Where(w => w.CurrentHull is null && w.Submarine is null && character.Submarine is not null
+                && Vector2.Distance(w.WorldPosition, character.Submarine.WorldPosition) < 2500)
+            .OrderBy(w => Vector2.DistanceSquared(w.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (target is null) { actDone = true; return; }
+        TryAddSubObjective(ref outside,
+            constructor: () => new AIObjectiveGoTo(target, character, objectiveManager, getDivingGearIfNeeded: false) { AllowGoingOutside = true, CloseEnough = 150 },
+            onCompleted: () => { RemoveSubObjective(ref outside); actDone = true; },
+            onAbandon: () => { RemoveSubObjective(ref outside); actDone = true; });
+    }
+
+    /// <summary>A welder in hand, to the nearest door, and weld it shut: "They will not get in!"</summary>
+    private void WeldDoor()
+    {
+        var welder = character.Inventory.FindItem(i => i.Prefab.Identifier.Value.Contains("weldingtool"), recursive: true);
+        if (welder is null)
+        {
+            TryAddSubObjective(ref getWelder, constructor: () => new AIObjectiveGetItem(character, "weldingtool".ToIdentifier(), objectiveManager, equip: true),
+                onCompleted: () => RemoveSubObjective(ref getWelder), onAbandon: () => { RemoveSubObjective(ref getWelder); actDone = true; });
+            return;
+        }
+        door ??= Item.ItemList.Where(i => i.Submarine == character.Submarine && i.GetComponent<Door>() is { IsOpen: false, CanBeWelded: true, Stuck: < 50 })
+            .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (door?.GetComponent<Door>() is not { } d) { actDone = true; return; }
+        if (Vector2.Distance(character.WorldPosition, door.WorldPosition) > 120)
+        {
+            TryAddSubObjective(ref toDoor, constructor: () => new AIObjectiveGoTo(door, character, objectiveManager) { CloseEnough = 100 },
+                onCompleted: () => RemoveSubObjective(ref toDoor), onAbandon: () => { RemoveSubObjective(ref toDoor); actDone = true; });
+            return;
+        }
+        if (!character.HeldItems.Contains(welder))
+            character.Inventory.TryPutItem(welder, character, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand });
+        d.Stuck = 100;
+        actDone = true;
+        character.Speak("Всё! Заварил! Теперь оно сюда не войдёт!", identifier: $"ntcslogistics.psychoweld.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        Rkkf.Log($"психоз: {character.Name} заварил дверь — {door.Name} ({door.CurrentHull?.DisplayName.Value})", Color.Orange);
     }
 
     private void StartSpraying()
@@ -197,6 +281,10 @@ internal sealed class PsychosisObjective : AIObjective
         base.Reset();
         run = null;
         getExtinguisher = null;
+        flee = null;
+        outside = null;
+        toDoor = null;
+        getWelder = null;
     }
 }
 

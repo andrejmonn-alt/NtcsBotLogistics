@@ -55,6 +55,20 @@ internal static class Security
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
     internal static void OnAttacked(Character victim, Character attacker)
     {
+        // A welding torch's slip is an accident: no strike, no grudge — just a yelp.
+        if (attacker.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("weld")))
+        {
+            if (victim.IsBot)
+                victim.Speak(TalkMoods.Weld[Random.Shared.Next(TalkMoods.Weld.Length)], identifier: $"ntcslogistics.weldyelp.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 15);
+            return;
+        }
+        // The victim (a bot) lets it out: shot at, or struck.
+        if (victim.IsBot && !victim.IsIncapacitated)
+        {
+            var shot = attacker.HeldItems.Any(i => i.GetComponent<RangedWeapon>() is not null);
+            var lines = shot ? TalkMoods.ShotAt : TalkMoods.Hit;
+            victim.Speak(lines[Random.Shared.Next(lines.Length)], identifier: $"ntcslogistics.ouch.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+        }
         // What the crew thinks of it: a blow at a crewmate, unless it was security's duty.
         if (!LawfulForce(attacker, victim, Timing.TotalTime)) Esteem.Attacked(attacker, victim);
         if (attacker.IsBot) return;   // a bot in psychosis is disarmed, not tried
