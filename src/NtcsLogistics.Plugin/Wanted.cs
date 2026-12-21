@@ -316,6 +316,14 @@ internal static class Prison
     internal static void Update(Action<string, Color?> print)
     {
         if (Wanted.Prisoners.Count == 0) return;
+        // A sailor (bot) taken from the outpost's cell back aboard our sub: free.
+        foreach (var bot in Character.CharacterList.Where(c => c.IsBot && !c.IsDead && Wanted.Prisoners.ContainsKey(c.Name) && Submarine.MainSub is { } s && c.Submarine == s).ToList())
+        {
+            Wanted.Prisoners.Remove(bot.Name);
+            placed.Remove(bot.Name);
+            Ustav.Banner($"{bot.Name} вызволен из тюрьмы аванпоста и снова на борту!");
+            print($"тюрьма: {bot.Name} (бот) освобождён", Color.LightGreen);
+        }
         foreach (var c in Character.CharacterList.Where(c => !c.IsBot && !c.IsDead && !c.Removed && Wanted.Prisoners.ContainsKey(c.Name)).ToList())
         {
             var faction = Wanted.Prisoners[c.Name];

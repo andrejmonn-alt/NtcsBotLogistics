@@ -196,6 +196,7 @@ internal static class Mechanic
         if (Submarine.MainSub is not { } main) { line = "нет подлодки"; return false; }
         sub = main;
         if (!Idle(mechanic, manager, force)) { line = $"{mechanic.Name} занят"; return false; }
+        if (Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         if (!force && Navigator.Approaching) { line = "навигатор ещё подводит лодку к точке задания — ждём"; return false; }

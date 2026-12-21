@@ -257,6 +257,7 @@ internal static class Ledger
         Justice.Save(element);
         Defense.Save(element);
         Payroll.Save(element);
+        Morale.Save(element);
         Wanted.Save(element);
         Rkkf.Save(element);
         save.Add(element);
@@ -272,6 +273,7 @@ internal static class Ledger
         Justice.Load(element);
         Defense.Load(element);
         Payroll.Load(element);
+        Morale.Load(element);
         Wanted.Load(element);
         Rkkf.Load(element);
     }
