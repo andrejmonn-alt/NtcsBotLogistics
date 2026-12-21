@@ -71,7 +71,8 @@ internal static class Music
         timer = 60 + random.Next(120);
         if (Submarine.MainSub is not { } sub) return;
         if (Character.CharacterList.Any(c => c.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is MusicObjective))) return;
-        var instrument = Item.ItemList.FirstOrDefault(i => !i.Removed && i.HasTag(InstrumentTag) && Shop.Aboard(i, sub) && i.GetRootInventoryOwner() is not Character);
+        var instrument = Item.ItemList.Where(i => !i.Removed && i.HasTag(InstrumentTag) && Shop.Aboard(i, sub) && i.GetRootInventoryOwner() is not Character)
+            .OrderBy(_ => random.Next()).FirstOrDefault();
         if (instrument is null) return;
         var musician = Character.CharacterList
             .Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.Submarine == sub
@@ -90,11 +91,14 @@ internal sealed class MusicObjective : AIObjective
     private readonly ItemInventory? from;
     private AIObjectiveGoTo? walk;
     private float played;
+    /// <summary>How long he plays: the accordion (bayan, with the mod's melodies of 30 s to 3 min) longer.</summary>
+    private readonly float length;
 
     internal MusicObjective(Character character, AIObjectiveManager manager, Item instrument) : base(character, manager, priorityModifier: 1)
     {
         this.instrument = instrument;
         from = instrument.ParentInventory as ItemInventory;
+        length = instrument.Prefab.Identifier == "accordion" ? 90 + new Random().Next(90) : 30;
     }
 
     /// <summary>Just above idling: any real work comes first.</summary>
@@ -137,7 +141,7 @@ internal sealed class MusicObjective : AIObjective
         character.SetInput(InputType.Aim, false, true);
         character.SetInput(InputType.Shoot, false, true);
         played += deltaTime;
-        if (played < 30) return;
+        if (played < length) return;
         PutBack();
         IsCompleted = true;
     }

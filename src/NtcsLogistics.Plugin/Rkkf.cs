@@ -1604,28 +1604,13 @@ internal sealed class KomarikVisit : RkkfVisit
         .Where(p => p.Item.Submarine == sub && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y < sub.WorldPosition.Y)
         .OrderBy(p => p.Item.WorldPosition.Y).FirstOrDefault();
 
-    /// <summary>Where on our hull (offset from the sub's centre) the port we last docked to a station with sits.</summary>
-    private static Vector2? stationPortOffset;
-
-    /// <summary>Seen docked to an outpost: remember which of our ports it was.</summary>
-    internal static void NoteStationPort(Submarine us)
-    {
-        if (DockingPort.List.FirstOrDefault(p => p.Item.Submarine == us && p.Docked && p.DockingTarget?.Item.Submarine is { Info.IsOutpost: true }) is { } port)
-            stationPortOffset = port.Item.WorldPosition - us.WorldPosition;
-    }
-
     /// <summary>
-    /// Our sub's free top docking port for a visitor: the one we dock to stations with (seen docked, or marked as the main port in
-    /// the sub), else the highest one.
+    /// Our sub's free top docking port for a visitor: the very port our navigator docks to stations with (not the one the game
+    /// leaves us standing at an outpost with — on the Seimanus those differ); else the highest free one.
     /// </summary>
-    internal static DockingPort? OurTopPort(Submarine us)
-    {
-        var top = DockingPort.List.Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y).ToList();
-        if (stationPortOffset is { } off && top.OrderBy(p => Vector2.Distance(p.Item.WorldPosition - us.WorldPosition, off)).FirstOrDefault() is { } seen
-            && Vector2.Distance(seen.Item.WorldPosition - us.WorldPosition, off) < 50)
-            return seen;
-        return top.FirstOrDefault(p => p.MainDockingPort) ?? top.OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
-    }
+    internal static DockingPort? OurTopPort(Submarine us) =>
+        Docking.SubPort(us) ?? DockingPort.List.Where(p => p.Item.Submarine == us && !p.IsHorizontal && !p.Docked && p.Item.WorldPosition.Y > us.WorldPosition.Y)
+            .OrderByDescending(p => p.Item.WorldPosition.Y).FirstOrDefault();
 }
 
 /// <summary>

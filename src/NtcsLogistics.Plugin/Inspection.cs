@@ -39,7 +39,6 @@ internal static class Inspection
         }
         var now = Timing.TotalTime;
         dockedSince ??= now;
-        KomarikVisit.NoteStationPort(us);
         if (done || now - dockedSince < StartAfter) return;
         done = true;
         Seized.Clear();

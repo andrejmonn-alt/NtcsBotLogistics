@@ -75,6 +75,54 @@ if (Test-Path $subList) {
     [System.IO.File]::WriteAllText($fl, $text, (New-Object System.Text.UTF8Encoding $false))
 }
 
+# Bayan melodies: content\Rkkf\Music\*.ogg (recordings of your own, kept local, never committed). If any are there, the accordion
+# gets them as extra tunes (one picked at random each time someone starts playing): an override of the game's accordion is written
+# next to them and listed in filelist.xml in place of the marker. No files -> nothing changes.
+$musicDir = Join-Path $root 'content\Rkkf\Music'
+$musicLine = ''
+$tunes = @()
+if (Test-Path $musicDir) { $tunes = @(Get-ChildItem -LiteralPath $musicDir -Filter *.ogg | Sort-Object Name) }
+if ($tunes.Count -gt 0) {
+    $sounds = @('        <sound file="Content/Items/Misc/AccordionLoop.ogg" type="OnUse" range="600" loop="true" />')
+    foreach ($t in $tunes) {
+        $sounds += "        <sound file=""%ModDir%/Rkkf/Music/$($t.Name)"" type=""OnUse"" range=""900"" loop=""true"" />"
+        Write-Host "Bayan tune: $($t.Name)"
+    }
+    $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<Items>
+  <Override>
+    <Item name="" identifier="accordion" category="Misc" Tags="smallitem,instrument" scale="0.5" description="" price="300" impactsoundtag="impact_metal_light" isshootable="true">
+      <PreferredContainer primary="crewcab" spawnprobability="0.05" notcampaign="true"/>
+      <PreferredContainer secondary="wreckcrewcab,abandonedcrewcab,piratecrewcab" spawnprobability="0.1"/>
+      <PreferredContainer secondary="outpoststoragecab"/>
+      <Price baseprice="50">
+        <Price storeidentifier="merchantoutpost" minavailable="1"/>
+        <Price storeidentifier="merchantcity" minavailable="1"/>
+        <Price storeidentifier="merchantresearch" sold="false" />
+        <Price storeidentifier="merchantmilitary" sold="false" />
+        <Price storeidentifier="merchantmine" sold="false" />
+      </Price>
+      <RangedWeapon reload="1" />
+      <Upgrade gameversion="0.9.2.0" scale="0.5" />
+      <InventoryIcon texture="Content/Items/InventoryIconAtlas.png" sourcerect="576,956,64,64" origin="0.5,0.5" />
+      <Sprite texture="Content/Items/Misc/Misc.png" sourcerect="164,5,92,110" depth="0.55" origin="0.5,0.5" />
+      <Body width="92" height="110" density="20" />
+      <Holdable slots="RightHand+LeftHand,Any" controlpose="true" aimable="false" aimpos="50,-20" handle1="-20,0" handle2="-10,0" swingamount="50,0" swingspeed="0.5" swingwhenusing="true" msg="ItemMsgPickUpSelect">
+$($sounds -join "`r`n")
+      </Holdable>
+    </Item>
+  </Override>
+</Items>
+"@
+    New-Item -ItemType Directory -Force "$dest\Rkkf\Music" | Out-Null
+    [System.IO.File]::WriteAllText("$dest\Rkkf\Music\accordion.xml", $xml, (New-Object System.Text.UTF8Encoding $false))
+    $musicLine = '  <Item file="%ModDir%/Rkkf/Music/accordion.xml" />'
+}
+$fl = "$dest\filelist.xml"
+$text = [System.IO.File]::ReadAllText($fl, [System.Text.Encoding]::UTF8).Replace('<!--RKKF-MUSIC-->', $musicLine)
+[System.IO.File]::WriteAllText($fl, $text, (New-Object System.Text.UTF8Encoding $false))
+
 if ($workshopId) {
     $fl = "$dest\filelist.xml"
     $text = [System.IO.File]::ReadAllText($fl, [System.Text.Encoding]::UTF8)

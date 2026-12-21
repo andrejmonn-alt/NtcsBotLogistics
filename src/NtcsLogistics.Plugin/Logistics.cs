@@ -64,6 +64,7 @@ internal sealed class Logistics
         Storm.Reset();
         Sobering.Reset();
         Outfit.Reset();
+        Leisure.Reset();
         Wanted.OnRoundStarted();
         Inspection.Reset();
         GameRecipes.Invalidate();
@@ -101,6 +102,7 @@ internal sealed class Logistics
         Inspection.Update(deltaTime, print);
         Staffing.Update(deltaTime, print);
         Music.Update(deltaTime);
+        Leisure.Update(deltaTime, print);
         Visit.Update(deltaTime, VisitContext);
         Duty(deltaTime);
 

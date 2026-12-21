@@ -11,3 +11,6 @@ src/GameDir.props
 
 # The players own song texts for the RKKF soldiers (content/Rkkf/Songs/*.txt): kept local, never committed.
 content/Rkkf/Songs/
+
+# Bayan melodies (content/Rkkf/Music/*.ogg): recordings, kept local, never committed.
+content/Rkkf/Music/

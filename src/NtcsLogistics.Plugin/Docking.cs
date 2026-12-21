@@ -110,7 +110,8 @@ internal static class Docking
         steering.PosToMaintain = point;
     }
 
-    private static DockingPort? SubPort(Submarine sub)
+    /// <summary>The port of ours our navigator docks to stations with (the sub's main top port, else the top port nearest its middle).</summary>
+    internal static DockingPort? SubPort(Submarine sub)
     {
         DockingPort? best = null;
         var closest = float.MaxValue;
