@@ -90,6 +90,17 @@ internal static class Esteem
     internal static List<(string Victim, string? Culprit, string Why)> DeadDeaths() =>
         Deaths.Where(d => !Character.CharacterList.Any(c => c.Name == d.Victim && !c.IsDead && !c.Removed)).ToList();
 
+    // ---------------------------------------------------------------- standing perks
+
+    /// <summary>Respected aboard: the crew's average opinion of him is +40 or more.</summary>
+    internal static bool Respected(Character? c) => c is not null && !c.IsDead && Standing(c.Name) is >= 40;
+
+    /// <summary>An authority aboard: +70 or more.</summary>
+    internal static bool Authority(Character? c) => c is not null && !c.IsDead && Standing(c.Name) is >= 70;
+
+    /// <summary>The share of blame for a respected man: half.</summary>
+    private static float Blame(Character c, float delta) => Respected(c) ? delta / 2 : delta;
+
     internal static string? DeedOf(string subject) => lastDeed.TryGetValue(subject, out var d) ? d.Why : null;
 
     internal static (string Why, string Kind, string? About)? FullDeedOf(string subject) => lastDeed.TryGetValue(subject, out var d) ? d : null;
@@ -152,6 +163,13 @@ internal static class Esteem
             : Talk.Pick(random, lines);
         witness.Speak(string.Format(text, subject.Name, about ?? ""), delay: 1.5f,
             identifier: $"ntcslogistics.react.{kind}.{witness.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        // A respected officer of the guard: the crew reports trouble to him on its own.
+        if (kind is "attack" or "drunk" or "theft" or "murder" && Trade("securityofficer").FirstOrDefault(s => s != subject && s != witness && Respected(s)) is { } sec)
+        {
+            var what = kind switch { "attack" => "распускает руки", "drunk" => "пьян на борту", "theft" => "ворует", _ => "убил человека" };
+            witness.Report($"{Ustav.Title(sec)} {sec.Name}, докладываю: {subject.Name} {what}. {witness.CurrentHull?.DisplayName.Value ?? "за бортом"}.", Channel.Guard,
+                delay: 4, identifier: $"ntcslogistics.tip.{subject.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        }
     }
 
     /// <summary>Everyone holding a trade: players by job, bots by job.</summary>
@@ -175,10 +193,10 @@ internal static class Esteem
     {
         Collective.ImpactThisCrossing = true;
         Navigator.OnImpact();
-        if (Helmsman(sub) is { } h) Deed(h, -3, "impact", "посадил лодку на скалы", everyone: true, cap: 12);
+        if (Helmsman(sub) is { } h) Deed(h, Blame(h, -3), "impact", "посадил лодку на скалы", everyone: true, cap: 12);
     }
 
-    internal static void BlackoutMinute() { foreach (var e in Trade("engineer")) Deed(e, -2, "blackout", "оставил лодку без света", everyone: true, cap: 12); }
+    internal static void BlackoutMinute() { foreach (var e in Trade("engineer")) Deed(e, Blame(e, -2), "blackout", "оставил лодку без света", everyone: true, cap: 12); }
 
     internal static void OnRoundEnded()
     {
@@ -349,13 +367,13 @@ internal static class Esteem
             {
                 why = $"не уберёг {dead.Name} от воды";
                 culprit = Helmsman(sub);
-                if (culprit is not null) Deed(culprit, -4, "death_water", why, everyone: true, cap: 12, about: dead.Name);
-                foreach (var m in Trade("mechanic")) Deed(m, -4, "death_water", why, everyone: true, cap: 12, about: dead.Name);
+                if (culprit is not null) Deed(culprit, Blame(culprit, -4), "death_water", why, everyone: true, cap: 12, about: dead.Name);
+                foreach (var m in Trade("mechanic")) Deed(m, Blame(m, -4), "death_water", why, everyone: true, cap: 12, about: dead.Name);
             }
             else if (killer is { IsHuman: false })
             {
                 why = $"не защитил {dead.Name} от тварей";
-                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, -5, "death_monsters", why, everyone: true, cap: 15, about: dead.Name); }
+                foreach (var s in Trade("securityofficer")) { culprit ??= s; Deed(s, Blame(s, -5), "death_monsters", why, everyone: true, cap: 15, about: dead.Name); }
             }
             else if (aff.Contains("burn"))
             {
@@ -506,7 +524,19 @@ internal static class Esteem
     internal static bool Fight(Character a, Character b, Action<string, Color?> print)
     {
         if (fought || a.AIController is not HumanAIController ai) return false;
+        // A respected captain: nobody raises a hand against him.
+        if (b.HasJob("captain") && Respected(b)) return false;
         fought = true;
+        // A respected officer of the guard near: one shout and it stops.
+        if (Trade("securityofficer").FirstOrDefault(s => s != a && s != b && !s.IsIncapacitated && Respected(s) && Vector2.Distance(s.WorldPosition, a.WorldPosition) < 1500) is { } sec)
+            CoroutineManager.Invoke(() =>
+            {
+                if (a.IsDead || a.Removed) return;
+                ai.ObjectiveManager.Objectives.RemoveAll(o => o is AIObjectiveCombat c && c.Enemy == b);
+                sec.Speak($"Отставить! {a.Name}, руки по швам!", identifier: $"ntcslogistics.stopfight.{sec.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                a.Speak("Есть... Виноват.", delay: 2, identifier: $"ntcslogistics.stopfight.{a.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                print($"экипаж: {sec.Name} остановил драку {a.Name} и {b.Name} — его уважают", Color.LightGreen);
+            }, 5f);
         // A knife or a gun: what he has, else a knife from nowhere.
         if (a.Inventory?.FindItem(i => i.GetComponent<RangedWeapon>() is not null || i.Components.Any(c => c.GetType().Name == "MeleeWeapon"), recursive: true) is null
             && ItemPrefab.Prefabs.TryGet("divingknife".ToIdentifier(), out var knife))

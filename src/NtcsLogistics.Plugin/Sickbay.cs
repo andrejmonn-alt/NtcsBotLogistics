@@ -137,7 +137,9 @@ internal static class Sickbay
             SelfHelp(c);
             if (manager.Objectives.Any(o => o is SickbayObjective)) continue;
             if (lastVisit.TryGetValue(c, out var last) && now - last < 180) continue;
-            if (severity == Severity.Light && manager.CurrentObjective is not (null or AIObjectiveIdle)) continue;
+            // Light wounds wait for a free moment — unless the medic is respected: then everyone goes to him at once.
+            if (severity == Severity.Light && manager.CurrentObjective is not (null or AIObjectiveIdle)
+                && !Character.CharacterList.Any(m => m.HasJob("medicaldoctor") && m.IsOurCrew() && Esteem.Respected(m))) continue;
             var medbay = Logistics.FindMedbay(c);
             var lying = severity >= Severity.Critical;
             if (!lying && (medbay is null || c.CurrentHull == medbay)) continue;

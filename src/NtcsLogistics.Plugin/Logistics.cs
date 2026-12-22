@@ -356,6 +356,13 @@ internal sealed class Logistics
         var manager = ai.ObjectiveManager;
         manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or MedicChore);
         manager.AddObjective(new BloodDonationObjective(medic, manager, donor, Pay, m => print(m, Color.LightBlue)));
+        // A respected medic: a second donor offers his blood himself.
+        if (Esteem.Respected(medic) && donors.FirstOrDefault(d => d != donor && BloodDonationObjective.CanDonate(d)) is { } second)
+        {
+            if (second.IsBot) second.Speak($"Доктор {medic.Name}, возьмите и мою. Вам — не жалко.", delay: 3, identifier: $"ntcslogistics.volunteer.{second.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
+            manager.AddObjective(new BloodDonationObjective(medic, manager, second, Pay, m => print(m, Color.LightBlue)));
+            return $"{donor.Name} сдаёт O−; {second.Name} вызвался сам (врача уважают)";
+        }
         return $"{medic.Name} идёт брать кровь у {donor.Name} (O−)";
     }
 

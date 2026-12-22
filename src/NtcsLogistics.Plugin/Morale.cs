@@ -70,7 +70,9 @@ internal static class Morale
 
     /// <summary>Afraid of going out (of the outside, or of water): he will not take a trip out — unless the captain broke it.</summary>
     internal static bool AfraidOutside(Character c) => c.IsBot && (Fear(c, "outside") > 0 || Fear(c, "water") > 1)
-        && !(overriddenUntil.TryGetValue(c.Name, out var until) && Timing.TotalTime < until);
+        && !(overriddenUntil.TryGetValue(c.Name, out var until) && Timing.TotalTime < until)
+        // An order from an authority aboard (+70): fear or not, he goes.
+        && c.CurrentOrders?.Any(o => o.OrderGiver is { IsBot: false } g && Esteem.Authority(g)) != true;
 
     /// <summary>
     /// He says why he will not go out; a captain bot aboard threatens him with the firing squad (once in 5 minutes): the fear gives
@@ -85,7 +87,8 @@ internal static class Morale
         threatenedAt[c.Name] = Timing.TotalTime;
         cap.Speak(string.Format(Talk.Pick(random, Talk.Threat), c.Name), delay: 3, identifier: $"ntcslogistics.threat.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         var level = Math.Max(Fear(c, "outside"), Fear(c, "water"));
-        if (random.NextDouble() < 0.9 - 0.2 * level)
+        // A respected captain's word is enough.
+        if (Esteem.Respected(cap) || random.NextDouble() < 0.9 - 0.2 * level)
         {
             overriddenUntil[c.Name] = Timing.TotalTime + 600;
             c.Speak(Talk.Pick(random, Talk.Yield), delay: 7, identifier: $"ntcslogistics.yield.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);

@@ -268,6 +268,23 @@ internal static class Security
 
     private static readonly Identifier DivingTag = "diving".ToIdentifier();
 
+    /// <summary>A respected mechanic outside: a free assistant volunteers to go with him (when no officer of the guard already does).</summary>
+    private static void MateEscort(Submarine sub, Action<string, Color?> print)
+    {
+        var escorted = Character.CharacterList.SelectMany(b => b.AIController is HumanAIController ai
+            ? ai.ObjectiveManager.Objectives.OfType<EscortObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
+        foreach (var mech in Character.CharacterList.Where(c => c.HasJob("mechanic") && !c.IsDead && c.IsOurCrew() && c.Submarine is null
+                     && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000 && !escorted.Contains(c) && Esteem.Respected(c)))
+        {
+            var mate = Character.CharacterList.FirstOrDefault(h => h.IsBot && h.HasJob("assistant") && h != Navigator.Bot() && !h.IsDead && !h.IsIncapacitated
+                && h.IsOurCrew() && h.Submarine == sub && !Busy(h) && CanDive(h, sub));
+            if (mate?.AIController is not HumanAIController ai) return;
+            ai.ObjectiveManager.AddObjective(new EscortObjective(mate, ai.ObjectiveManager, mech));
+            mate.Report($"{mech.Name}, я с тобой за борт — подстрахую.", identifier: $"ntcslogistics.mateescort.{mech.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            print($"коллектив: {mate.Name} вызвался страховать {mech.Name} снаружи (механика уважают)", Color.LightGreen);
+        }
+    }
+
     /// <summary>Wears or carries a diving suit, or a free one hangs somewhere aboard (not on anyone).</summary>
     private static bool CanDive(Character guard, Submarine sub) =>
         !Morale.AfraidOutside(guard) && (guard.Inventory.FindItem(i => i.HasTag(DivingTag), recursive: true) is not null
@@ -276,6 +293,7 @@ internal static class Security
     /// <summary>The second officer (and any after him) follows a crew member who is outside.</summary>
     private static void Escort(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
+        MateEscort(sub, print);
         if (bots.Count < 2) return;
         var escorted = bots.SelectMany(b => b.AIController is HumanAIController ai
             ? ai.ObjectiveManager.Objectives.OfType<EscortObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();

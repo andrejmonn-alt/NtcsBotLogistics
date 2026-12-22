@@ -53,6 +53,7 @@ internal static class Collective
     private static readonly List<Rumor> rumors = new();
 
     // This stop, this round.
+    private static bool medsDone;
     private static bool docked, welcomeDone, funeralDone, meetingDone, anniversaryDone, biomeDone, abyssDone, wreckDone;
     private static double dockedAt, levelStart;
     private static float timer = 5, rumorTimer = 40, quarrelTimer = 90, friendTimer = 60, mentorTimer = 120, hazeTimer = 150;
@@ -101,6 +102,7 @@ internal static class Collective
         if (bots.Count == 0) return;
         FriendsInTrouble(bots);
         Avoid(bots);
+        Acknowledge(bots);
         var calm = nowDocked || Readiness.Current <= Readiness.Grade.Боевая
             && !Character.CharacterList.Any(m => !m.IsDead && m.IsHostile() && Vector2.Distance(m.WorldPosition, sub.WorldPosition) < 8000);
         if (!calm) return;
@@ -119,10 +121,11 @@ internal static class Collective
     private static void Arrive()
     {
         dockedAt = Timing.TotalTime;
-        welcomeDone = funeralDone = meetingDone = anniversaryDone = false;
+        welcomeDone = funeralDone = meetingDone = anniversaryDone = medsDone = false;
         mentoredThisStop.Clear();
         bonded.Clear();
         foreach (var c in Crew()) served[c.Name] = Served(c) + 1;
+        foreach (var c in Crew().Where(Esteem.Respected)) congratulated.Add("r:" + c.Name);
         // Three stops served: one of us, proven or not.
         foreach (var n in Bots().Where(b => !accepted.Contains(b.Name) && Served(b) >= 3).ToList())
         {
@@ -207,7 +210,8 @@ internal static class Collective
         if (!funeralDone && t >= 30) { funeralDone = true; Funeral(bots); return; }
         if (Victory && t >= 50) { Victory = false; Toast(bots); return; }
         if (!anniversaryDone && t >= 65) { anniversaryDone = true; Anniversaries(bots); return; }
-        if (!meetingDone && t >= 90) { meetingDone = true; Meeting(bots); }
+        if (!meetingDone && t >= 90) { meetingDone = true; Meeting(bots); return; }
+        if (!medsDone && t >= 110) { medsDone = true; MedsToMedic(bots); }
     }
 
     private static void Welcome(List<Character> bots)
@@ -333,7 +337,9 @@ internal static class Collective
                     script.Add((v, P(vote > 0 ? TalkCollective.VoteFor : vote < 0 ? TalkCollective.VoteAgainst : TalkCollective.VoteAbstain, subject.Name)));
                 }
             }
-            var punish = yes > no;
+            // Once respected, forgiven the first time: the crew remembers what he was.
+            var credit = congratulated.Contains("r:" + subject.Name) && congratulated.Add("f:" + subject.Name);
+            var punish = yes > no && !credit;
             script.Add((chair, P(punish ? TalkCollective.VerdictReprimand : TalkCollective.VerdictForgive, subject.Name, yes, no, abstain)));
             var repents = Esteem.Standing(subject.Name) > -50 || random.NextDouble() < 0.3;
             if (subject.IsBot && here.Contains(subject))
@@ -353,6 +359,37 @@ internal static class Collective
                 Esteem.Solidarity(1, "собрание простило");
             }
         });
+    }
+
+    /// <summary>A respected medic: the crew hands him the medicines they carry beyond their own two bandages.</summary>
+    private static void MedsToMedic(List<Character> bots)
+    {
+        var medic = Crew().FirstOrDefault(c => c.HasJob("medicaldoctor") && Able(c) && c.Inventory is not null && Esteem.Respected(c));
+        if (medic is null) return;
+        var given = 0;
+        foreach (var b in bots.Where(b => b != medic && Able(b) && b.Inventory is not null && Near(b, medic, 3000)))
+        {
+            var meds = b.Inventory.AllItems.Where(i => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) && !b.HasEquippedItem(i) && i.ParentInventory == b.Inventory).ToList();
+            foreach (var m in meds.Skip(2).Take(3))
+                if (medic.Inventory.TryPutItem(m, medic, CharacterInventory.AnySlot)) given++;
+            if (meds.Count > 2) b.Speak($"Доктор {medic.Name}, держите — вам нужнее.", identifier: $"ntcslogistics.medsgift.{b.ID}".ToIdentifier(), minDurationBetweenSimilar: 300);
+        }
+        if (given > 0) log($"коллектив: экипаж отдал врачу {medic.Name} лекарств: {given} (врача уважают)", Color.LightGreen);
+    }
+
+    private static readonly HashSet<(ushort, string)> acknowledged = new();
+
+    /// <summary>An order from an authority aboard (+70): the bot answers it at once, the charter way.</summary>
+    private static void Acknowledge(List<Character> bots)
+    {
+        foreach (var b in bots)
+            foreach (var o in b.CurrentOrders ?? new List<Order>())
+            {
+                if (o.OrderGiver is not { IsBot: false } giver || !Esteem.Authority(giver)) continue;
+                if (!acknowledged.Add((b.ID, $"{giver.Name}:{o.Identifier}:{o.Option}"))) continue;
+                b.Speak(P(TalkCollective.AckAuthority, giver.Name), delay: 1, identifier: $"ntcslogistics.ack.{b.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+            }
+        if (acknowledged.Count > 300) acknowledged.Clear();
     }
 
     // ---------------------------------------------------------------- rites at sea
@@ -476,7 +513,8 @@ internal static class Collective
     private static void Tell(Rumor r, Character teller, Character listener)
     {
         var script = new List<(Character, string)> { (teller, RumourLine(r)) };
-        var friendly = Esteem.Of(listener.Name, r.Subject) >= 40;
+        // A friend of his — or a man the whole crew respects: hard to believe.
+        var friendly = Esteem.Of(listener.Name, r.Subject) >= 40 || Crew().FirstOrDefault(c => c.Name == r.Subject) is { } subj && Esteem.Respected(subj);
         string outcome;
         r.Told++;
         if (r.Lie && friendly && random.NextDouble() < 0.5)

@@ -316,6 +316,7 @@ internal static class TalkCollective
     ];
     internal static readonly string[] HazeReply = ["Очень смешно.", "Я на это не поведусь.", "Ладно-ладно, посмотрим, кто будет смеяться в бою.", "Ха. Ха."];
     internal static readonly string[] HazeThird = ["Ха! Отстань от салаги.", "Не обижайся, нас всех так встречали.", "Ну хватит, он нормальный вроде."];
+    internal static readonly string[] AckAuthority = ["Есть, товарищ {0}!", "Будет сделано, {0}!", "Слушаюсь, {0}. Уже бегу.", "Так точно, {0}!"];
     internal static readonly string[] Accept =
     [
         "{0}, а ты ничего! Теперь ты свой.", "Видели, как {0} держался? Всё, хватит звать его новичком.", "{0}, беру свои слова назад. Ты — наш.",

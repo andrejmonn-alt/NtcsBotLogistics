@@ -182,9 +182,11 @@ internal static class Moods
         {
             var mine = giver.Inventory?.AllItems.Where(Treat).ToList() ?? new List<Item>();
             if (mine.Count < 2) continue;
-            var friend = bots.Where(f => f != giver && Esteem.Of(giver.Name, f.Name) >= 15 && Vector2.Distance(f.WorldPosition, giver.WorldPosition) < 600
+            // Friends — and first of all anyone respected aboard (a player too).
+            var friend = Character.CharacterList.Where(f => f != giver && f.IsHuman && !f.IsDead && f.IsOurCrew()
+                    && (Esteem.Of(giver.Name, f.Name) >= 15 || Esteem.Respected(f)) && Vector2.Distance(f.WorldPosition, giver.WorldPosition) < 600
                     && f.Inventory?.AllItems.Any(Treat) != true)
-                .OrderByDescending(f => Esteem.Of(giver.Name, f.Name)).FirstOrDefault();
+                .OrderByDescending(f => (Esteem.Respected(f) ? 100 : 0) + Esteem.Of(giver.Name, f.Name)).FirstOrDefault();
             if (friend?.Inventory is null) continue;
             var gift = mine[0];
             if (!friend.Inventory.TryPutItem(gift, friend, CharacterInventory.AnySlot)) continue;

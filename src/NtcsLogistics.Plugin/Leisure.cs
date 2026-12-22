@@ -217,6 +217,9 @@ internal sealed class LeisureObjective : AIObjective
             if (!item.Removed && character.HeldItems.Contains(item))
                 character.Inventory.TryPutItem(item, character, new List<InvSlotType> { InvSlotType.Any });
             Moods.AddStress(character, -15);
+            // A respected captain smoking calmly on the deck: the whole crew breathes easier.
+            if (Esteem.Respected(character))
+                foreach (var b in Character.CharacterList.Where(b => b.IsBot && !b.IsDead && b.IsOurCrew() && b != character)) Moods.AddStress(b, -5);
         }
         else if (!item.Removed && character.HeldItems.Contains(item)) item.Drop(character);
         IsCompleted = true;

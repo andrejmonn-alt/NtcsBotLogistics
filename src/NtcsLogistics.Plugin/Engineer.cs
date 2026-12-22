@@ -45,10 +45,19 @@ internal static class Engineer
         // Refuelling first (one engineer does it): no fuel, no power for anything else.
         var reactor = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Reactor>() is not null)
             .Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null);
+        // A respected engineer: a free assistant or mechanic carries the rods for him (he stays at his repairs).
+        var helper = Character.CharacterList.Any(e => e.HasJob("engineer") && e.IsOurCrew() && Esteem.Respected(e))
+            ? Character.CharacterList.FirstOrDefault(h => h.IsBot && !h.IsDead && !h.IsIncapacitated && h.IsOurCrew() && h.Submarine == sub
+                && (h.HasJob("assistant") && h != Navigator.Bot() || h.HasJob("mechanic"))
+                && h.AIController is HumanAIController { ObjectiveManager.CurrentObjective: null or AIObjectiveIdle })
+            : null;
         if (reactor is not null && RefuelObjective.Needed(reactor, sub)
-            && !Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is RefuelObjective))
-            && Bots().FirstOrDefault()?.AIController is HumanAIController refueller)
+            && !Character.CharacterList.Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is RefuelObjective))
+            && (helper ?? Bots().FirstOrDefault())?.AIController is HumanAIController refueller)
+        {
             refueller.ObjectiveManager.AddObjective(new RefuelObjective(refueller.Character, refueller.ObjectiveManager, reactor));
+            if (helper is not null) helper.Speak("Стержни поднесу, товарищ инженер!", identifier: $"ntcslogistics.rodhelp.{helper.ID}".ToIdentifier(), minDurationBetweenSimilar: 300);
+        }
 
         var taken = Bots().SelectMany(Repairing).ToHashSet();
         foreach (var engineer in Bots())
