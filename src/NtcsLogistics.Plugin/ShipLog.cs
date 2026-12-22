@@ -18,6 +18,9 @@ internal static class ShipLog
     private const int LineLength = 190;   // the terminal takes up to 200 characters per line
 
     private static Item? book;
+
+    /// <summary>Marks our book (a player's own handheld terminal is never touched).</summary>
+    private static readonly Identifier BookTag = "ntcs_shiplog".ToIdentifier();
     private static float timer;
 
     /// <summary>One sign: the Neurotrauma / game affliction, its threshold, how the course of illness names it, and the shock it starts.</summary>
@@ -98,7 +101,10 @@ internal static class ShipLog
         history.Keys.Where(k => k.Removed).ToList().ForEach(k => history.Remove(k));
     }
 
-    /// <summary>The chief medic bot (the best at medicine) gets the book: his own from an earlier round, or a new one.</summary>
+    /// <summary>
+    /// The chief medic bot (the best at medicine) gets a clean book every round: an old one from an earlier round is taken away
+    /// (removed, not cleared, so every player's copy is gone too) and a new one issued.
+    /// </summary>
     private static void Issue(Action<string, Color?> print)
     {
         if (ItemPrefab.FindByIdentifier(Prefab.ToIdentifier()) is not ItemPrefab prefab || Entity.Spawner is null) return;
@@ -106,11 +112,13 @@ internal static class ShipLog
             .Where(c => c.IsBot && c.IsHuman && !c.IsDead && c.IsOurCrew() && c.HasJob("medicaldoctor") && c.Inventory is not null)
             .OrderByDescending(c => c.GetSkillLevel("medical".ToIdentifier())).FirstOrDefault();
         if (medic is null) return;
-        if (medic.Inventory.AllItems.FirstOrDefault(i => i.Prefab == prefab) is { } own) { book = own; return; }
+        foreach (var old in Item.ItemList.Where(i => i.Prefab == prefab && !i.Removed && i.HasTag(BookTag)).ToList())
+            Entity.Spawner.AddItemToRemoveQueue(old);
         Entity.Spawner.AddItemToSpawnQueue(prefab, medic.Inventory, onSpawned: item =>
         {
             book = item;
             Census.MarkOwned(item);
+            item.AddTag(BookTag);
             var sub = Submarine.MainSub?.Info?.DisplayName.Value ?? "";
             Put($"СУДОВОЙ ЖУРНАЛ медслужбы. Рейс {DateTime.Now:dd.MM HH:mm}{(sub.Length > 0 ? $", «{sub}»" : "")}. Ведёт: {medic.Name}.");
             print($"судовой журнал выдан главному медику — {medic.Name}", Color.LightBlue);
