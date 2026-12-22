@@ -29,6 +29,8 @@ internal static class Staffing
         wait -= deltaTime;
         if (wait > 0) return;
         done = true;
+        // The menu's «боты экипажа: без ботов» — the mod adds none (the server's own bot count still applies).
+        if (!ModSettings.BotRoster) { print("штат: режим «без ботов» — боты не добавляются", null); return; }
         if (GameMain.GameSession?.Campaign is null || GameMain.GameSession.CrewManager is not { } crewManager
             || Submarine.MainSub is not { } sub || Level.Loaded is null) return;
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew()).ToList();

@@ -54,6 +54,8 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     public void Init()
     {
         console = PluginServiceProvider.GetService<IDebugConsole>();
+        // One settings service for the mod, taken before the medical engine starts (it registers its settings in the same one).
+        try { ModSettings.Take(); ModSettings.Register(); } catch (Exception ex) { Print($"настройки мода: {ex.Message}", Color.Orange); }
         StartMedicine();
         Suits.Patch();
         Wanted.Patch();
@@ -138,6 +140,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Wanted.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
         try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }
+        ModSettings.Detach();
         medicine = null;
         Safe("unload", () =>
         {

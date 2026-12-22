@@ -1,0 +1,63 @@
+using Barotrauma;
+using Barotrauma.Networking;
+using Barotrauma.Plugins;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The mod's settings in the game menu (the plugin settings of «РККФ»). One settings service for the whole mod: the medical engine
+/// registers its own settings in the same one (two services of one package would save over each other's file). The server's value
+/// applies (<see cref="SettingSyncMode.ServerAuthority"/>); clients allowed to manage the server's settings can change them.
+/// </summary>
+internal static class ModSettings
+{
+    internal static ISettingsService? Service { get; private set; }
+
+    private static FloatSetting? visitChance;
+    private static FloatSetting? botMode;
+
+    /// <summary>Takes the mod's settings service (before the medical engine starts, so it uses the same one).</summary>
+    internal static void Take() => Service ??= PluginServiceProvider.GetService<ISettingsService>();
+
+    internal static void Register()
+    {
+        if (Service is null) return;
+        Service.RegisterSetting(visitChance = new FloatSetting("ntcslog.visitchance".ToIdentifier(), 10f, "РККФ: шанс корабля на миссию")
+        {
+            ToolTip = "Режим миссий: с каким шансом на уровне вообще появится чужая подлодка — РККФ, патруль Коалиции или сепаратистов, «Профсоюз». 0% — никогда, 100% — всегда.",
+            Range = new Vector2(0f, 100f),
+            StepValue = 5f,
+            UseSlider = true,
+            LabelFunc = x => $"{MathF.Round(x)}%",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
+        Service.RegisterSetting(botMode = new FloatSetting("ntcslog.botmode".ToIdentifier(), 1f, "РККФ: боты экипажа (кампания)")
+        {
+            ToolTip = "Без ботов — мод не добавляет ботов (останутся только те, что задал сервер). Набор — в начале рейса мод добирает ботов по ролям: капитан, инженер, два механика, два СБ, медик, ассистент.",
+            Range = new Vector2(0f, 1f),
+            StepValue = 1f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.5f ? "без ботов" : "набор (8 по ролям)",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
+    }
+
+    private static bool Allowed(ISetting _, Client? client) => client is null || client.HasPermission(ClientPermissions.ManageSettings);
+
+    /// <summary>The chance (0–1) that a mission-mode level gets a visiting sub at all.</summary>
+    internal static double VisitChance => Math.Clamp((visitChance?.Value ?? 10f) / 100f, 0f, 1f);
+
+    /// <summary>The mod fills the campaign crew up to its roster of bots.</summary>
+    internal static bool BotRoster => (botMode?.Value ?? 1f) >= 0.5f;
+
+    internal static void Detach()
+    {
+        visitChance = botMode = null;
+        Service = null;
+    }
+}

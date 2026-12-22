@@ -344,6 +344,13 @@ internal static class Rkkf
         Guard(() =>
         {
             if (!CoOp(mode)) return;   // PvP: two crews, no third party
+            // The menu's «шанс корабля на миссию» (10% by default): most levels have nobody else at all.
+            var chance = ModSettings.VisitChance;
+            if (random.NextDouble() >= chance)
+            {
+                Log($"режим миссий: в этот раз чужих подлодок нет (шанс {chance:P0})", Color.LightBlue);
+                return;
+            }
             var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
             var patrols = MissionPrefab.Prefabs.Where(m => m.Tags.Contains(PatrolTag)).ToList();
             var difficulty = GameMain.NetworkMember?.ServerSettings?.SelectedLevelDifficulty ?? 30;

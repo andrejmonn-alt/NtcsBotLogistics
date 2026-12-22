@@ -49,7 +49,8 @@ internal sealed class NtcsBotAiPlugin
             console = PluginServiceProvider.GetService<IDebugConsole>();
             Log.Attach(console);
             Commands.Register(console);
-            Settings.Register(PluginServiceProvider.GetService<ISettingsService>());
+            // The host mod's settings service when there is one: two services of one package would save over each other's file.
+            Settings.Register(NtcsLogistics.ModSettings.Service ?? PluginServiceProvider.GetService<ISettingsService>());
 
             // Before anything is handed to the game: a changed game API turns the mod off whole, with the reason (ADR-0023).
             if (!GameApiMatches()) return;
