@@ -144,7 +144,9 @@ internal static class Ledger
                 {
                     if (character.HasJob("medicaldoctor")) Handover?.Invoke(before, character, item);
                     // A revolver round handed to the captain bot at an outpost: the storm (Storm).
-                    else if (character.HasJob("captain")) Storm.OnHandover(before, character, item);
+                    else if (character.HasJob("captain") && item.Prefab.Identifier == Storm.Signal) Storm.OnHandover(before, character, item);
+                    // Anything else to any other bot: a barter (Barter).
+                    else Barter.Hand(before, character, item);
                 }
             }
         }

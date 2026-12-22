@@ -148,7 +148,7 @@ internal static class Moods
 
     // ---------------------------------------------------------------- beer and cigars: gifts, keeping, sharing
 
-    private static bool Treat(Item i) => Leisure.Drinks.Contains(i.Prefab.Identifier.Value) || Leisure.Smokes.Contains(i.Prefab.Identifier.Value);
+    internal static bool Treat(Item i) => Leisure.Drinks.Contains(i.Prefab.Identifier.Value) || Leisure.Smokes.Contains(i.Prefab.Identifier.Value);
 
     private static void Gifts()
     {

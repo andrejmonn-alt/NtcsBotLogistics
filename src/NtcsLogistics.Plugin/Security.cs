@@ -58,6 +58,8 @@ internal static class Security
 
     internal static void OnAttacked(Character victim, Character attacker)
     {
+        // The one blow of an outraged barterer: answered by the barter, not by the guard.
+        if (Barter.Smacked(attacker, victim)) return;
         // A welding torch's slip is an accident: no strike, no grudge — just a yelp.
         if (attacker.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("weld")))
         {

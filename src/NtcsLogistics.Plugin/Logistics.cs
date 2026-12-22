@@ -87,6 +87,7 @@ internal sealed class Logistics
         if (!RunsAi) return;
         clock += deltaTime;
         Ustav.Pump();
+        Barter.Update(print);
         Ledger.Update(deltaTime);
         if (!Enabled) return;
         Mechanic.Update(deltaTime, print);
