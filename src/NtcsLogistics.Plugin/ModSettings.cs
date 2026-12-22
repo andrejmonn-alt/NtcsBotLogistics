@@ -27,7 +27,9 @@ internal static class ModSettings
         {
             ToolTip = "Режим миссий: с каким шансом на уровне вообще появится чужая подлодка — РККФ, патруль Коалиции или сепаратистов, «Профсоюз». 0% — никогда, 100% — всегда.",
             Range = new Vector2(0f, 100f),
-            StepValue = 5f,
+            // No step: the game's slider resets the bar to the stored value every frame and rounds each small mouse move to the step,
+            // so a stepped slider barely moved (and one with two positions did not move at all). The label shows whole percents.
+            StepValue = 0f,
             UseSlider = true,
             LabelFunc = x => $"{MathF.Round(x)}%",
             ShowInUI = true,
@@ -38,7 +40,7 @@ internal static class ModSettings
         {
             ToolTip = "По умолчанию — без ботов: мод не добавляет ботов (останутся только те, что задал сервер). Набор — в начале рейса мод добирает ботов по ролям: капитан, инженер, два механика, два СБ, медик, ассистент.",
             Range = new Vector2(0f, 1f),
-            StepValue = 1f,
+            StepValue = 0f,   // see above: a two-position slider could not be moved; left half — without bots, right half — the roster
             UseSlider = true,
             LabelFunc = x => x < 0.5f ? "без ботов" : "набор (8 по ролям)",
             ShowInUI = true,
