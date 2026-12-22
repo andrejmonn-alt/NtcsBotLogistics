@@ -50,6 +50,7 @@ internal sealed class Logistics
         if (RunsAi && Ledger.CheckCampaign())
             print(GameMain.GameSession?.Campaign is null ? "режим миссий — экипаж новый, память чистая" : "новая кампания — память экипажа о прошлой кампании стёрта", Color.LightGreen);
         if (RunsAi) MissionKit.Stock(print);
+        if (RunsAi) ShipLog.OnRoundStarted(print);
         MedicChore.GivenUp.Clear();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
@@ -97,6 +98,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); Ustav.Pump(); Perf.Stop("устав", t); }
         { var t = Perf.Start(); Barter.Update(print); Perf.Stop("мена", t); }
         { var t = Perf.Start(); Ledger.Update(deltaTime); Perf.Stop("учёт", t); }
+        { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
         { var t = Perf.Start(); Mechanic.Update(deltaTime, print); Perf.Stop("механики", t); }
         { var t = Perf.Start(); Engineer.Update(deltaTime, print); Perf.Stop("инженеры", t); }
