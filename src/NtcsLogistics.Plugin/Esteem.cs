@@ -351,6 +351,18 @@ internal static class Esteem
                 foreach (var m in Trade("medicaldoctor")) { culprit ??= m; Deed(m, -6, "death_medic", why, everyone: true, cap: 18, about: dead.Name); }
             }
         }
+        // He lay dying for 20 s or more (wounded, not crushed in an instant): the medics share the blame — less for one who was at
+        // his side trying, the full share for one who never came.
+        if (!why.StartsWith("не вылечил") && ill.TryGetValue(dead.ID, out var sick) && Timing.TotalTime - sick.Since >= 20)
+        {
+            var secs = (int)(Timing.TotalTime - sick.Since);
+            foreach (var m in Trade("medicaldoctor").Where(m => m != dead && !m.IsIncapacitated))
+            {
+                if (m == sick.Carer) Deed(m, -1, "death_medic", $"пытался, но не успел спасти {dead.Name}", everyone: true, cap: 18, about: dead.Name);
+                else Deed(m, -3, "death_medic", $"не спас {dead.Name}, а тот умирал {secs} с", everyone: true, cap: 18, about: dead.Name);
+            }
+        }
+        ill.Remove(dead.ID);
         foreach (var cap in Trade("captain").Where(c => c != dead)) Deed(cap, -3, "deathaboard", $"потерял {dead.Name} на своём корабле", everyone: true, cap: 12, about: dead.Name);
         Deaths.Add((dead.Name, culprit?.Name, why));
     }
