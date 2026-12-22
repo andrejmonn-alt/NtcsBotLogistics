@@ -22,6 +22,13 @@ internal static class MissionKit
         ("ringerssolution", 2),
         ("needle", 3),           // collapsed lung
         ("gypsum", 3),           // plaster cast
+        ("adrenaline", 3),
+        ("bvm", 1),              // breathes for a patient whose breathing stopped (the medic loads the tank)
+        ("oxygentank", 2),
+        ("surgerykit", 1),       // scalpel, hemostat, retractors… — without it no operation at all
+        ("tweezers", 1),         // crush injury and foreign bodies
+        ("gelipack", 2),         // ice for a heavy bruise
+        ("ointment", 3),
     ];
 
     internal static void Stock(Action<string, Color?> print)

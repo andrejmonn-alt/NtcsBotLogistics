@@ -31,6 +31,10 @@ public sealed class OperationalPack : IProtocolPack
             ctx.Patient.Max(NtIds.FracturedRibs) >= 1 && ctx.Patient.Get(NtIds.Bandaged, BodySite.Torso) < CleanBandageMin ? 0.35f : 0),
         new("severe_pain", Tier.O, [BodySite.Body], [NtIds.SeverePain, NtIds.Analgesia], (ctx, _) =>
             ctx.Patient.Max(NtIds.SeverePain) > 0 && ctx.Patient.Max(NtIds.Analgesia) < 1 ? 0.3f : 0),
+        // NTCS Bot Logistics: a heavy bruise (50–100 on a site) heals on its own but slowly, and while it lasts it eats vitality; ice
+        // (+0.3/s) and ointment (+0.12/s) speed it up several times. From 100 it no longer heals at all: the surgeon's (crush_injury).
+        new("blunt_trauma", Tier.O, Limbs, [NtIds.BluntTrauma, NtIds.Iced, NtIds.Ointmented], (ctx, site) =>
+            ctx.Patient.Get(NtIds.BluntTrauma, site) is >= 50 and < 100 ? 0.35f : 0),
         new("burn", Tier.O, Limbs, [NtIds.Burn], (ctx, site) => ctx.Patient.Get(NtIds.Burn, site) is >= 1 and <= 50 ? 0.3f : 0),
         new("foreign_body", Tier.O, Limbs, [NtIds.ForeignBody, NtIds.GunshotWound, NtIds.ExplosionDamage], (ctx, site) =>
             ctx.Patient.Get(NtIds.ForeignBody, site) >= 8 && OpenWound(ctx.Patient, site) ? 0.2f : 0),
@@ -75,10 +79,20 @@ public sealed class OperationalPack : IProtocolPack
         },
         new()
         {
-            Id = "ointment", Treats = ["burn"], ItemIds = [NtIds.Ointment], Supply = SupplyClass.Standard,
+            Id = "ointment", Treats = ["burn", "blunt_trauma"], ItemIds = [NtIds.Ointment], Supply = SupplyClass.Standard,
             Formula = SkillFormula.Linear, RequiredSkill = 10, Benefit = 0.6f, FailureHarm = 0, ApplySeconds = 2, RedoseSeconds = 10,
             RequiredAfflictionIds = [NtIds.Ointmented], UsesProfileHandler = true,
+            Blocker = ctx => ctx.Patient.Get(NtIds.Ointmented, ctx.Site) > 10 ? "ointment still acting" : null,
             Evidence = e => e.After.Get(NtIds.Ointmented, e.Site) > e.Before.Get(NtIds.Ointmented, e.Site) ? ExecutionSignal.Triggered : ExecutionSignal.None,
+        },
+        new()
+        {
+            // NTCS Bot Logistics: NT's gel ice pack, 35 of its condition a use: "iced" on the site triples a bruise's healing.
+            Id = "ice_pack", Treats = ["blunt_trauma"], ItemIds = [NtIds.GelIcePack], ReusableItem = true, Supply = SupplyClass.Standard,
+            Formula = SkillFormula.Linear, RequiredSkill = 0, Benefit = 0.7f, FailureHarm = 0, ApplySeconds = 2, RedoseSeconds = 10,
+            RequiredAfflictionIds = [NtIds.Iced], UsesProfileHandler = true,
+            Blocker = ctx => ctx.Patient.Get(NtIds.Iced, ctx.Site) > 10 ? "already iced" : null,
+            Evidence = e => e.After.Get(NtIds.Iced, e.Site) > e.Before.Get(NtIds.Iced, e.Site) ? ExecutionSignal.Triggered : ExecutionSignal.None,
         },
         new()
         {

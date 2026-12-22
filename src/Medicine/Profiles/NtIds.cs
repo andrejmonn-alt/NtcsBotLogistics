@@ -88,6 +88,8 @@ public static class NtIds
     public const string Gypsum = "gypsum";
     public const string Morphine = "antidama1";
     public const string Ointment = "ointment";
+    public const string GelIcePack = "gelipack";
+    public const string Iced = "iced";
     public const string Tweezers = "tweezers";
     public const string TraumaShears = "traumashears";
     public const string AntisepticSpray = "antisepticspray";

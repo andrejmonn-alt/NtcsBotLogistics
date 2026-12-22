@@ -49,7 +49,63 @@ internal sealed class SecureStep : IStepHandler
 
     /// <summary>Incapacitated patient in a dangerous hull, or suffocating in a suit without oxygen.</summary>
     internal static bool Needed(Character medic, Character patient) =>
-        patient != medic && (Incapacitated(patient) && (HullUnsafe(medic, patient) || ToMedbay(medic, patient)) || SuitNeedsHelp(patient));
+        patient != medic && (Incapacitated(patient) && (HullUnsafe(medic, patient) || ToMedbay(medic, patient) || ToTable(medic, patient)) || SuitNeedsHelp(patient));
+
+    // NTCS Bot Logistics — not breathing and no BVM to breathe for him: NT's operating table ventilates everyone within 200 of it
+    // ("artificialventilation"). Without it the oxygen falls 15 a second, CPR and the AED only restart a heart that stops again, and
+    // the brain dies — the last fight: five AED shocks in four minutes in the control room, no table, no BVM, and the patient died.
+    // So he is dragged next to the nearest working table first, even in cardiac arrest (CPR there, not here). Gives up for two minutes
+    // after a failed carry.
+    private const float TableNear = 150;
+    private const double TableGiveUpSeconds = 120;
+    private static readonly Dictionary<ushort, double> tableGiveUp = new();
+
+    private static float Strength(Character c, string id) => c.CharacterHealth.GetAfflictionStrengthByIdentifier(id.ToIdentifier());
+
+    /// <summary>Breathing stopped and nothing breathes for him.</summary>
+    internal static bool Unventilated(Character patient) =>
+        Strength(patient, "respiratoryarrest") > 0.1f && Strength(patient, "artificialventilation") <= 0.1f;
+
+    /// <summary>A BVM with a tank that still has gas, anywhere on the submarine.</summary>
+    private static bool BvmReady(Submarine sub) => Item.ItemList.Any(i => i.Submarine == sub && !i.Removed && i.Prefab.Identifier == "bvm"
+        && i.OwnInventory?.AllItems.Any(t => t.Prefab.Identifier.Value is "oxygentank" or "oxygenitetank" && t.Condition > 0) == true);
+
+    private static Item? Table(Character patient) => patient.Submarine is not { } sub ? null : Item.ItemList
+        .Where(i => i.Submarine == sub && !i.Removed && i.HasTag("operatingtable".ToIdentifier()) && i.Condition > 0)
+        .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
+
+    private static bool ToTable(Character medic, Character patient) =>
+        Unventilated(patient) && patient.Submarine is { } sub && medic.Submarine == sub && !BvmReady(sub)
+        && !(tableGiveUp.TryGetValue(patient.ID, out var until) && RoundCoordinator.Now < until)
+        && Table(patient) is { } table && Vector2.Distance(table.WorldPosition, patient.WorldPosition) > TableNear;
+
+    private static StepResult DragToTable(StepContext ctx)
+    {
+        var patient = ctx.Patient;
+        var table = Table(patient)!;
+        FullPhysics.Hold(ctx.Medic);
+        if (ctx.Medic.SelectedCharacter != patient)
+        {
+            if (!ctx.Medic.CanInteractWith(patient)) return ReachPatient(ctx);
+            ctx.Medic.SelectCharacter(patient);
+            ctx.Round.Trace.Add(ctx.Medic.ID, patient.ID, $"secure: not breathing, no BVM — carry to the operating table ({table.CurrentHull?.DisplayName})");
+            return StepResult.Running();
+        }
+        ctx.Round.Ownership.ReportProgress(ctx.Session.Key, $"vent-table:{(int)(Vector2.Distance(ctx.Medic.WorldPosition, table.WorldPosition) / ProgressBucket)}", ctx.Now);
+        var walk = ctx.RunChild($"goto-vent-table:{table.ID}", () => new AIObjectiveGoTo(table, ctx.Medic, ctx.Manager, repeat: false,
+            getDivingGearIfNeeded: true, ctx.PriorityModifier, minimumCloseEnoughDistance: 100));
+        if (walk == ChildState.Running) return StepResult.Running();
+        ctx.CancelChildren();
+        // Left next to the table (not in it): CPR and the AED still reach him there, and the table already breathes for him.
+        ctx.Medic.DeselectCharacter();
+        if (walk == ChildState.Failed || Vector2.Distance(table.WorldPosition, patient.WorldPosition) > TableNear)
+        {
+            tableGiveUp[patient.ID] = RoundCoordinator.Now + TableGiveUpSeconds;
+            ctx.Round.Trace.Add(ctx.Medic.ID, patient.ID, "secure: could not bring him to the operating table");
+        }
+        else ctx.Round.Trace.Add(ctx.Medic.ID, patient.ID, "secure: next to the operating table — ventilated");
+        return StepResult.Running();
+    }
 
     // NTCS Bot Logistics (Семинар медслужбы): someone unconscious is carried to the medbay first and treated there; the conscious are
     // treated where they are. Not in cardiac arrest (CPR cannot wait for the walk), not when the medbay itself is dangerous, and
@@ -119,6 +175,8 @@ internal sealed class SecureStep : IStepHandler
                 return StepResult.Running();
             }
         }
+
+        if (Incapacitated(ctx.Patient) && ToTable(ctx.Medic, ctx.Patient)) return DragToTable(ctx);
 
         // Drags to a safer hull; when there is none (or the drag ended), the current one stays. The game only drags
         // someone who is unconscious.

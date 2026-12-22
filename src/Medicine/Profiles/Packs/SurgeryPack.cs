@@ -21,6 +21,15 @@ public sealed class SurgeryPack : IProtocolPack
     private const float InternalBleedingIndication = 20;
     private const float InternalBleedingSevere = 40;
 
+    /// <summary>
+    /// NTCS Bot Logistics — crush injury: blunt trauma (with internal damage) at 100 or more on one site no longer heals on its own in NT
+    /// and keeps the patient's vitality under zero until he dies of it («Сильный ушиб»). Only the tweezers through an open, retracted
+    /// site take it down (3–10 a pull). The surgeon pulls until it is under 60, where ice and ointment can finish the work.
+    /// </summary>
+    private const float CrushIndication = 100;
+    private const float CrushDone = 60;
+    private const float CrushInternalDone = 50;
+
     /// <summary>Decompression needle in use (the airway pack's threshold).</summary>
     private const float NeedleActive = 20;
 
@@ -68,6 +77,9 @@ public sealed class SurgeryPack : IProtocolPack
 
     public IReadOnlyList<ConditionDef> Conditions { get; } =
     [
+        // NTCS Bot Logistics: before, a crushed patient lay with «nothing actionable (no findings)» until he died of the bruise.
+        new("crush_injury", Tier.C, Limbs, [NtIds.BluntTrauma, NtIds.InternalDamage], (ctx, site) =>
+            Crushed(ctx.Patient, site) ? ctx.Patient.Get(NtIds.BluntTrauma, site) + ctx.Patient.Get(NtIds.InternalDamage, site) >= 150 ? SevereBleed : UrgentRepair : 0),
         new("aortic_rupture", Tier.C, [BodySite.Torso], [NtIds.AorticRupture], (ctx, _) => Aorta(ctx.Patient) ? LethalBleed : 0),
         new("internal_bleeding", Tier.C, [BodySite.Torso], [NtIds.InternalBleeding], (ctx, _) =>
             ctx.Patient.Max(NtIds.InternalBleeding) is var v && v >= InternalBleedingIndication ? v >= InternalBleedingSevere ? SevereBleed : UrgentRepair : 0),
@@ -156,6 +168,16 @@ public sealed class SurgeryPack : IProtocolPack
         Done = Never, Ready = Retracted, ShockSeconds = ConsumableShock, NeedsAnesthesia = false,
     };
 
+    // NTCS Bot Logistics: the tweezers through the retracted site take 3–10 blunt trauma and internal damage a pull (NT, "surgery" use;
+    // each pull adds 5 lacerations, which the closing suture takes care of). Repeats until the site is out of the crush range.
+    private static readonly ProcedureStep Debride = new()
+    {
+        Id = "debride", Action = StepAction.Item, Tools = [NtIds.Tweezers], RequiredSkill = 30, FailureHarm = 0.1f,
+        Done = (p, s) => p.Get(NtIds.BluntTrauma, s) < CrushDone && p.Get(NtIds.InternalDamage, s) < CrushInternalDone,
+        Ready = Retracted, Repeat = true, Progress = (p, s) => -(p.Get(NtIds.BluntTrauma, s) + p.Get(NtIds.InternalDamage, s)),
+        ShockSeconds = ConsumableShock,
+    };
+
     // Closes everything; with the retracted skin mature, it also repairs what the suture cures. Suture and drain do not require the
     // patient to be operable in NT: closing never waits for anesthesia.
     private static readonly ProcedureStep Suture = new()
@@ -201,6 +223,11 @@ public sealed class SurgeryPack : IProtocolPack
 
     private static readonly ProcedureDef[] All =
     [
+        new()
+        {
+            Id = "debride_crush", Treats = ["crush_injury"], Site = f => f.Site, LifeSaving = true, Indicated = Crushed, Open = Opened,
+            Steps = [.. Opening, Debride, Suture], RequiredAfflictionIds = [NtIds.BluntTrauma, NtIds.InternalDamage, NtIds.Lacerations, .. Stages],
+        },
         Repair("repair_artery", "vascular_repair", ArteryUnderTourniquet, [NtIds.ArterialCut, NtIds.Tourniqueted], lifeSaving: true),
         Repair("repair_carotid", "carotid_cut", At(BodySite.Head, Carotid), [NtIds.CarotidArterialCut], lifeSaving: true),
         Repair("repair_aorta", "aortic_rupture", At(BodySite.Torso, Aorta), [NtIds.AorticRupture], lifeSaving: true),
@@ -257,6 +284,8 @@ public sealed class SurgeryPack : IProtocolPack
     private static bool Never(PatientSnapshot p, BodySite s) => false;
     private static bool Opened(PatientSnapshot p, BodySite s) => Stages.Any(id => p.Get(id, s) > 0);
     private static bool Retracted(PatientSnapshot p, BodySite s) => p.Get(NtIds.RetractedSkin, s) >= Mature;
+
+    private static bool Crushed(PatientSnapshot p, BodySite s) => p.Get(NtIds.BluntTrauma, s) >= CrushIndication;
 
     private static bool Necrotic(PatientSnapshot p, BodySite s) => s.IsExtremity() && p.Get(NtIds.Gangrene, s) >= NecroticGangrene;
     private static bool ArteryCut(PatientSnapshot p, BodySite s) => p.Get(NtIds.ArterialCut, s) >= Present;

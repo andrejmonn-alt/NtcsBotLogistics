@@ -570,7 +570,12 @@ internal sealed class RoundCoordinator
 
     private static bool Changed(PatientSnapshot before, Assessment was, PatientSnapshot after, Assessment now) =>
         now.Category > was.Category || now.MaxThreat > was.MaxThreat + MaterialThreatRise
-        || after.Vitals.Conscious != before.Vitals.Conscious || after.Vitals.InUnsafeHull != before.Vitals.InUnsafeHull;
+        || after.Vitals.Conscious != before.Vitals.Conscious || after.Vitals.InUnsafeHull != before.Vitals.InUnsafeHull
+        // NTCS Bot Logistics: a new serious finding (the heart stopped again while the breathing was already stopped). Before, the
+        // threat stayed "the same" (0.95 → 1), the 30 s memory of "nothing actionable" held, and the patient lay in arrest with nobody
+        // at his side for half a minute at every turn — five times, until he died.
+        || now.Findings.Any(f => f.Threat >= TreatmentSelector.ImmediateThreat
+            && !was.Findings.Any(w => w.ConditionId == f.ConditionId && w.Site == f.Site));
 
     /// <summary>Registers an applied attempt for the central evidence check.</summary>
     internal void ExpectEvidence(PendingEvidence pending) => pendingEvidence.Add(pending);
