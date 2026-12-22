@@ -67,12 +67,30 @@ internal sealed class SecureStep : IStepHandler
         Strength(patient, "respiratoryarrest") > 0.1f && Strength(patient, "artificialventilation") <= 0.1f;
 
     /// <summary>A BVM with a tank that still has gas, anywhere on the submarine.</summary>
-    private static bool BvmReady(Submarine sub) => Item.ItemList.Any(i => i.Submarine == sub && !i.Removed && i.Prefab.Identifier == "bvm"
+    private static bool BvmReady(Submarine sub) => Scan().Bvms.Any(i => i.Submarine == sub && !i.Removed
         && i.OwnInventory?.AllItems.Any(t => t.Prefab.Identifier.Value is "oxygentank" or "oxygenitetank" && t.Condition > 0) == true);
 
-    private static Item? Table(Character patient) => patient.Submarine is not { } sub ? null : Item.ItemList
-        .Where(i => i.Submarine == sub && !i.Removed && i.HasTag("operatingtable".ToIdentifier()) && i.Condition > 0)
+    private static Item? Table(Character patient) => patient.Submarine is not { } sub ? null : Scan().Tables
+        .Where(i => i.Submarine == sub && !i.Removed && i.Condition > 0)
         .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
+
+    // The BVMs and operating tables of the level, gathered once a second (not the whole item list at every check).
+    private static (double At, List<Item> Bvms, List<Item> Tables) scan = (-1, [], []);
+    private static (double At, List<Item> Bvms, List<Item> Tables) Scan()
+    {
+        var now = Timing.TotalTime;
+        if (scan.At >= 0 && now - scan.At < 1 && now >= scan.At) return scan;
+        var operatingTable = "operatingtable".ToIdentifier();
+        var bvms = new List<Item>();
+        var tables = new List<Item>();
+        foreach (var i in Item.ItemList)
+        {
+            if (i.Removed) continue;
+            if (i.Prefab.Identifier == "bvm") bvms.Add(i);
+            else if (i.HasTag(operatingTable)) tables.Add(i);
+        }
+        return scan = (now, bvms, tables);
+    }
 
     private static bool ToTable(Character medic, Character patient) =>
         Unventilated(patient) && patient.Submarine is { } sub && medic.Submarine == sub && !BvmReady(sub)

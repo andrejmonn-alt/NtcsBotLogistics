@@ -74,7 +74,10 @@ public static class Dispatcher
                 .Select(h => (Helper: h, Cost: Cost(h, patient, penalty)))
                 .ToList();
             var medicFree = eligible.Any(e => e.Helper.Mandate == Mandate.Full);
-            eligible = eligible.Where(e => Allowed(e.Helper, patient, medicFree)).OrderBy(e => e.Cost).ThenBy(e => e.Helper.MedicId).ToList();
+            // NTCS Bot Logistics: a non-medic already working on the patient (fetching, applying) keeps him when a medic frees up — the
+            // medic used to take over mid-dose and start again from nothing (the navigator's last minutes went that way).
+            eligible = eligible.Where(e => Allowed(e.Helper, patient, medicFree) || patient.OwnerWorking && e.Helper.MedicId == patient.Owner)
+                .OrderBy(e => e.Cost).ThenBy(e => e.Helper.MedicId).ToList();
             if (eligible.Count == 0) continue;
 
             var chosen = eligible[0];

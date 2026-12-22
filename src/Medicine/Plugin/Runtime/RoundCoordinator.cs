@@ -43,7 +43,32 @@ internal sealed class RoundCoordinator
     private readonly Dictionary<int, (PatientSnapshot Snapshot, Assessment Assessment)> board = new();
     private readonly Queue<int> refreshRequests = new();
     private readonly Dictionary<int, double> lastArrestAt = new();
-    private readonly Func<int, bool> canAct = CanAct;
+    private readonly Func<int, bool> canAct = SteadyCanAct;
+
+    // NTCS Bot Logistics: a moment of stun (a water current through a breach, a blast, a weld spark) is not "incapable". Before, every
+    // flicker cancelled the treatment and dispatch handed the patient to someone else — 196 cancellations and 167 hand-overs in one
+    // flooded round, nobody finishing a single dose, and the objective churn was part of the lag. Now only 3 s in a row count.
+    private const double IncapableGraceSeconds = 3;
+    private static readonly Dictionary<int, double> cannotActSince = new();
+
+    private static bool SteadyCanAct(int medicId)
+    {
+        if (CanAct(medicId)) { cannotActSince.Remove(medicId); return true; }
+        var now = Now;
+        if (!cannotActSince.TryGetValue(medicId, out var since) || since > now) cannotActSince[medicId] = since = now;
+        return now - since < IncapableGraceSeconds && Entity.FindEntityByID((ushort)medicId) is Character { IsDead: false, IsUnconscious: false };
+    }
+
+    // The same for "busy" (fleeing a flooded hull, in combat): a flicker of the current objective does not take the patient away.
+    private static readonly Dictionary<int, double> busySince = new();
+
+    private static bool SteadyBusy(int medicId, bool busy)
+    {
+        if (!busy) { busySince.Remove(medicId); return false; }
+        var now = Now;
+        if (!busySince.TryGetValue(medicId, out var since) || since > now) busySince[medicId] = since = now;
+        return now - since >= IncapableGraceSeconds;
+    }
     private readonly Func<AssignmentKey, bool> stillNeeded;
     private readonly Func<string, bool> usesProfileHandler;
     private Dictionary<int, int> assignments = new();
@@ -328,7 +353,7 @@ internal sealed class RoundCoordinator
             var busy = ai.ObjectiveManager.CurrentObjective is AIObjectiveFindSafety or AIObjectiveCombat;
             if (mandate != Mandate.None)
                 helpers.Add(new HelperSlot(character.ID, character.WorldPosition.X, character.WorldPosition.Y, DutyReader.MedicalSkillOf(character), mandate,
-                    CanAct(character.ID) && !busy, CareTeam(character)));
+                    SteadyCanAct(character.ID) && !SteadyBusy(character.ID, busy), CareTeam(character)));
         }
 
         var skills = helpers.ToDictionary(h => h.MedicId, h => h.MedicalSkill);

@@ -56,12 +56,14 @@ internal static class Barter
     {
         log = print;
         Detentions();
+        if (proposals.Count > 0)
         foreach (var (key, p) in proposals.ToList())
         {
             if (Timing.TotalTime < p.Until) continue;
             proposals.Remove(key);
             if (!p.Bot.IsDead) Say(p.Bot, P(NoDeal, p.Player.Name));
         }
+        if (pending.Count > 0)
         foreach (var offer in pending.Where(p => Timing.TotalTime - p.At > 2).ToList())
         {
             pending.Remove(offer);
@@ -367,6 +369,7 @@ internal static class Barter
 
     private static void Detentions()
     {
+        if (detained.Count == 0) return;
         foreach (var d in detained.ToList())
         {
             var p = d.Player;

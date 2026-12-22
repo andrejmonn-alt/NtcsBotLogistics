@@ -16,6 +16,23 @@ internal static class ItemFinder
     private static readonly InvSlotType[] AnySlot = [InvSlotType.Any];
 
     /// <summary>Options in hand, in the inventory (including backpacks) and in the world of the same submarine.</summary>
+    // NTCS Bot Logistics — optimization: every choice of treatment walked the whole item list of the level (thousands of items, two
+    // submarines) for each rescuer, once a second or more; with twenty patients that was the bulk of the medic engine's time. The
+    // items of the wanted kinds are now gathered once every half second and shared by every rescuer.
+    private const double IndexSeconds = 0.5;
+    private static readonly Dictionary<IReadOnlySet<string>, (double At, List<Item> Items)> index = new(ReferenceEqualityComparer.Instance);
+
+    internal static List<Item> Candidates(IReadOnlySet<string> itemIds)
+    {
+        var now = Timing.TotalTime;
+        if (index.TryGetValue(itemIds, out var cached) && now - cached.At < IndexSeconds && now >= cached.At) return cached.Items;
+        var items = new List<Item>();
+        foreach (var item in Item.ItemList)
+            if (!item.Removed && itemIds.Contains(item.Prefab.Identifier.Value)) items.Add(item);
+        index[itemIds] = (now, items);
+        return items;
+    }
+
     internal static IReadOnlyList<ItemOption> Options(Character medic, IReadOnlySet<string> itemIds, RoundCoordinator round, AssignmentKey key, double now)
     {
         var options = new List<ItemOption>();
@@ -26,9 +43,9 @@ internal static class ItemFinder
             Add(item, ItemSource.Inventory, InventorySeconds);
             foreach (var inner in item.ContainedItems) Add(inner, ItemSource.Inventory, InventorySeconds);
         }
-        foreach (var item in Item.ItemList)
+        foreach (var item in Candidates(itemIds))
         {
-            if (!itemIds.Contains(item.Prefab.Identifier.Value) || !SameSub(medic, item)) continue;
+            if (item.Removed || !SameSub(medic, item)) continue;
             if (round.Failures.Has(FailureMemory.UnreachableItem(medic.ID, item.ID), now) || !IsSafeToTake(medic, item, round, key, now, requireReach: false)) continue;
             Add(item, ItemSource.World, Vector2.Distance(medic.WorldPosition, WhereIs(item)) / WorldUnitsPerSecond + 1);
         }

@@ -356,6 +356,13 @@ internal static class Esteem
     {
         string why;
         Character? culprit = null;
+        // Sentenced (his card went to medicine): his death is the sentence, not a crewmate's murder nor the medic's failure — the
+        // guard who stunned him was getting −35 "убил", and the medic −3 "не спас".
+        if (Security.IsSentenced(dead))
+        {
+            Deaths.Add((dead.Name, null, "по приговору"));
+            return;
+        }
         // He took his own life: nobody to blame.
         if (Moods.IsSuicide(dead))
         {

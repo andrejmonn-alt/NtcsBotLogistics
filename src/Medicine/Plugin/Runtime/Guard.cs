@@ -13,8 +13,10 @@ internal static class Guard
 
     private static CircuitBreaker breaker = new(BreakerLimit, BreakerWindowSeconds);
 
+    // NTCS Bot Logistics: every guarded entry point is also timed (NtcsLogistics.Perf), so the mod's load can be told apart.
     internal static void Run(string where, Action action)
     {
+        var t = NtcsLogistics.Perf.Start();
         try
         {
             action();
@@ -23,10 +25,12 @@ internal static class Guard
         {
             OnException(where, ex);
         }
+        finally { NtcsLogistics.Perf.Stop(Part(where), t); }
     }
 
     internal static T Run<T>(string where, Func<T> func, T fallback)
     {
+        var t = NtcsLogistics.Perf.Start();
         try
         {
             return func();
@@ -36,7 +40,11 @@ internal static class Guard
             OnException(where, ex);
             return fallback;
         }
+        finally { NtcsLogistics.Perf.Stop(Part(where), t); }
     }
+
+    private static readonly Dictionary<string, string> parts = new();
+    private static string Part(string where) => parts.TryGetValue(where, out var p) ? p : parts[where] = "медик:" + where;
 
     internal static void Reset() => breaker = new(BreakerLimit, BreakerWindowSeconds);
 

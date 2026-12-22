@@ -29,6 +29,7 @@ internal static class MissionKit
         ("tweezers", 1),         // crush injury and foreign bodies
         ("gelipack", 2),         // ice for a heavy bruise
         ("ointment", 3),
+        ("antisepticspray", 1),  // washes an infected abdominal cavity (loaded with saline) — without it a gut wound ends in sepsis
     ];
 
     internal static void Stock(Action<string, Color?> print)

@@ -316,10 +316,16 @@ internal static class Wanted
     }
 
     /// <summary>An outpost's people killed by one of ours: −20 to the killer (counted once per body).</summary>
+    private static float deadScan;
+
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
         Log = print;
         if (!Logistics.RunsAi) return;
+        // Optimization: twice a second is enough (it walked every character at every frame).
+        deadScan -= deltaTime;
+        if (deadScan > 0) { OutpostWatch(deltaTime, print); return; }
+        deadScan = 0.5f;
         foreach (var dead in Character.CharacterList.Where(c => c.IsDead && c.IsHuman && !c.IsOurCrew() && murders.Add(c.ID)).ToList())
         {
             if (dead.CauseOfDeath?.Killer is not { IsBot: false } killer || !killer.IsOurCrew() || FactionOf(dead) is not { } faction) continue;

@@ -83,44 +83,52 @@ internal sealed class Logistics
 
     internal void Update(float deltaTime)
     {
+        UpdateCore(deltaTime);
+        if (RunsAi) Perf.EndFrame(print);
+    }
+
+    private void UpdateCore(float deltaTime)
+    {
 #if CLIENT
         Ustav.Alarm.Update();
 #endif
         if (!RunsAi) return;
         clock += deltaTime;
-        Ustav.Pump();
-        Barter.Update(print);
-        Ledger.Update(deltaTime);
+        { var t = Perf.Start(); Ustav.Pump(); Perf.Stop("устав", t); }
+        { var t = Perf.Start(); Barter.Update(print); Perf.Stop("мена", t); }
+        { var t = Perf.Start(); Ledger.Update(deltaTime); Perf.Stop("учёт", t); }
         if (!Enabled) return;
-        Mechanic.Update(deltaTime, print);
-        Engineer.Update(deltaTime, print);
-        Navigator.Update(deltaTime, print);
-        Security.Update(deltaTime, print);
-        Captain.Update(deltaTime, print);
-        Psychosis.Update(deltaTime, print);
-        Readiness.Update(deltaTime, print);
-        Suits.Update(deltaTime, print);
-        Payroll.Update(deltaTime, print);
-        Outfit.Update(deltaTime);
-        Wanted.Update(deltaTime, print);
-        Rkkf.Update(deltaTime, print);
-        Treasury.Update(deltaTime, print);
-        Storm.Update(deltaTime, print);
-        Sickbay.Update(deltaTime);
-        Sobering.Update(deltaTime, print);
-        Inspection.Update(deltaTime, print);
-        Staffing.Update(deltaTime, print);
-        Music.Update(deltaTime);
-        Leisure.Update(deltaTime, print);
-        Morale.Update(deltaTime, print);
-        Esteem.Update(deltaTime, print);
-        Visit.Update(deltaTime, VisitContext);
-        Duty(deltaTime);
+        { var t = Perf.Start(); Mechanic.Update(deltaTime, print); Perf.Stop("механики", t); }
+        { var t = Perf.Start(); Engineer.Update(deltaTime, print); Perf.Stop("инженеры", t); }
+        { var t = Perf.Start(); Navigator.Update(deltaTime, print); Perf.Stop("штурман", t); }
+        { var t = Perf.Start(); Security.Update(deltaTime, print); Perf.Stop("СБ", t); }
+        { var t = Perf.Start(); Captain.Update(deltaTime, print); Perf.Stop("капитан", t); }
+        { var t = Perf.Start(); Psychosis.Update(deltaTime, print); Perf.Stop("психоз", t); }
+        { var t = Perf.Start(); Readiness.Update(deltaTime, print); Perf.Stop("готовность", t); }
+        { var t = Perf.Start(); Suits.Update(deltaTime, print); Perf.Stop("скафандры", t); }
+        { var t = Perf.Start(); Payroll.Update(deltaTime, print); Perf.Stop("жалованье", t); }
+        { var t = Perf.Start(); Outfit.Update(deltaTime); Perf.Stop("форма", t); }
+        { var t = Perf.Start(); Wanted.Update(deltaTime, print); Perf.Stop("розыск", t); }
+        { var t = Perf.Start(); Rkkf.Update(deltaTime, print); Perf.Stop("РККФ", t); }
+        { var t = Perf.Start(); Treasury.Update(deltaTime, print); Perf.Stop("казна", t); }
+        { var t = Perf.Start(); Storm.Update(deltaTime, print); Perf.Stop("штурм", t); }
+        { var t = Perf.Start(); Sickbay.Update(deltaTime); Perf.Stop("раненые", t); }
+        { var t = Perf.Start(); Sobering.Update(deltaTime, print); Perf.Stop("вытрезвитель", t); }
+        { var t = Perf.Start(); Inspection.Update(deltaTime, print); Perf.Stop("досмотр", t); }
+        { var t = Perf.Start(); Staffing.Update(deltaTime, print); Perf.Stop("штат", t); }
+        { var t = Perf.Start(); Music.Update(deltaTime); Perf.Stop("музыка", t); }
+        { var t = Perf.Start(); Leisure.Update(deltaTime, print); Perf.Stop("досуг", t); }
+        { var t = Perf.Start(); Morale.Update(deltaTime, print); Perf.Stop("мораль", t); }
+        { var t = Perf.Start(); Esteem.Update(deltaTime, print); Perf.Stop("репутация", t); }
+        { var t = Perf.Start(); Visit.Update(deltaTime, VisitContext); Perf.Stop("стоянка", t); }
+        { var t = Perf.Start(); Duty(deltaTime); Perf.Stop("дежурство", t); }
 
         timer -= deltaTime;
         if (timer > 0) return;
         timer = Interval;
+        var tick = Perf.Start();
         var result = Tick();
+        Perf.Stop("снабжение медика", tick);
         if (result.Assigned) print(result.Message, Color.LightGreen);
     }
 

@@ -117,6 +117,7 @@ internal static class Ustav
     internal static void Pump()
     {
         var now = Timing.TotalTime;
+        if (digests.Count > 0)
         foreach (var (key, d) in digests.ToList())
         {
             if (now - d.At < DigestWait) continue;
