@@ -414,4 +414,51 @@
     <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
+  <!--
+    НИКИТАНДР — грузовое судно сепаратистов с передвижной фабрикаторной, их второй патруль: чем глубже биом, тем чаще вместо Капсуля (10% в первом, до 50% в последних).
+    Behaviour: PatrolVisit with faction separatists (inspection, arrests of those wanted by the separatists).
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="ntcsseparatistnikitandr"
+    tags="ntcspatrol,ntcsvisit"
+    faction="separatists"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Patrol"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir%/Rkkf/Subs/НИКИТАНДР.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="seppatrolcaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="seppatrolguard" minamount="5" maxamount="5"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="seppatrolcaptain">
+        <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolguard">
+        <Character identifier="separatistsecurityrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
+        <Character identifier="separatistsecuritygunner" from="combatmissionseparatistnpcs" preferreddifficulty="60"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,60,60"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
 </Missions>

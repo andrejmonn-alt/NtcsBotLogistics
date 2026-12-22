@@ -125,8 +125,8 @@ internal static class Rkkf
     internal static string? Diagnose()
     {
         var campaign = GameMain.GameSession?.Campaign;
-        if (campaign is null) return "не кампания";
-        if (campaign.GetFaction("rkkf".ToIdentifier()) is null)
+        if (campaign is null && !CoOp(GameMain.GameSession?.GameMode)) return "не кампания и не режим миссий";
+        if (campaign is not null && campaign.GetFaction("rkkf".ToIdentifier()) is null)
             return "фракция РККФ не загружена — файл Rkkf/factions.xml не прочитан (мод не переустановлен или пакет выключен)";
         if (!MissionPrefab.Prefabs.Any(m => m.Tags.Contains("rkkfencounter".ToIdentifier())))
             return "задания РККФ не загружены — файл Rkkf/missions.xml не прочитан";
@@ -163,20 +163,15 @@ internal static class Rkkf
         var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
         // The patrol of whoever holds this route: the separatists' Kapsul on their waters (either end theirs), else the Coalition's.
         var patrols = MissionPrefab.Prefabs.Where(m => m.Tags.Contains(PatrolTag)).ToList();
-        string FactionOf(MissionPrefab m) => m.ConfigElement.GetAttributeIdentifier("faction", "coalition".ToIdentifier()).Value.ToLowerInvariant();
         var holder = new[] { here, next }.Any(l => l.Faction?.Prefab.Identifier == "separatists") ? "separatists" : "coalition";
-        var patrol = patrols.FirstOrDefault(m => FactionOf(m) == holder) ?? patrols.FirstOrDefault(m => FactionOf(m) == "coalition");
+        var biome = BiomeIndex(route.Biome?.Identifier, route.Difficulty);
+        var patrol = PatrolOf(patrols, holder, biome);
         var patrolFaction = patrol is null ? "coalition" : FactionOf(patrol);
         if (prefabs.Count == 0 && patrol is null) return;
         if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || patrols.Contains(drawn)))
         {
             drawnFor = (here, next);
-            // Either the Coalition patrol or an RKKF sub, never both: the patrol on the campaign's first crossing, then on half of them.
-            // Someone wanted by the Coalition aboard: its patrol comes for him, always.
-            var takePatrol = patrol is not null && (!PatrolSeen || prefabs.Count == 0 || Wanted.AnyWanted(patrolFaction, Wanted.Hunted) || random.NextDouble() < PatrolChance);
-            var komarik = prefabs.FirstOrDefault(p => p.Identifier == "rkkfkomarik");
-            drawn = takePatrol && !(UnionCalled && komarik is not null && !Wanted.AnyWanted(patrolFaction, Wanted.Hunted)) ? patrol
-                : UnionCalled && komarik is not null ? komarik : PickRkkf(prefabs);
+            drawn = Draw(prefabs, patrols, patrol, patrolFaction, biome);
         }
         foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
         {
@@ -205,15 +200,163 @@ internal static class Rkkf
     /// <summary>The Profsoyuz announced it: on the next crossing the Komarik comes with union people.</summary>
     internal static bool UnionCalled;
 
-    /// <summary>The «Legat-3» is rare: one RKKF crossing in ten. The rest share the other nine equally.</summary>
-    private const double LegatChance = 0.10;
+    // ---------------------------------------------------------------- who sails where
 
-    private static MissionPrefab PickRkkf(List<MissionPrefab> prefabs)
+    private static string FactionOf(MissionPrefab m) => m.ConfigElement.GetAttributeIdentifier("faction", "coalition".ToIdentifier()).Value.ToLowerInvariant();
+
+    /// <summary>Biomes in their order down the map: 0 Cold Caverns … 5 the end zone.</summary>
+    private static readonly string[] BiomeOrder = ["coldcaverns", "europanridge", "theaphoticplateau", "thegreatsea", "hydrothermalwastes", "endzone"];
+
+    /// <summary>The biome's place in the order (by its identifier; else by the difficulty, about 17 points a biome).</summary>
+    internal static int BiomeIndex(Identifier? biome, float difficulty)
     {
-        var legat = prefabs.FirstOrDefault(p => p.Identifier == "rkkflegat");
-        var others = prefabs.Where(p => p != legat).ToList();
-        if (legat is null || others.Count == 0) return prefabs[random.Next(prefabs.Count)];
-        return random.NextDouble() < LegatChance ? legat : others[random.Next(others.Count)];
+        var i = biome is { } b ? Array.IndexOf(BiomeOrder, b.Value.ToLowerInvariant()) : -1;
+        return i >= 0 ? i : Math.Clamp((int)(difficulty / 17), 0, 5);
+    }
+
+    /// <summary>
+    /// The weight of each RKKF sub in each biome (Cold Caverns, Europan Ridge, Aphotic Plateau, Great Sea, Hydrothermal Wastes, end):
+    /// the Seimanus and the Komarik everywhere (most in the first biomes); the Profsoyuz from the second, most in the second and third;
+    /// the Zhuchara where Thalamus wrecks appear (from the Europan Ridge on); the Legat only in the last biomes.
+    /// </summary>
+    private static readonly Dictionary<string, int[]> Weights = new()
+    {
+        ["rkkfseimanus"] = [50, 40, 30, 25, 20, 15],
+        ["rkkfkomarik"] = [40, 30, 25, 20, 20, 15],
+        ["rkkfprofsoyuz"] = [0, 15, 15, 8, 6, 5],
+        ["rkkfzhuchara"] = [0, 8, 15, 15, 15, 10],
+        ["rkkflegat"] = [0, 0, 0, 5, 10, 15],
+    };
+
+    private static MissionPrefab PickRkkf(List<MissionPrefab> prefabs, int biome)
+    {
+        int W(MissionPrefab p) => Weights.TryGetValue(p.Identifier.Value, out var w) ? w[Math.Clamp(biome, 0, 5)] : 10;
+        var total = prefabs.Sum(W);
+        if (total <= 0) return prefabs[random.Next(prefabs.Count)];
+        var roll = random.Next(total);
+        foreach (var p in prefabs) { roll -= W(p); if (roll < 0) return p; }
+        return prefabs[^1];
+    }
+
+    /// <summary>The chance (%) that the separatists' patrol is the Nikitandr rather than the Kapsul-56B, by biome: more often further down.</summary>
+    private static readonly int[] NikitandrChance = [10, 20, 35, 45, 50, 50];
+
+    /// <summary>The patrol of the route's holder: the Coalition's, or the separatists' (Kapsul, or the bigger Nikitandr).</summary>
+    private static MissionPrefab? PatrolOf(List<MissionPrefab> patrols, string holder, int biome)
+    {
+        var theirs = patrols.Where(m => FactionOf(m) == holder).ToList();
+        if (theirs.Count == 0) theirs = patrols.Where(m => FactionOf(m) == "coalition").ToList();
+        if (theirs.Count == 0) return null;
+        var big = theirs.FirstOrDefault(m => m.Identifier == "ntcsseparatistnikitandr");
+        var small = theirs.Where(m => m != big).ToList();
+        if (big is not null && (small.Count == 0 || random.Next(100) < NikitandrChance[Math.Clamp(biome, 0, 5)])) return big;
+        return small.Count > 0 ? small[random.Next(small.Count)] : theirs[0];
+    }
+
+    /// <summary>
+    /// What sails this crossing. The campaign's first crossing: a shuttle of any power, drawn evenly — the Coalition's patrol boat,
+    /// the separatists' Kapsul-56B or the RKKF's Komarik. After that: the route holder's patrol on half the crossings (always when
+    /// someone it hunts is aboard), else an RKKF sub by the biome's weights (the Komarik for sure when the Profsoyuz called it).
+    /// </summary>
+    private static MissionPrefab? Draw(List<MissionPrefab> prefabs, List<MissionPrefab> patrols, MissionPrefab? patrol, string patrolFaction, int biome)
+    {
+        var komarik = prefabs.FirstOrDefault(p => p.Identifier == "rkkfkomarik");
+        if (!PatrolSeen)
+        {
+            PatrolSeen = true;
+            var shuttles = new[]
+            {
+                patrols.FirstOrDefault(m => m.Identifier == "ntcscoalitionpatrol"),
+                patrols.FirstOrDefault(m => m.Identifier == "ntcsseparatistpatrol"),
+                komarik,
+            }.OfType<MissionPrefab>().ToList();
+            if (shuttles.Count > 0) return shuttles[random.Next(shuttles.Count)];
+        }
+        var hunted = Wanted.AnyWanted(patrolFaction, Wanted.Hunted);
+        if (UnionCalled && komarik is not null && !hunted) return komarik;
+        var takePatrol = patrol is not null && (prefabs.Count == 0 || hunted || random.NextDouble() < PatrolChance);
+        return takePatrol ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
+    }
+
+    // ---------------------------------------------------------------- mission mode (not a campaign)
+
+    /// <summary>
+    /// The mission game mode has no route to put a sub on: on the server, as the mode is created, one visit is added to its missions,
+    /// drawn the same way (biome by the level difficulty chosen in the lobby; the holder of the waters by coin). The server then sends
+    /// the clients the mission list with it; the game's own check skips campaign-only missions there, so the client side adds it back
+    /// from that list (both sides must have the same missions, or the client is refused).
+    /// </summary>
+    private static HarmonyLib.Harmony? missionHarmony;
+
+    internal static void UnpatchMissionMode() => missionHarmony?.UnpatchSelf();
+
+    /// <summary>The co-op mission mode (the game's class is internal: known by its name).</summary>
+    internal static bool CoOp(object? mode) => mode?.GetType().Name == "CoOpMode";
+
+    internal static void PatchMissionMode()
+    {
+        try
+        {
+            var harmony = missionHarmony ??= new HarmonyLib.Harmony("ntcs.logistics.missionmode");
+            // MissionMode is internal to the game: reached by name.
+            var modeType = HarmonyLib.AccessTools.TypeByName("Barotrauma.MissionMode");
+            if (modeType is null) return;
+            var byTypes = HarmonyLib.AccessTools.Constructor(modeType, new[] { typeof(GameModePreset), typeof(IEnumerable<Identifier>), typeof(string) });
+            var byPrefabs = HarmonyLib.AccessTools.Constructor(modeType, new[] { typeof(GameModePreset), typeof(IEnumerable<MissionPrefab>) });
+#if SERVER
+            if (byTypes is not null) harmony.Patch(byTypes, postfix: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(ServerMissionMode)));
+            if (byPrefabs is not null) harmony.Patch(byPrefabs, postfix: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(ServerMissionModePrefabs)));
+#else
+            if (byPrefabs is not null) harmony.Patch(byPrefabs, postfix: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(ClientMissionMode)));
+#endif
+        }
+        catch (Exception ex) { Log($"РККФ: режим миссий не подключён — {ex.GetType().Name}: {ex.Message}", Color.Red); }
+    }
+
+    private static List<Mission>? MissionsOf(object mode) =>
+        HarmonyLib.AccessTools.Field(HarmonyLib.AccessTools.TypeByName("Barotrauma.MissionMode"), "missions")?.GetValue(mode) as List<Mission>;
+
+    private static void Add(object mode, MissionPrefab prefab)
+    {
+        if (MissionsOf(mode) is not { } list || list.Any(m => m.Prefab == prefab)) return;
+        var session = GameMain.GameSession;
+        Location[] locations = { session?.StartLocation!, session?.EndLocation! };
+        list.Add(prefab.Instantiate(locations, Submarine.MainSub));
+    }
+
+    private static void ServerMissionMode(object __instance) => AddVisit(__instance);
+    private static void ServerMissionModePrefabs(object __instance, IEnumerable<MissionPrefab> missionPrefabs)
+    {
+        if (missionPrefabs.Any(IsVisit)) { foreach (var p in missionPrefabs.Where(IsVisit)) Guard(() => Add(__instance, p)); }
+        else AddVisit(__instance);
+    }
+    private static void ClientMissionMode(object __instance, IEnumerable<MissionPrefab> missionPrefabs)
+    {
+        foreach (var p in missionPrefabs.Where(IsVisit).ToList()) Guard(() => Add(__instance, p));
+    }
+
+    private static void AddVisit(object mode)
+    {
+        Guard(() =>
+        {
+            if (!CoOp(mode)) return;   // PvP: two crews, no third party
+            var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
+            var patrols = MissionPrefab.Prefabs.Where(m => m.Tags.Contains(PatrolTag)).ToList();
+            var difficulty = GameMain.NetworkMember?.ServerSettings?.SelectedLevelDifficulty ?? 30;
+            var biome = BiomeIndex(null, difficulty);
+            var holder = random.Next(2) == 0 ? "separatists" : "coalition";
+            var patrol = PatrolOf(patrols, holder, biome);
+            var pick = patrol is not null && random.NextDouble() < PatrolChance ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
+            if (pick is null) return;
+            Add(mode, pick);
+            Log($"режим миссий: на уровень добавлена подлодка ({pick.Identifier}), биом {biome + 1}", Color.LightBlue);
+        });
+    }
+
+    private static void Guard(Action a)
+    {
+        try { a(); }
+        catch (Exception ex) { Log($"РККФ: режим миссий — ошибка {ex.GetType().Name}: {ex.Message}", Color.Red); }
     }
 
     /// <summary>The console output (set on every update), for messages from event handlers.</summary>
@@ -229,7 +372,9 @@ internal static class Rkkf
         tick = 0;
         PrepareRoute(deltaTime);
         Practice.Update(deltaTime);
-        if (GameMain.GameSession?.Campaign is null || Submarine.MainSub is null || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
+        // A campaign, or the co-op mission mode (it gets its visit added when the mode is created).
+        if (GameMain.GameSession is not { } gs || (gs.Campaign is null && !CoOp(gs.GameMode)) || Submarine.MainSub is null
+            || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
             return;
         roundTime += deltaTime;
         if (!diagnosed && roundTime > 20)

@@ -57,6 +57,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         StartMedicine();
         Suits.Patch();
         Wanted.Patch();
+        Rkkf.PatchMissionMode();
         try
         {
             console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | storm [start/stop] | auto on/off | stop — логистика ботов",
@@ -135,6 +136,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     {
         Suits.Unpatch();
         Wanted.Unpatch();
+        try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
         try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }
         medicine = null;
         Safe("unload", () =>

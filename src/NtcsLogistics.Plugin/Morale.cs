@@ -52,6 +52,13 @@ internal static class Morale
 
     internal static int Fear(Character c, string kind) => sailors.TryGetValue(c.Name, out var s) ? s.Fears.GetValueOrDefault(kind) : 0;
 
+    private static readonly Dictionary<ushort, float> submerged = new();
+
+    /// <summary>Wears a diving suit or at least a mask (anything tagged for diving, on the head or the body).</summary>
+    private static bool Suited(Character c) =>
+        c.Inventory?.GetItemInLimbSlot(InvSlotType.OuterClothes)?.HasTag("diving".ToIdentifier()) == true
+        || c.Inventory?.GetItemInLimbSlot(InvSlotType.Head)?.HasTag("diving".ToIdentifier()) == true;
+
     internal static int FearTotal(Character c) => sailors.TryGetValue(c.Name, out var s) ? s.Fears.Values.Sum() : 0;
 
     /// <summary>A husk came close to him.</summary>
@@ -62,7 +69,7 @@ internal static class Morale
     /// <summary>How much each experience strains a man.</summary>
     private static readonly Dictionary<string, float> Strain = new()
     {
-        ["flood"] = 15, ["outside"] = 20, ["fire"] = 10, ["burn"] = 5, ["wounded"] = 10, ["knockedout"] = 10, ["neardeath"] = 25,
+        ["flood"] = 8, ["drowning"] = 25, ["outside"] = 20, ["fire"] = 10, ["burn"] = 5, ["wounded"] = 10, ["knockedout"] = 10, ["neardeath"] = 25,
         ["husk"] = 15, ["huskseen"] = 10, ["killed"] = 10, ["arrested"] = 5, ["monsters"] = 10,
     };
 
@@ -148,7 +155,7 @@ internal static class Morale
         if (s.Events.Count > 8) s.Events.RemoveAt(0);
         var fear = kind switch
         {
-            "flood" => ("water", 0.4), "outside" => ("outside", 0.6), "fire" or "burn" => ("fire", 0.4), "monsters" => ("monsters", 0.25),
+            "flood" => ("water", 0.1), "drowning" => ("water", 0.7), "outside" => ("outside", 0.6), "fire" or "burn" => ("fire", 0.4), "monsters" => ("monsters", 0.25),
             "husk" => ("husk", 0.5), "huskseen" => ("husk", 0.35), _ => (null, 0.0),
         };
         if (fear.Item1 is { } f && random.NextDouble() < fear.Item2)
@@ -168,7 +175,14 @@ internal static class Morale
             var s = Of(c);
             var hull = c.CurrentHull;
             var monster = Character.CharacterList.FirstOrDefault(m => !m.IsDead && !m.IsHuman && m.IsHostile() && Vector2.Distance(m.WorldPosition, c.WorldPosition) < 1500);
-            if (hull is { WaterPercentage: > 70 } && c.AnimController.HeadInWater) Note(c, "flood", hull.DisplayName.Value, print);
+            // Under water without a suit for 3 s or more (a flooded room, or swimming out bare): that is what makes a man afraid of
+            // water. In a suit, a flooded room is only a strain.
+            if (c.AnimController.HeadInWater && (hull is null || hull.WaterPercentage > 70))
+            {
+                if (Suited(c)) { if (hull is not null) Note(c, "flood", hull.DisplayName.Value, print); }
+                else if ((submerged[c.ID] = submerged.GetValueOrDefault(c.ID) + 2) >= 3) Note(c, "drowning", hull?.DisplayName.Value ?? "за бортом", print);
+            }
+            else submerged.Remove(c.ID);
             if (hull is null && now - c.LastDamageTime < 3 && c.LastAttacker is { IsHuman: false }) Note(c, "outside", c.LastAttacker.DisplayName, print);
             if (hull is { FireSources.Count: > 0 }) Note(c, "fire", hull.DisplayName.Value, print);
             if (Blood.Strength(c, "burn") > 20) Note(c, "burn", "", print);

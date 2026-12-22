@@ -277,6 +277,8 @@ internal static class Ledger
     /// </summary>
     internal static bool CheckCampaign()
     {
+        // Not a campaign (the mission mode): every round is a new crew — no memory carried over.
+        if (GameMain.GameSession is { Campaign: null }) { Load(null); Campaign = null; return true; }
         if (GameMain.GameSession?.Campaign is not { } c || ReferenceEquals(c, Campaign)) return false;
         Load(null);
         Campaign = c;
