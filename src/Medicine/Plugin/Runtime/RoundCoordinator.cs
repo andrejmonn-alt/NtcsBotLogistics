@@ -630,9 +630,13 @@ internal sealed class RoundCoordinator
     private bool StillNeeded(AssignmentKey key) =>
         Entity.FindEntityByID((ushort)key.PatientId) is Character { Removed: false } patient && NeedsCare(patient);
 
+    /// <summary>NTCS Bot Logistics: a treatment ended (medic id, patient id, outcome) — the crew's opinion of the medic hears of it.</summary>
+    internal static Action<int, int, SessionOutcome>? Ended;
+
     private void Close(TreatmentSession session, SessionOutcome outcome)
     {
         session.Outcome = outcome;
+        try { Ended?.Invoke(session.Key.MedicId, session.Key.PatientId, outcome); } catch { /* never break the medic over it */ }
         Reservations.ReleaseAll(session.Key);
         if (Entity.FindEntityByID((ushort)session.Key.MedicId) is Character medic)
         {

@@ -50,6 +50,23 @@ internal static class Esteem
     private static Dictionary<string, float> Map(Dictionary<string, Dictionary<string, float>> d, string who) =>
         d.TryGetValue(who, out var m) ? m : d[who] = new();
 
+    static Esteem() => NtcsBotAi.RoundCoordinator.Ended += OnTreated;
+
+    /// <summary>
+    /// A medic finished with a patient: +1 for treating him (wounds dressed, bones set — up to +5 a round), +2 for a surgery carried
+    /// out (up to +10). A session that found nothing to do, or a medic tending himself, earns nothing.
+    /// </summary>
+    private static void OnTreated(int medicId, int patientId, NtcsBotAi.SessionOutcome outcome)
+    {
+        if (outcome.Kind != NtcsBotAi.OutcomeKind.Completed || medicId == patientId || !Logistics.RunsAi) return;
+        if (Entity.FindEntityByID((ushort)medicId) is not Character medic || Entity.FindEntityByID((ushort)patientId) is not Character patient) return;
+        if (!medic.IsOurCrew() || !patient.IsOurCrew() || patient.IsDead) return;
+        if (outcome.Reason.StartsWith("surgery completed"))
+            Deed(medic, 2, "surgery", $"прооперировал {patient.Name}", patient.WorldPosition, cap: 10, about: patient.Name);
+        else if (outcome.Reason == "completed")
+            Deed(medic, 1, "treat", $"подлатал {patient.Name}", patient.WorldPosition, cap: 5, about: patient.Name);
+    }
+
     internal static float Of(string observer, string subject) => opinion.TryGetValue(observer, out var m) ? m.GetValueOrDefault(subject) : 0;
 
     /// <summary>A personal change of heart, felt at once (a gift, a theft from him).</summary>
