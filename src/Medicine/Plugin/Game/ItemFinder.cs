@@ -98,7 +98,29 @@ internal static class ItemFinder
     internal static Character? Holder(Item item) => item.GetRootInventoryOwner() as Character;
 
     /// <summary>Gives the item to the medic: in the hands if possible, otherwise in a free slot.</summary>
-    internal static bool TakeItem(Character medic, Item item) => medic.Inventory.TryPutItem(item, medic, Hands) || StoreItem(medic, item);
+    internal static bool TakeItem(Character medic, Item item) =>
+        medic.Inventory.TryPutItem(item, medic, Hands) || StoreItem(medic, item) || MakeRoom(medic, item) && StoreItem(medic, item);
+
+    /// <summary>
+    /// NTCS Bot Logistics: hands and pockets full. Drops one thing that is not medicine (a tool, junk, a weapon left over), or else a
+    /// spare of medicine he carries twice, to take what the patient needs. Before, the medic stood beside a dying navigator for two
+    /// minutes failing every second to pick up a tank or a blood bag — «could not take the item safely», «content unreachable».
+    /// </summary>
+    private static bool MakeRoom(Character medic, Item wanted)
+    {
+        if (medic.Inventory is not { } inv) return false;
+        var loose = inv.AllItems.Distinct()
+            .Where(i => i != wanted && i.ParentInventory == inv && !medic.HasEquippedItem(i)
+                && !i.HasTag("identitycard".ToIdentifier()) && !i.HasTag(Tags.HeavyDivingGear) && !i.HasTag(Tags.LightDivingGear)
+                && inv.FindIndex(i) is var at and >= 0 && at < inv.SlotTypes.Length && inv.SlotTypes[at] == InvSlotType.Any)
+            .ToList();
+        bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical);
+        var drop = loose.Where(i => !Medical(i)).OrderBy(i => i.Prefab.DefaultPrice?.Price ?? 0).FirstOrDefault()
+            ?? loose.Where(i => loose.Count(o => o.Prefab == i.Prefab) > 1).FirstOrDefault();
+        if (drop is null) return false;
+        drop.Drop(medic);
+        return true;
+    }
 
     /// <summary>
     /// Stores the item in a free inventory slot (not the hands). The game refuses the insertion without the list of allowed slots:

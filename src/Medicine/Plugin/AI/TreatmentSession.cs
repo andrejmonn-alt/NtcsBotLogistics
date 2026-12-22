@@ -17,6 +17,9 @@ internal sealed class TreatmentSession(AssignmentKey key)
     internal AssignmentKey Key { get; } = key;
     internal int Generation;
     internal SessionStep Step = SessionStep.Approach;
+    /// <summary>NTCS Bot Logistics: failed item picks in a row (any item), and when the run began.</summary>
+    internal int FailedPicks;
+    internal double FailedPicksSince;
     internal double StepStartedAt;
 
     /// <summary>Smallest distance band (100 units) already reached in this mandate.</summary>

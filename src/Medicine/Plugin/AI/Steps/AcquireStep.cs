@@ -28,6 +28,10 @@ internal sealed class AcquireStep : IStepHandler
 
     public void Enter(StepContext ctx) { }
 
+    private const int StuckPicks = 6;
+    private const double StuckWindowSeconds = 20;
+    private const double StuckPenaltySeconds = 60;
+
     public StepResult Tick(StepContext ctx)
     {
         var session = ctx.Session;
@@ -318,6 +322,21 @@ internal sealed class AcquireStep : IStepHandler
     /// <summary>Drops the choice; the problematic item leaves this medic's options for 30 s.</summary>
     private static StepResult Reselect(StepContext ctx, string reason, Item? badItem)
     {
+        // NTCS Bot Logistics: a rescuer who keeps failing to get any item (every second, item after item) gives the patient up to the
+        // next one: before, the security man who was saving the navigator was replaced by the medic, who then failed to pick up anything
+        // for two minutes — and dispatch handed the patient back to him twice more.
+        if (badItem is not null)
+        {
+            var s = ctx.Session;
+            if (s.FailedPicks == 0 || ctx.Now - s.FailedPicksSince > StuckWindowSeconds) { s.FailedPicks = 0; s.FailedPicksSince = ctx.Now; }
+            if (++s.FailedPicks >= StuckPicks)
+            {
+                ctx.Round.Failures.Remember(FailureMemory.UnreachableItem(ctx.Medic.ID, badItem.ID), ctx.Now, FailureMemory.TtlSeconds);
+                ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, StuckPenaltySeconds);
+                ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"stuck: {s.FailedPicks} items failed in a row ({reason}) — handing the patient over");
+                return StepResult.Fail("stuck fetching items");
+            }
+        }
         if (badItem is not null)
         {
             ctx.Round.Failures.Remember(FailureMemory.UnreachableItem(ctx.Medic.ID, badItem.ID), ctx.Now, FailureMemory.TtlSeconds);
