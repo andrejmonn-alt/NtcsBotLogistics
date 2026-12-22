@@ -159,8 +159,11 @@ internal static class Wanted
             var wasSeen = seen;
             taking = null;
             seen = false;
-            if (__state || item is null || !item.StolenDuringRound || wasSeen || !Logistics.RunsAi) return;
+            if (__state || item is null || !item.StolenDuringRound || !Logistics.RunsAi) return;
             if (thief is null || thief.IsBot || !thief.IsOurCrew() || !praised.Add(item.ID)) return;
+            // Seen or not: a convinced crewmate near scolds a theft from the outpost he stands for.
+            Barter.Row(thief, thief.WorldPosition, item.Name);
+            if (wasSeen) return;
             Log($"кража без свидетелей: {thief.Name} — «{item.Name}», со станции никто не видел", Color.LightGreen);
             Esteem.Deed(thief, 2, "loot", $"тихо раздобыл на станции «{item.Name}» для экипажа", cap: 8);
         }

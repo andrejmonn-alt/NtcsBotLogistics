@@ -265,6 +265,7 @@ internal static class Ledger
         Esteem.Save(element);
         Moods.Save(element);
         Collective.Save(element);
+        Barter.Save(element);
         Wanted.Save(element);
         Rkkf.Save(element);
         save.Add(element);
@@ -304,6 +305,7 @@ internal static class Ledger
         Esteem.Load(element);
         Moods.Load(element);
         Collective.Load(element);
+        Barter.Load(element);
         Wanted.Load(element);
         Rkkf.Load(element);
     }

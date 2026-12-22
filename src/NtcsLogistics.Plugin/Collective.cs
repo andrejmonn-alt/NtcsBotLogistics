@@ -764,8 +764,75 @@ internal static class Collective
     private static float swapTimer = 120, pilferTimer = 30;
     private static readonly HashSet<string> pilferedThisStop = new();
 
+    private static float staleTimer = 60, proposeTimer = 200;
+
+    /// <summary>Goods kept three rounds unused: a medicine goes to the medic, anything else into the deconstructor.</summary>
+    private static void Stale(float step)
+    {
+        staleTimer -= step;
+        if (staleTimer > 0) return;
+        staleTimer = 60;
+        if (Barter.Stale() is not var (bot, item) || bot.AIController is not HumanAIController ai) return;
+        if (Barter.Medical(item) && Crew().FirstOrDefault(c => c.HasJob("medicaldoctor") && c != bot && Able(c) && c.Inventory is not null) is { } medic)
+        {
+            var obj = new GatherObjective(bot, ai.ObjectiveManager, null, medic, priority: 15, maxTime: 90);
+            obj.OnArrive = () =>
+            {
+                if (item.Removed || item.GetRootInventoryOwner() != bot) return;
+                if (medic.Inventory.TryPutItem(item, medic, CharacterInventory.AnySlot))
+                {
+                    bot.Speak($"Доктор {medic.Name}, держите «{item.Name}» — у меня без дела лежит.", identifier: $"ntcslogistics.tomedic.{bot.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+                    log($"мена: {bot.Name} сдал медику «{item.Name}» — три рейса без дела", null);
+                }
+                obj.ReleaseAt(Timing.TotalTime + 5);
+            };
+            ai.ObjectiveManager.AddObjective(obj);
+            return;
+        }
+        if (Item.ItemList.FirstOrDefault(i => i.Submarine == Submarine.MainSub && i.GetComponent<Barotrauma.Items.Components.Deconstructor>() is not null) is not { } machine) return;
+        var go = new GatherObjective(bot, ai.ObjectiveManager, machine.CurrentHull, null, priority: 15, maxTime: 90);
+        go.OnArrive = () =>
+        {
+            var dec = machine.GetComponent<Barotrauma.Items.Components.Deconstructor>();
+            if (item.Removed || item.GetRootInventoryOwner() != bot || dec?.InputContainer?.Inventory is not { } input) return;
+            if (input.TryPutItem(item, bot))
+            {
+                dec.SetActive(true, bot, createNetworkEvent: true);
+                bot.Speak($"«{item.Name}» три рейса без дела валяется — на разбор.", identifier: $"ntcslogistics.todecon.{bot.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+                log($"мена: {bot.Name} отправил «{item.Name}» в деконструктор — три рейса без дела", null);
+            }
+            go.ReleaseAt(Timing.TotalTime + 5);
+        };
+        ai.ObjectiveManager.AddObjective(go);
+    }
+
+    /// <summary>Now and then a bot walks up to a player and offers a swap; he waits 15 s for something in his inventory.</summary>
+    private static void Propose(List<Character> bots, float step)
+    {
+        proposeTimer -= step;
+        if (proposeTimer > 0) return;
+        proposeTimer = 180 + random.Next(180);
+        var players = Crew().Where(c => !c.IsBot && Able(c)).ToList();
+        foreach (var b in bots.Where(b => Able(b) && Morale.Free(b)).OrderBy(_ => random.Next()))
+        {
+            var p = players.Where(p => p.Submarine == b.Submarine && Of(b, p) > -10).OrderBy(_ => random.Next()).FirstOrDefault();
+            if (p is null || Barter.Offerable(b) is not { } item || b.AIController is not HumanAIController ai) continue;
+            var obj = new GatherObjective(b, ai.ObjectiveManager, null, p, priority: 16, maxTime: 60);
+            obj.OnArrive = () =>
+            {
+                if (item.Removed || item.GetRootInventoryOwner() != b) return;
+                Barter.Propose(b, p, item);
+                obj.ReleaseAt(Timing.TotalTime + 17);   // stands by while he waits
+            };
+            ai.ObjectiveManager.AddObjective(obj);
+            return;
+        }
+    }
+
     private static void Swaps(List<Character> bots, bool atStop, float step)
     {
+        Stale(step);
+        Propose(bots, step);
         swapTimer -= step;
         if (swapTimer > 0 || Morale.Busy) return;
         swapTimer = atStop ? 70 + random.Next(60) : 150 + random.Next(120);
@@ -784,7 +851,8 @@ internal static class Collective
         if (pilferTimer > 0) return;
         pilferTimer = 40 + random.Next(40);
         if (bots.Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is PilferObjective))) return;
-        var thief = bots.Where(b => Able(b) && Morale.Free(b) && !pilferedThisStop.Contains(b.Name) && b.Inventory is not null).OrderBy(_ => random.Next()).FirstOrDefault();
+        var thief = bots.Where(b => Able(b) && Morale.Free(b) && !pilferedThisStop.Contains(b.Name) && b.Inventory is not null && Barter.Willing(b))
+            .OrderBy(_ => random.Next()).FirstOrDefault();
         if (thief is null || random.NextDouble() > 0.35) return;
         pilferedThisStop.Add(thief.Name);
         if (Barter.Loot(thief) is not { } item || thief.AIController is not HumanAIController ai) return;

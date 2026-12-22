@@ -56,6 +56,12 @@ internal static class Barter
     {
         log = print;
         Detentions();
+        foreach (var (key, p) in proposals.ToList())
+        {
+            if (Timing.TotalTime < p.Until) continue;
+            proposals.Remove(key);
+            if (!p.Bot.IsDead) Say(p.Bot, P(NoDeal, p.Player.Name));
+        }
         foreach (var offer in pending.Where(p => Timing.TotalTime - p.At > 2).ToList())
         {
             pending.Remove(offer);
@@ -133,6 +139,18 @@ internal static class Barter
         ratio += cs >= 40 ? 0.1 : cs <= -30 ? -0.1 : 0;
         if (op >= 0 && random.NextDouble() < 0.1) ratio *= 1.3;   // now and then, generosity
         var target = value * ratio;
+        // He came to offer something himself: that thing, if what he was given is worth it.
+        if (proposals.Remove((bot.ID, giver.ID), out var asked) && !asked.Item.Removed && asked.Item.GetRootInventoryOwner() == bot
+            && Price(asked.Item) <= value * (ratio + 0.4))
+        {
+            if (giver.Inventory is null || !giver.Inventory.TryPutItem(asked.Item, giver, CharacterInventory.AnySlot)) asked.Item.Drop(bot);
+            foreach (var i in items) Acquired(bot, i);
+            Release(asked.Item, bot);
+            Say(bot, P(Fair, giver.Name, asked.Item.Name));
+            Esteem.Adjust(bot.Name, giver.Name, 2);
+            log($"мена по предложению {bot.Name}: {giver.Name} дал «{what}» ({value} мк) — получил «{asked.Item.Name}» ({Price(asked.Item)} мк)", Color.LightGreen);
+            return;
+        }
         var best = bot.Inventory.AllItems.Distinct().Where(i => !items.Contains(i) && Spare(bot, i) && Price(i) > 0
                 && Price(i) >= value * 0.4 && Price(i) <= value * 1.6)
             .OrderBy(i => Math.Abs(Price(i) - target)).FirstOrDefault();
@@ -144,10 +162,86 @@ internal static class Barter
             return;
         }
         if (giver.Inventory is null || !giver.Inventory.TryPutItem(best, giver, CharacterInventory.AnySlot)) best.Drop(bot);
+        foreach (var i in items) Acquired(bot, i);
         var share = Price(best) / (float)Math.Max(1, value);
         Say(bot, P(share > 1.1f ? Generous : share < 0.85f ? Stingy : Fair, giver.Name, best.Name));
         Esteem.Adjust(bot.Name, giver.Name, 2);
         log($"мена: {giver.Name} дал {bot.Name} «{what}» ({value} мк) — получил «{best.Name}» ({Price(best)} мк, отношение {op:0})", Color.LightGreen);
+    }
+
+    // ---------------------------------------------------------------- goods that do not move
+
+    /// <summary>
+    /// What bots got by barter or pilfering, and for how many rounds each has lain unused in their pockets (by man and kind of thing,
+    /// kept in the save). After three rounds a medicine goes to the medic and anything else to the deconstructor.
+    /// </summary>
+    private static readonly Dictionary<(string Bot, string Item), int> goods = new();
+
+    internal static void Acquired(Character bot, Item item)
+    {
+        if (bot.IsBot) goods[(bot.Name, item.Prefab.Identifier.Value)] = 0;
+    }
+
+    private static void Release(Item item, Character from) => goods.Remove((from.Name, item.Prefab.Identifier.Value));
+
+    /// <summary>A new round: one more round for every thing still in the same pockets; the rest are struck off.</summary>
+    internal static void NewRound()
+    {
+        foreach (var key in goods.Keys.ToList())
+        {
+            var bot = Character.CharacterList.FirstOrDefault(c => c.Name == key.Bot && !c.IsDead);
+            if (bot?.Inventory?.FindItemByIdentifier(key.Item.ToIdentifier(), recursive: true) is null) goods.Remove(key);
+            else goods[key]++;
+        }
+    }
+
+    /// <summary>A thing a bot has kept unused for three rounds or more (the oldest first), or null.</summary>
+    internal static (Character Bot, Item Item)? Stale()
+    {
+        foreach (var ((name, id), rounds) in goods.OrderByDescending(g => g.Value))
+        {
+            if (rounds < 3) break;
+            var bot = Character.CharacterList.FirstOrDefault(c => c.Name == name && c.IsBot && !c.IsDead && !c.IsIncapacitated);
+            var item = bot?.Inventory?.FindItemByIdentifier(id.ToIdentifier(), recursive: true);
+            goods.Remove((name, id));
+            if (bot is not null && item is not null) return (bot, item);
+        }
+        return null;
+    }
+
+    /// <summary>A thing a bot can offer (his trade goods first).</summary>
+    internal static Item? Offerable(Character bot) =>
+        bot.Inventory?.AllItems.Distinct().Where(i => Spare(bot, i) && Price(i) > 0 && !Moods.Treat(i))
+            .OrderByDescending(i => goods.ContainsKey((bot.Name, i.Prefab.Identifier.Value)) ? 1 : 0).ThenBy(_ => random.Next()).FirstOrDefault();
+
+    internal static bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical);
+
+    internal static void Save(System.Xml.Linq.XElement root)
+    {
+        var el = new System.Xml.Linq.XElement("barter");
+        foreach (var ((bot, item), rounds) in goods)
+            el.Add(new System.Xml.Linq.XElement("goods", new System.Xml.Linq.XAttribute("bot", bot), new System.Xml.Linq.XAttribute("item", item), new System.Xml.Linq.XAttribute("rounds", rounds)));
+        root.Add(el);
+    }
+
+    internal static void Load(System.Xml.Linq.XElement? root)
+    {
+        goods.Clear();
+        proposals.Clear();
+        foreach (var g in root?.Element("barter")?.Elements("goods") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
+            goods[((string?)g.Attribute("bot") ?? "", (string?)g.Attribute("item") ?? "")] = (int?)g.Attribute("rounds") ?? 0;
+    }
+
+    // ---------------------------------------------------------------- a bot offers a player
+
+    private static readonly Dictionary<(ushort Bot, ushort Player), (Character Bot, Character Player, Item Item, double Until)> proposals = new();
+
+    /// <summary>The bot has come up to the player: says what he offers and waits 15 s for something in exchange.</summary>
+    internal static void Propose(Character bot, Character player, Item item)
+    {
+        proposals[(bot.ID, player.ID)] = (bot, player, item, Timing.TotalTime + 15);
+        Say(bot, P(OfferPlayer, player.Name, item.Name));
+        log($"мена: {bot.Name} предлагает {player.Name} «{item.Name}» — ждёт 15 с", null);
     }
 
     // ---------------------------------------------------------------- between bots
@@ -181,6 +275,8 @@ internal static class Barter
         // Each takes the other's thing: whoever has no room keeps his own.
         if (!b.Inventory.TryPutItem(offer, b, CharacterInventory.AnySlot)) { Say(b, "Некуда мне класть, извини.", 3); return true; }
         if (!a.Inventory.TryPutItem(back, a, CharacterInventory.AnySlot)) back.Drop(b);
+        Release(offer, a); Release(back, b);
+        Acquired(b, offer); Acquired(a, back);
         var share = Price(back) / (float)Math.Max(1, value);
         Say(b, P(share > 1.1f ? Generous : share < 0.85f ? Stingy : Fair, a.Name, back.Name), 3);
         Esteem.Adjust(a.Name, b.Name, 1);
@@ -195,13 +291,32 @@ internal static class Barter
     /// Something small worth taking at the outpost, where none of its people stand near: in an open container (not a locked or secure
     /// one), cheap (10–200 mk), something one can pick up.
     /// </summary>
+    /// <summary>Whose the outpost is (at a stop): "separatists", "coalition", … or "".</summary>
+    internal static string OutpostFaction() =>
+        GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value.ToLowerInvariant() ?? "";
+
+    /// <summary>
+    /// Whether his convictions let him steal here: a separatist never steals from the separatists; an RKKF man neither from the
+    /// separatists nor from the RKKF. A medic never steals at all.
+    /// </summary>
+    internal static bool Willing(Character bot)
+    {
+        if (bot.HasJob("medicaldoctor")) return false;
+        var side = Morale.Of(bot).Side;
+        var here = OutpostFaction();
+        return !(side == "separatists" && here == "separatists") && !(side == "rkkf" && here is "separatists" or "rkkf");
+    }
+
     internal static Item? Loot(Character bot)
     {
         if (Level.Loaded?.Type != LevelData.LevelType.Outpost && !Outpost.Docked()) return null;
         var locals = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.TeamID == CharacterTeamType.FriendlyNPC && c.Submarine is { Info.IsOutpost: true }).ToList();
+        // An officer of the guard, now and then (10%): a weapon from a locked rack or safe.
+        var guns = bot.HasJob("securityofficer") && random.NextDouble() < 0.1;
         return Item.ItemList.Where(i => !i.Removed && i.Submarine is { Info.IsOutpost: true } && i.ParentInventory is ItemInventory { Owner: Item box }
-                && !box.HasTag("locked".ToIdentifier()) && !box.HasTag("secure".ToIdentifier()) && i.GetComponent<Pickable>() is not null
-                && (i.Prefab.DefaultPrice?.Price ?? 0) is >= 10 and <= 200 && !box.NonInteractable
+                && (guns ? i.GetComponent<RangedWeapon>() is not null || i.Components.Any(c => c.GetType().Name == "MeleeWeapon")
+                         : !box.HasTag("locked".ToIdentifier()) && !box.HasTag("secure".ToIdentifier()) && (i.Prefab.DefaultPrice?.Price ?? 0) is >= 10 and <= 200)
+                && i.GetComponent<Pickable>() is not null && !box.NonInteractable
                 && !locals.Any(l => Vector2.Distance(l.WorldPosition, box.WorldPosition) < 700))
             .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, bot.WorldPosition) + random.Next(4_000_000))
             .FirstOrDefault();
@@ -313,6 +428,50 @@ internal static class Barter
         "{0}, махнёмся? У меня «{1}».", "Слушай, {0}, тебе «{1}» не нужно? Поменяю.", "{0}, глянь — «{1}». Что дашь?",
         "Есть «{1}», {0}. Меняю на что-нибудь полезное.",
     ];
+    private static readonly string[] OfferPlayer =
+    [
+        "{0}, есть дело. У меня «{1}» — махнёмся? Положи мне что-нибудь, жду пятнадцать секунд.",
+        "Слушай, {0}, не нужна «{1}»? Давай меняться — клади, что не жалко. Пятнадцать секунд.",
+        "{0}, глянь: «{1}». Отдам за что-нибудь стоящее. Думай быстро.",
+    ];
+    private static readonly string[] NoDeal = ["Не хочешь — как хочешь, {0}.", "Ну и ладно. Другого найду.", "Эх, {0}... Упустил ты своё счастье."];
+
+    /// <summary>Someone of ours stole at an outpost his convictions protect: an ideological row with the thief.</summary>
+    internal static void Row(Character thief, Vector2 where, string what)
+    {
+        var here = OutpostFaction();
+        var accuser = Character.CharacterList.Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c != thief && c.IsOurCrew()
+                && Vector2.Distance(c.WorldPosition, where) < 1500
+                && (Morale.Of(c).Side == "separatists" && here == "separatists" || Morale.Of(c).Side == "rkkf" && here is "separatists" or "rkkf"))
+            .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, where)).FirstOrDefault();
+        if (accuser is null) return;
+        var red = Morale.Of(accuser).Side == "rkkf";
+        var script = new List<(Character, string)> { (accuser, P(red ? RowRed : RowSep, thief.Name, what)) };
+        if (thief.IsBot) script.Add((thief, P(RowReply, accuser.Name)));
+        script.Add((accuser, P(red ? RowRed2 : RowSep2, thief.Name)));
+        if (thief.IsBot) script.Add((thief, P(RowReply2, accuser.Name)));
+        Morale.Play(script, $"ссора из-за кражи у {here}: {accuser.Name} и {thief.Name}", log);
+        Esteem.Adjust(accuser.Name, thief.Name, -6);
+        if (thief.IsBot) Esteem.Adjust(thief.Name, accuser.Name, -3);
+    }
+
+    private static readonly string[] RowRed =
+    [
+        "{0}, ты что творишь?! Это союзники! У трудящихся станции воруешь «{1}»?!", "{0}, положи «{1}» на место! Мы с ними за одно дело!",
+        "Ты обворовываешь товарищей, {0}! Так и до Коалиции недалеко!",
+    ];
+    private static readonly string[] RowRed2 =
+    [
+        "Классовая солидарность для тебя пустой звук, {0}?", "Позор, {0}. Своих не грабят.", "Ещё раз — и разговор будет на собрании, {0}.",
+    ];
+    private static readonly string[] RowSep =
+    [
+        "{0}, это наша станция! Наши люди! Положи «{1}»!", "Ты у кого крадёшь, {0}?! У своих?!", "{0}, «{1}» — не твоё. И не трогай.",
+    ];
+    private static readonly string[] RowSep2 = ["Здесь живут люди, которые за нас воюют, {0}.", "Позорище, {0}.", "Предатель ты, {0}."];
+    private static readonly string[] RowReply = ["Да отстань ты, {0}, им не убудет!", "Тебе какое дело, {0}?", "Не ори, {0}, услышат!"];
+    private static readonly string[] RowReply2 = ["Ладно-ладно... Святоша.", "Сам-то лучше?", "Всё, понял я, понял."];
+
     private static readonly string[] AfterBlow = ["Вот тебе и мена.", "Ещё раз сунешься — получишь больше.", "Запомни, {0}.", "Заслужил."];
 }
 
@@ -361,6 +520,8 @@ internal sealed class PilferObjective : AIObjective
                 character.Speak(new[] { "Пригодится...", "Никто не видел.", "В хозяйстве всё сгодится.", "Тсс." }[new Random().Next(4)],
                     identifier: $"ntcslogistics.pilfer.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
             Rkkf.Log($"мена: {character.Name} тихо прихватил на станции «{item.Name}»", null);
+            Barter.Acquired(character, item);
+            Barter.Row(character, character.WorldPosition, item.Name);
         }
         IsCompleted = true;
     }
