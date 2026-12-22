@@ -33,7 +33,9 @@ internal static class SurgeryReader
         return new SurgeryContext(
             SurgeonAllowed: SurgeonAllowed(ctx.Medic, ctx.Patient, ctx.Round, ctx.Now),
             PortAvailable: Runtime.Surgery?.Available == true,
-            HasKit: Has(profile.KitItemId),
+            // NTCS Bot Logistics: NT's surgery kit, or the basic tools themselves (a scalpel, a hemostat and retractors loose in a cabinet
+            // or in a surgical toolbox). Before, only the kit counted, and a cabinet full of loose tools meant "no surgical kit".
+            HasKit: Has(profile.KitItemId) || LooseTools.All(Has),
             HasItem: Has,
             Unconscious: Runtime.Profile?.Unconscious(patient) ?? !patient.Vitals.Conscious,
             AnesthesiaSafe: profile.AnesthesiaSafe(patient),
@@ -44,6 +46,9 @@ internal static class SurgeryReader
             MayClose: DutyReader.Mandate(ctx.Medic, ctx.Manager) == Mandate.Full,
             AnesthesiaRising: profile.AnesthesiaRising(patient));
     }
+
+    /// <summary>The kit's tools every operation opens with.</summary>
+    private static readonly string[] LooseTools = ["advscalpel", "advhemostat", "advretractors"];
 
     /// <summary>Surgical stages present (strength &gt; 0), at any site.</summary>
     internal static HashSet<(string Id, BodySite Site)> Stages(PatientSnapshot patient, IReadOnlyList<string> stageIds) =>

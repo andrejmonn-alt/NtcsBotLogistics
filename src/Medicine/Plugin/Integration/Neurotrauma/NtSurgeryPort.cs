@@ -105,7 +105,9 @@ internal sealed class NtSurgeryPort
             : surgeon.IsDead || surgeon.IsIncapacitated ? "surgeon incapacitated"
             : patient.Removed || patient.IsDead ? "patient absent"
             : limb is null ? "limb absent"
-            : surgeon.Inventory?.FindItemByIdentifier(KitId.ToIdentifier(), recursive: true) is null ? "no surgical kit"
+            // The kit, or the tool itself in hand or pockets (NT's routine is the same; a loose scalpel works like the kit's button).
+            : surgeon.Inventory?.FindItemByIdentifier(KitId.ToIdentifier(), recursive: true) is null
+              && surgeon.Inventory?.FindItemByIdentifier(toolId.ToIdentifier(), recursive: true) is null ? "no surgical kit"
             : patient != surgeon && !surgeon.CanInteractWith(patient, Reach) ? "out of reach"
             : lastUse.TryGetValue(surgeon.ID, out var last) && now < last + MinIntervalSeconds ? TooSoon
             : null;

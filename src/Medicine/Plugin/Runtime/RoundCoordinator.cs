@@ -85,7 +85,8 @@ internal sealed class RoundCoordinator
         itemClasses = ItemIds.ToDictionary(id => id, id => ActiveCatalog.Interventions.Any(i => i.Supply == SupplyClass.Lifesaving
             && (i.ItemIds.Contains(id) || i.RequiredContent.Values.Any(v => v.Contains(id)))) ? SupplyClass.Lifesaving : SupplyClass.Standard);
         SurgeryItemIds = Runtime.Profile?.Surgery is { } surgery
-            ? ActiveCatalog.Procedures.SelectMany(p => p.Steps).Where(s => s.Action == StepAction.Item).SelectMany(s => s.Tools.Concat(s.Content ?? []))
+            // NTCS Bot Logistics: the kit's tools too (scalpel, hemostat, retractors…), loose in a cabinet or in a surgical toolbox.
+            ? ActiveCatalog.Procedures.SelectMany(p => p.Steps).SelectMany(s => s.Tools.Concat(s.Content ?? []))
                 .Append(surgery.KitItemId).Append(surgery.AnestheticItemId).Append(surgery.AnalgesicItemId).ToHashSet()
             : [];
         foreach (var character in Character.CharacterList) OnCharacterCreated(character);

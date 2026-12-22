@@ -213,7 +213,9 @@ internal sealed class SurgeryStep : IStepHandler
     {
         var needed = procedure.Steps.Where(s => s.Action == StepAction.Item).Select(s => s.Tools)
             .Concat(procedure.Steps.Where(s => s.Content is { Length: > 0 }).Select(s => s.Content!)).ToList();
-        if (procedure.Steps.Any(s => s.Action == StepAction.KitTool)) needed.Insert(0, [profile.KitItemId]);
+        // The kit, or else each of its tools the procedure needs (loose scalpel, hemostat, retractors…): one trip picks up what is there.
+        needed.InsertRange(0, procedure.Steps.Where(s => s.Action == StepAction.KitTool).Select(s => s.Tools[0]).Distinct()
+            .Select(tool => new[] { profile.KitItemId, tool }));
         if (state.NeedsPropofol) needed.Add([profile.AnestheticItemId]);
         if (state.NeedsAnalgesia) needed.Add([profile.AnalgesicItemId]);
         return needed;
@@ -286,7 +288,7 @@ internal sealed class SurgeryStep : IStepHandler
     private static StepResult Act(StepContext ctx, SurgeryState state, ProcedureDef procedure, ISurgeryProfile profile, ProcedureStep step, PatientSnapshot patient)
     {
         Item? item = null;
-        var supply = step.Action == StepAction.KitTool ? Obtain(ctx, state, [profile.KitItemId], null, out _) : Obtain(ctx, state, step.Tools, null, out item);
+        var supply = step.Action == StepAction.KitTool ? Obtain(ctx, state, [profile.KitItemId, step.Tools[0]], null, out _) : Obtain(ctx, state, step.Tools, null, out item);
         if (supply == Supply.Fetching) return StepResult.Running();
         if (supply == Supply.Missing)
         {
