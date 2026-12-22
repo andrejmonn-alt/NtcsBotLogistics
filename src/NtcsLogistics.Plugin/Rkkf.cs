@@ -65,7 +65,11 @@ internal static class Rkkf
         active = null;
         visitedThisRound = false;
         patrolDue = 120 + (float)random.NextDouble() * 240;
+        missionDue = 45 + (float)random.NextDouble() * 75;
     }
+
+    /// <summary>In the mission mode rounds are short: the visitor comes out 45–120 s in.</summary>
+    private static float missionDue = 60;
 
     internal static void OnRoundEnded()
     {
@@ -419,7 +423,7 @@ internal static class Rkkf
     private static bool PatrolWaiting => Waiting().Any(m => m.Prefab.Tags.Contains(PatrolTag));
 
     /// <summary>The RKKF comes out 10 minutes into the level, the Coalition patrol 2–6 minutes in.</summary>
-    private static float Due => PatrolWaiting ? patrolDue : SpawnInterval;
+    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : PatrolWaiting ? patrolDue : SpawnInterval;
 
     private static readonly Identifier IdCardTag = "identitycard".ToIdentifier();
 
