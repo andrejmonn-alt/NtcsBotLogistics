@@ -179,6 +179,9 @@ internal sealed class SickbayObjective : AIObjective
     /// <summary>Is a medic (the medical engine's dispatch) on his case right now?</summary>
     private bool Attended => NtcsBotAi.Runtime.Round?.AssignedMedic(character.ID) is not null;
 
+    /// <summary>The medical engine assigned him to himself: self-care is on.</summary>
+    private bool SelfCaring => NtcsBotAi.Runtime.Round?.AssignedMedic(character.ID) == character.ID;
+
     internal SickbayObjective(Character character, AIObjectiveManager manager, Hull? medbay, Sickbay.Severity severity)
         : base(character, manager, priorityModifier: 1)
     {
@@ -194,7 +197,10 @@ internal sealed class SickbayObjective : AIObjective
             return Priority;
         }
         // Critical and medium: above orders and chores, below the game's emergencies (fire, flooding, combat — 80 and up). Light: just above idling.
-        Priority = Abandon || IsCompleted ? 0 : severity switch
+        // Self-care first (the seminar's «Вступление и самопомощь»): while the medical engine has him as his own medic, waiting for
+        // the medic gives way — before, this wait (72–78) outranked self-care (45–65), the self-care session never took a step and
+        // expired with "no progress" every 20 s, and the wounded lay unbandaged for minutes beside a cabinet full of bandages.
+        Priority = Abandon || IsCompleted || SelfCaring ? 0 : severity switch
         {
             Sickbay.Severity.Immediate => 78,
             Sickbay.Severity.Critical => 76,

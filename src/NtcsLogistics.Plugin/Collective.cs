@@ -474,6 +474,9 @@ internal static class Collective
         if (Newcomer(subject) && delta >= 2 && ProvingKinds.Contains(kind) && Readiness.Current >= Readiness.Grade.Повышенная)
             Accept(subject);
         if (!RumourKinds.Contains(kind) || delta > -2) return;
+        // He died of it: the talk of the attack is old news (it went on «чуть не прибил насмерть» about a man already dead).
+        if (kind == "murder" && about is not null)
+            rumors.RemoveAll(r => r.Subject == subject.Name && r.Kind == "attack" && !r.Lie && r.Why.Contains(about));
         var witnesses = Bots().Where(b => b != subject && Vector2.Distance(b.WorldPosition, where) < 1500).Select(b => b.Name).ToList();
         if (witnesses.Count == 0) return;
         if (rumors.FirstOrDefault(r => r.Subject == subject.Name && r.Kind == kind && !r.Lie) is { } old)
@@ -817,12 +820,13 @@ internal static class Collective
         var players = Crew().Where(c => !c.IsBot && Able(c)).ToList();
         foreach (var b in bots.Where(b => Able(b) && Morale.Free(b)).OrderBy(_ => random.Next()))
         {
-            var p = players.Where(p => p.Submarine == b.Submarine && Of(b, p) > -10).OrderBy(_ => random.Next()).FirstOrDefault();
+            // Nobody walks up to a man who has just been shooting the crew (it happened: a swap offered to the gunman mid-massacre).
+            var p = players.Where(p => p.Submarine == b.Submarine && Of(b, p) > -10 && !Security.Violent(p)).OrderBy(_ => random.Next()).FirstOrDefault();
             if (p is null || Barter.Offerable(b) is not { } item || b.AIController is not HumanAIController ai) continue;
             var obj = new GatherObjective(b, ai.ObjectiveManager, null, p, priority: 16, maxTime: 60);
             obj.OnArrive = () =>
             {
-                if (item.Removed || item.GetRootInventoryOwner() != b) return;
+                if (item.Removed || item.GetRootInventoryOwner() != b || Security.Violent(p) || p.IsIncapacitated) return;
                 Barter.Propose(b, p, item);
                 obj.ReleaseAt(Timing.TotalTime + 17);   // stands by while he waits
             };

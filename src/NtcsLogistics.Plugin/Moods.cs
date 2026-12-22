@@ -109,7 +109,8 @@ internal static class Moods
     }
 
     private static readonly Dictionary<ushort, double> lastStrained = new();
-
+    /// <summary>One voice at a time: the next strained bot speaks at least 15 s after the last one.</summary>
+    private static double lastAnyStrained;
     /// <summary>Music nearby soothes; at 70+ they say it aloud; at the very end of their tether, rarely, the worst.</summary>
     private static void Strain(List<Character> bots)
     {
@@ -120,9 +121,12 @@ internal static class Moods
                     && Vector2.Distance(o.WorldPosition, b.WorldPosition) < 700))
                 stress[b.Name] = Math.Max(0, Stress(b.Name) - 0.2f);
             var s = Stress(b.Name);
-            if (s >= 70 && (!lastStrained.TryGetValue(b.ID, out var at) || now - at > 120) && !b.IsIncapacitated)
+            // Each on his own clock (2–4 minutes) and never two at once: they all crossed 70 together and then spoke in chorus, five
+            // in the same second every two minutes.
+            if (s >= 70 && (!lastStrained.TryGetValue(b.ID, out var at) || now > at) && now - lastAnyStrained >= 15 && !b.IsIncapacitated)
             {
-                lastStrained[b.ID] = now;
+                lastStrained[b.ID] = now + 120 + random.Next(120);
+                lastAnyStrained = now;
                 b.Speak(Talk.Pick(random, TalkMoods.Breaking), identifier: $"ntcslogistics.breaking.{b.ID}".ToIdentifier(), minDurationBetweenSimilar: 90);
             }
             if (s >= 90 && !suicideThisRound && !b.IsIncapacitated && !b.IsHandcuffed && (abyssSeen || Morale.FearTotal(b) >= 5)

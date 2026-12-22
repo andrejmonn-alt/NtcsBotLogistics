@@ -211,6 +211,11 @@ internal static class Ledger
         if (attacker is null || attacker == victim) return;
         if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
         var hurt = Ustav.Hurt(attacker, result);
+        // Not a blow: the victim's own torn aorta (or carotid) bleeds inside every 1–3 s (Neurotrauma: internal bleeding 8 and blood
+        // loss 4), and the game hands that on with some other character as its source — the last fight's log showed the wounded lying
+        // in the medbay "hitting" each other dozens of times.
+        if (!hurt && result.Damage <= 0 && result.Afflictions is { Count: > 0 } own
+            && own.All(a => a.Prefab.Identifier == "internalbleeding" || a.Prefab.Identifier == "bloodloss")) return;
         // A blow that does not count leaves no trace: otherwise the real wound a moment later was counted but not logged.
         var trace = hurt ? attackTrace : idleTrace;
         var fresh = !trace.TryGetValue((attacker.ID, victim.ID), out var at) || Timing.TotalTime - at > 5;

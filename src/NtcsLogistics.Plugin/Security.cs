@@ -32,6 +32,9 @@ internal static class Security
     private static readonly Dictionary<Character, double> lastSwitch = new();
     private static Action<string, Color?> log = (_, _) => { };
 
+    /// <summary>Sentenced, or attacked the crew in the last 2 minutes: nobody comes up to him to chat or trade.</summary>
+    internal static bool Violent(Character c) => sentenced.Contains(c) || lastIncident.TryGetValue(c, out var t) && Timing.TotalTime - t < 120;
+
     /// <summary>Sentenced this round (the card was taken for violence or murder).</summary>
     internal static bool IsSentenced(Character c) => sentenced.Contains(c);
 
@@ -49,6 +52,7 @@ internal static class Security
         lastIncident.Clear();
         sentenced.Clear();
         toldSentenced.Clear();
+        lastRestrain.Clear();
         lastSwitch.Clear();
         fightStart.Clear();
     }
@@ -86,7 +90,12 @@ internal static class Security
         if (!LawfulForce(attacker, victim, Timing.TotalTime)) Esteem.Attacked(attacker, victim);
         if (attacker.IsBot) return;   // a bot in psychosis is disarmed, not tried
         // Already sentenced: said once, not at every blow (it filled the log with thousands of lines).
-        if (sentenced.Contains(attacker)) { if (toldSentenced.Add(attacker)) log($"СБ: {attacker.Name} уже осуждён в этом раунде — дальнейшие удары не судятся", null); return; }
+        if (sentenced.Contains(attacker))
+        {
+            if (toldSentenced.Add(attacker)) log($"СБ: {attacker.Name} уже осуждён в этом раунде — дальнейшие удары не судятся, его задерживают", null);
+            Restrain(attacker);
+            return;
+        }
         var now = Timing.TotalTime;
         if (LawfulForce(attacker, victim, now)) { log($"СБ: {attacker.Name} применил силу к {victim.Name} по службе — не нарушение", null); return; }
         var selfDefence = StruckFirst(victim, attacker, now);
@@ -96,6 +105,29 @@ internal static class Security
         if (lastIncident.TryGetValue(attacker, out var last) && now - last < IncidentGap) return;
         lastIncident[attacker] = now;
         Strike(attacker, victim, killed: false);
+    }
+
+    private static readonly Dictionary<Character, double> lastRestrain = new();
+
+    /// <summary>
+    /// Sentenced and still attacking the crew: every free officer goes to arrest him (stun, handcuffs). Before, the sentence was the
+    /// end of it — the card was taken and he went on shooting, fourteen dead with nobody lifting a hand.
+    /// </summary>
+    private static void Restrain(Character attacker)
+    {
+        var now = Timing.TotalTime;
+        if (attacker.IsDead || attacker.IsHandcuffed || lastRestrain.TryGetValue(attacker, out var t) && now - t < 10) return;
+        lastRestrain[attacker] = now;
+        var sent = 0;
+        foreach (var bot in Bots().Where(b => b.Submarine == attacker.Submarine))
+        {
+            if (bot.AIController is not HumanAIController { ObjectiveManager: var manager }) continue;
+            if (manager.Objectives.OfType<AIObjectiveCombat>().Any(c => c.Enemy == attacker)) continue;
+            manager.AddObjective(new AIObjectiveCombat(bot, attacker, AIObjectiveCombat.CombatMode.Arrest, manager));
+            bot.Report($"{attacker.Name}, бросай оружие! Задержание по ст. 6 Устава!", identifier: $"ntcslogistics.restrain.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            sent++;
+        }
+        if (sent > 0) log($"СБ: {attacker.Name} осуждён и продолжает нападать — задерживать идут {sent}", Color.Orange);
     }
 
     /// <summary>A crew member killed by a player (from the death record): the card is taken at once, no warnings.</summary>

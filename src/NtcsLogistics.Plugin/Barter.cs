@@ -144,14 +144,13 @@ internal static class Barter
             && Price(asked.Item) <= value * (ratio + 0.4))
         {
             if (giver.Inventory is null || !giver.Inventory.TryPutItem(asked.Item, giver, CharacterInventory.AnySlot)) asked.Item.Drop(bot);
-            foreach (var i in items) Acquired(bot, i);
             Release(asked.Item, bot);
             Say(bot, P(Fair, giver.Name, asked.Item.Name));
             Esteem.Adjust(bot.Name, giver.Name, 2);
             log($"мена по предложению {bot.Name}: {giver.Name} дал «{what}» ({value} мк) — получил «{asked.Item.Name}» ({Price(asked.Item)} мк)", Color.LightGreen);
             return;
         }
-        var best = bot.Inventory.AllItems.Distinct().Where(i => !items.Contains(i) && Spare(bot, i) && Price(i) > 0
+        var best = bot.Inventory.AllItems.Distinct().Where(i => !items.Contains(i) && Loot(bot, i) && Spare(bot, i) && Price(i) > 0
                 && Price(i) >= value * 0.4 && Price(i) <= value * 1.6)
             .OrderBy(i => Math.Abs(Price(i) - target)).FirstOrDefault();
         if (best is null || value <= 0)
@@ -162,7 +161,7 @@ internal static class Barter
             return;
         }
         if (giver.Inventory is null || !giver.Inventory.TryPutItem(best, giver, CharacterInventory.AnySlot)) best.Drop(bot);
-        foreach (var i in items) Acquired(bot, i);
+        Release(best, bot);
         var share = Price(best) / (float)Math.Max(1, value);
         Say(bot, P(share > 1.1f ? Generous : share < 0.85f ? Stingy : Fair, giver.Name, best.Name));
         Esteem.Adjust(bot.Name, giver.Name, 2);
@@ -172,7 +171,13 @@ internal static class Barter
     // ---------------------------------------------------------------- goods that do not move
 
     /// <summary>
-    /// What bots got by barter or pilfering, and for how many rounds each has lain unused in their pockets (by man and kind of thing,
+    /// Trade goods are only what was stolen at an outpost (and changes hands between bots): his own kit, a player's gift and the
+    /// sub's stores are never bartered. Before, a bot would trade away the plasma cutter he worked with.
+    /// </summary>
+    internal static bool Loot(Character bot, Item i) => goods.ContainsKey((bot.Name, i.Prefab.Identifier.Value));
+
+    /// <summary>
+    /// What bots stole at outposts (and swapped among themselves), and for how many rounds each has lain unused in their pockets (by man and kind of thing,
     /// kept in the save). After three rounds a medicine goes to the medic and anything else to the deconstructor.
     /// </summary>
     private static readonly Dictionary<(string Bot, string Item), int> goods = new();
@@ -211,8 +216,8 @@ internal static class Barter
 
     /// <summary>A thing a bot can offer (his trade goods first).</summary>
     internal static Item? Offerable(Character bot) =>
-        bot.Inventory?.AllItems.Distinct().Where(i => Spare(bot, i) && Price(i) > 0 && !Moods.Treat(i))
-            .OrderByDescending(i => goods.ContainsKey((bot.Name, i.Prefab.Identifier.Value)) ? 1 : 0).ThenBy(_ => random.Next()).FirstOrDefault();
+        bot.Inventory?.AllItems.Distinct().Where(i => Loot(bot, i) && Spare(bot, i) && Price(i) > 0 && !Moods.Treat(i))
+            .OrderBy(_ => random.Next()).FirstOrDefault();
 
     internal static bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical);
 
@@ -253,7 +258,7 @@ internal static class Barter
     internal static bool Swap(Character a, Character b)
     {
         if (a.Inventory is null || b.Inventory is null) return false;
-        var offer = a.Inventory.AllItems.Distinct().Where(i => Spare(a, i) && Price(i) > 0 && !Moods.Treat(i)).OrderBy(_ => random.Next()).FirstOrDefault();
+        var offer = a.Inventory.AllItems.Distinct().Where(i => Loot(a, i) && Spare(a, i) && Price(i) > 0 && !Moods.Treat(i)).OrderBy(_ => random.Next()).FirstOrDefault();
         if (offer is null) return false;
         var value = Price(offer);
         var op = Esteem.Of(b.Name, a.Name);
@@ -265,7 +270,7 @@ internal static class Barter
             return true;
         }
         var ratio = op >= 40 ? 1.0 + random.NextDouble() * 0.3 : op >= 10 ? 0.85 + random.NextDouble() * 0.25 : 0.65 + random.NextDouble() * 0.25;
-        var back = b.Inventory.AllItems.Distinct().Where(i => Spare(b, i) && Price(i) >= value * 0.4 && Price(i) <= value * 1.6 && i.Prefab != offer.Prefab)
+        var back = b.Inventory.AllItems.Distinct().Where(i => Loot(b, i) && Spare(b, i) && Price(i) >= value * 0.4 && Price(i) <= value * 1.6 && i.Prefab != offer.Prefab)
             .OrderBy(i => Math.Abs(Price(i) - value * ratio)).FirstOrDefault();
         if (back is null)
         {

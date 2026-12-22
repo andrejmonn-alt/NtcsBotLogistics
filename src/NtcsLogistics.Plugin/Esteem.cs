@@ -341,6 +341,17 @@ internal static class Esteem
         }
     }
 
+    /// <summary>Who wounded him this round, by the ledger of blows (a human of our crew), when the game no longer remembers.</summary>
+    private static Character? Wounder(Character dead) =>
+        Ledger.AttackerOf.TryGetValue(dead.Name, out var name)
+            ? Character.CharacterList.FirstOrDefault(c => c.Name == name && c.IsHuman && c.IsOurCrew())
+            : null;
+
+    /// <summary>A reactor of our sub that is wrecked, and the player who last set it by hand.</summary>
+    private static Character? Meltdown(Submarine sub) =>
+        Item.ItemList.Where(i => i.Submarine == sub && i.Condition <= 0).Select(i => i.GetComponent<Reactor>())
+            .FirstOrDefault(r => r is { LastUserWasPlayer: true, LastUser: { IsHuman: true } u } && u.IsOurCrew())?.LastUser;
+
     private static void Blame(Character dead, Submarine sub)
     {
         string why;
@@ -352,8 +363,19 @@ internal static class Esteem
             return;
         }
         // The game often records no killer for a death by wounds a monster dealt: then the last one who hurt him.
-        var killer = dead.CauseOfDeath?.Killer ?? dead.LastAttacker;
-        if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead)
+        // Neither: the one who wounded him this round (the game had forgotten the shooter of those who bled out minutes later — their
+        // deaths went to the medics as "не вылечил").
+        var killer = dead.CauseOfDeath?.Killer ?? dead.LastAttacker ?? Wounder(dead);
+        var aff0 = dead.CauseOfDeath?.Affliction?.Identifier.Value ?? "";
+        // Burned in the fire of a reactor a player drove to meltdown: his doing, not the engineers' wiring.
+        if (aff0.Contains("burn") && Meltdown(sub) is { } blower && blower != dead)
+        {
+            culprit = blower;
+            why = $"расплавил реактор — в огне сгорел {dead.Name}";
+            Deed(blower, -35, "murder", why, everyone: true, about: dead.Name);
+            Revenge(blower, dead);
+        }
+        else if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead)
         {
             culprit = killer;
             why = $"убил {dead.Name}";

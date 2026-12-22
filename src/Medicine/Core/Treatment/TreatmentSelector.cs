@@ -46,7 +46,9 @@ public static class TreatmentSelector
                 Evaluate(def, finding, a, m, items, h, now, viable, waiting, rejected, catalog, current, conservation);
 
         // A group X finding, or one that only surgery treats, is not treated here: it becomes an escalation notice (03 §10).
-        var escalation = a.Findings.Any(f => f.Tier == Tier.X || SurgeryOnly(f, catalog)) ? "needs surgery" : null;
+        // NTCS Bot Logistics: the notice names what needs the surgeon, so the trace shows why no dressing was chosen.
+        var surgical = a.Findings.Where(f => f.Tier == Tier.X || SurgeryOnly(f, catalog)).Select(f => f.ConditionId).Distinct().ToList();
+        var escalation = surgical.Count > 0 ? $"needs surgery ({string.Join(", ", surgical)})" : null;
         if (viable.Count == 0 && waiting.Count == 0) return new Selection(null, [], rejected, escalation);
 
         // A bleed, or immediate threat, just treated drops to the lowest band for a few seconds: each site gets its first

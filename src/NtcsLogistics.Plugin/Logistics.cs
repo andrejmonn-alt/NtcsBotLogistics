@@ -49,6 +49,7 @@ internal sealed class Logistics
         if (RunsAi) Barter.NewRound();
         if (RunsAi && Ledger.CheckCampaign())
             print(GameMain.GameSession?.Campaign is null ? "режим миссий — экипаж новый, память чистая" : "новая кампания — память экипажа о прошлой кампании стёрта", Color.LightGreen);
+        if (RunsAi) MissionKit.Stock(print);
         MedicChore.GivenUp.Clear();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();

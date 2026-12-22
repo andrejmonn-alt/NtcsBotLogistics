@@ -331,11 +331,15 @@ internal sealed class RoundCoordinator
         }
 
         var skills = helpers.ToDictionary(h => h.MedicId, h => h.MedicalSkill);
+        // NTCS Bot Logistics: a sentenced offender (a gunman who has just killed the crew) is nobody's patient but his own — in the
+        // last fight the last bot alive went to bandage the man who was shooting them.
+        var sentenced = Character.CharacterList.Where(c => !c.IsDead && NtcsLogistics.Security.IsSentenced(c)).Select(c => (int)c.ID).ToHashSet();
         var unserved = new HashSet<int>();
         var next = Dispatcher.Assign(patients, helpers,
             (medic, patient) => Failures.Has(FailureMemory.Unreachable(medic, patient), now) || Failures.Has(FailureMemory.NothingActionable(medic, patient), now)
                 || Unactionable.Excludes(patient, skills[medic], now, item => Carries(medic, item))
-                || !Runtime.Options.SelfCare && medic == patient,
+                || !Runtime.Options.SelfCare && medic == patient
+                || medic != patient && sentenced.Contains(patient),
             (medic, patient) => Failures.Has(FailureMemory.Expired(medic, patient), now) ? Dispatcher.ExpiredPenaltyUnits : 0, unserved);
         unservedTeams = unserved;
 
