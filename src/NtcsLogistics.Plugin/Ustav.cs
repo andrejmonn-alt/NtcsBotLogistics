@@ -170,9 +170,18 @@ internal static class Ustav
         var weapon = attacker.HeldItems.Any(i => !Medical(i) && (i.Prefab.Category.HasFlag(MapEntityCategory.Weapon)
             || i.Components.Any(c => c.GetType().Name is "MeleeWeapon" or "RangedWeapon")));
         if (!weapon && attacker.HeldItems.Any(Medical)) return false;
+        // Fire from the sub's guns while monsters are close (a torpedo bursting by the hull, a laser bolt): the splash that reaches a
+        // crewmate is friendly fire in battle. The captain was reported to security for "beating" the navigator with a torpedo at raptors.
+        if (!weapon && (attacker.SelectedItem is not null || result.Afflictions?.Any(a => a.Prefab.Identifier == "explosiondamage") == true)
+            && Character.CharacterList.Any(m => m.IsHostile() && m.IsHuman == false && Microsoft.Xna.Framework.Vector2.Distance(m.WorldPosition, attacker.WorldPosition) < 4000))
+            return false;
+        // A welder's sparks are an accident (the security office already said so), not a blow: they were being counted as "the last who
+        // hurt him", and a crewmate who had brushed someone with the torch was named his killer.
+        if (!weapon && attacker.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("weld"))) return false;
         // A syringe gun is a weapon, but its dart carries a medicine: the needle's scratch is treatment, not an attack.
         if (attacker.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("syringegun")) && result.Damage < 5) return false;
-        return result.Damage > 0 || result.Afflictions?.Any(a => a.Strength > 0 && !a.Prefab.IsBuff
+        // A scratch below half a point is not a blow (the log was full of "урон 0").
+        return result.Damage >= 0.5f || result.Afflictions?.Any(a => a.Strength >= 0.5f && !a.Prefab.IsBuff
             && (a.Prefab.AfflictionType == "damage" || a.Prefab.AfflictionType == "bleeding" || a.Prefab.AfflictionType == "burn"
                 || a.Prefab.AfflictionType == "poison")) == true;
     }

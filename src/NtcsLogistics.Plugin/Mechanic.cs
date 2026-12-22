@@ -201,6 +201,14 @@ internal static class Mechanic
         if (!Idle(mechanic, manager, force)) { line = $"{mechanic.Name} занят"; return false; }
         if (Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
+        // Battle alert, or turned back by danger within the last two minutes: no going out for minerals. The miner went out a third
+        // time, saying «мне нужен кислород», thirty seconds before the Charybdis came.
+        if (!force && Readiness.Current >= Readiness.Grade.Повышенная) { line = "боевая тревога — наружу не выходим"; return false; }
+        if (!force && SortieCut.TryGetValue(mechanic.ID, out var cutAt) && Timing.TotalTime - cutAt < 120) { line = $"{mechanic.Name} только что вернулся из-за опасности"; return false; }
+        if (mechanic.Inventory?.FindEquippedItemByTag(Tags.HeavyDivingGear)?.OwnInventory?.AllItems
+                .FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier())) is { } ownTank && ownTank.Condition < 50
+            && !Item.ItemList.Any(i => !i.Removed && i.Submarine == main && i.HasTag("oxygensource".ToIdentifier()) && i.Condition > 90 && i.ParentInventory?.Owner is not Character))
+        { line = $"{mechanic.Name}: в баллоне мало кислорода, запасных нет"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         if (!force && Navigator.Approaching) { line = "навигатор ещё подводит лодку к точке задания — ждём"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.

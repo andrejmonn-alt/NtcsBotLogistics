@@ -3,7 +3,8 @@ namespace NtcsBotAi.Core;
 /// <summary>Everything that decides the priority of a care objective.</summary>
 /// <remarks><c>PatientOpen</c>: the patient has an incision open from this surgery session.</remarks>
 public readonly record struct PriorityInput(Mandate Mandate, TriageCategory Category, bool IsSelf, bool HasExecutableWork,
-    bool IsOrder, float OrderPriority, bool RescuerIsMedic, bool YieldToOrderInstance, bool OutsideUnprotected, bool PatientOpen = false);
+    bool IsOrder, float OrderPriority, bool RescuerIsMedic, bool YieldToOrderInstance, bool OutsideUnprotected, bool PatientOpen = false,
+    bool PatientDown = false);
 
 /// <summary>Single priority policy, used by the autonomous instance and the order instance (02 §6.4).</summary>
 public static class PriorityPolicy
@@ -49,7 +50,10 @@ public static class PriorityPolicy
     {
         if (i.Mandate == Mandate.SelfOnly) return 0;
         var medicOrOrder = i.RescuerIsMedic || i.IsOrder;
-        return i.Category switch
+        // NTCS Bot Logistics: a patient who cannot move (paralysed, unconscious) cannot flee the water or the monster either — an urgent
+        // wound on him is a threat to his life. The only medic lay with a broken neck for ten minutes while everyone welded and shot.
+        var category = i.PatientDown && i.Category == TriageCategory.Urgent ? TriageCategory.Immediate : i.Category;
+        return category switch
         {
             TriageCategory.Immediate => medicOrOrder ? OtherLifeMedic : OtherLifeNonMedic,
             _ when i.Mandate == Mandate.LifeSavingOnly => 0,

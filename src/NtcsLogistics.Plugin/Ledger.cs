@@ -109,11 +109,9 @@ internal static class Ledger
                 var category = DeathFines.Classify(cause?.Type.ToString() ?? "Unknown", cause?.Affliction?.Identifier.Value);
                 var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
                 Deaths.Add((character.Name, category.Fine, what));
-                // The game names a killer only for some deaths (a bleed-out often has none): then whoever hurt him last, within a minute.
-                var killerOf = cause?.Killer is { } k && k != character ? k
-                    : Timing.TotalTime - character.LastDamageTime < 60 && character.LastAttacker is { } last && last != character ? last : null;
-                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {killerOf?.Name ?? "нет"}{(cause?.Killer is null && killerOf is not null ? " (последний, кто ранил)" : "")}", null);
-                if (killerOf is { IsHuman: true } killer && killer.IsOurCrew()) Security.OnKilled(character, killer);
+                var killerOf = KillerOf(character) ?? Wounder(character);
+                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {killerOf?.Name ?? "нет"}{(killerOf is not null && killerOf != cause?.Killer ? " (последний, кто ранил)" : "")}", null);
+                if (killerOf is { IsHuman: true } killer && killer.IsOurCrew() && !Security.IsSentenced(character)) Security.OnKilled(character, killer);
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
@@ -206,9 +204,28 @@ internal static class Ledger
         }
     }
 
+    /// <summary>
+    /// Who killed him. The game's killer, or the last attacker within a minute — but a crewmate only when that was a counted blow: the
+    /// game also records a welder's sparks or a bump as "the last attacker" (a medic lying paralysed was "killed" by the welder who had
+    /// brushed her two minutes before, while the Charybdis crushed the hull; another, already dead, got −35 for a burn death).
+    /// </summary>
+    internal static Character? KillerOf(Character dead)
+    {
+        bool Counted(Character c) => !(c.IsHuman && c.IsOurCrew()) || AttackerOf.TryGetValue(dead.Name, out var n) && n == c.Name;
+        if (dead.CauseOfDeath?.Killer is { } k && k != dead && Counted(k)) return k;
+        if (Timing.TotalTime - dead.LastDamageTime < 60 && dead.LastAttacker is { } last && last != dead && Counted(last)) return last;
+        return null;
+    }
+
+    /// <summary>Whoever wounded him with a counted blow this round (a bleed-out may come minutes after the shots).</summary>
+    internal static Character? Wounder(Character dead) =>
+        AttackerOf.TryGetValue(dead.Name, out var name)
+            ? Character.CharacterList.FirstOrDefault(c => c.Name == name && c.IsHuman && c.IsOurCrew())
+            : null;
+
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {
-        if (attacker is null || attacker == victim) return;
+        if (attacker is null || attacker == victim || victim.IsDead) return;
         if (!attacker.IsHuman || !attacker.IsOurCrew() || !victim.IsOurCrew()) return;
         var hurt = Ustav.Hurt(attacker, result);
         // Not a blow: the victim's own torn aorta (or carotid) bleeds inside every 1–3 s (Neurotrauma: internal bleeding 8 and blood

@@ -29,6 +29,7 @@ internal static class MissionKit
         ("tweezers", 1),         // crush injury and foreign bodies
         ("gelipack", 2),         // ice for a heavy bruise
         ("ointment", 3),
+        ("suture", 10),          // stitches: the medic stood at the navigator twelve times with "no item" — none on board
         ("antisepticspray", 1),  // washes an infected abdominal cavity (loaded with saline) — without it a gut wound ends in sepsis
     ];
 
@@ -53,5 +54,27 @@ internal static class MissionKit
             if (have < min) added.Add($"{prefab.Name} ×{min - have}");
         }
         if (added.Count > 0) print($"режим миссий: медшкафы пополнены — {string.Join(", ", added)}", Color.LightGreen);
+        Suits(sub, cabinets[0].Item, print);
+    }
+
+    /// <summary>
+    /// A suit (with a tank) for every man of our crew: the mission crew is set by hand and can be bigger than the sub's lockers — on
+    /// the Комарик eight men had suits for few, and two drowned at the airlock shouting «мне нужно подводное снаряжение».
+    /// </summary>
+    private static void Suits(Submarine sub, Item near, Action<string, Color?> print)
+    {
+        if (ItemPrefab.FindByIdentifier("divingsuit".ToIdentifier()) is not ItemPrefab suit) return;
+        var tank = ItemPrefab.FindByIdentifier("oxygentank".ToIdentifier()) as ItemPrefab;
+        var crew = Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOurCrew()
+            && c.Submarine is { } where && (where == sub || sub.IsConnectedTo(where)));
+        var suits = Item.ItemList.Count(i => !i.Removed && i.Submarine == sub && i.HasTag(Tags.HeavyDivingGear));
+        if (crew == 0 || suits >= crew) return;
+        for (var n = suits; n < crew; n++)
+            Entity.Spawner.AddItemToSpawnQueue(suit, near.WorldPosition, onSpawned: s =>
+            {
+                Census.MarkOwned(s);
+                if (tank is not null && s.OwnInventory is { } inv) Entity.Spawner.AddItemToSpawnQueue(tank, inv, onSpawned: Census.MarkOwned);
+            });
+        print($"режим миссий: скафандров {suits} на {crew} человек — добавлено {crew - suits} (у медшкафа)", Color.LightGreen);
     }
 }

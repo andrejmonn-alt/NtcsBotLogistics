@@ -342,11 +342,7 @@ internal static class Esteem
     }
 
     /// <summary>Who wounded him this round, by the ledger of blows (a human of our crew), when the game no longer remembers.</summary>
-    private static Character? Wounder(Character dead) =>
-        Ledger.AttackerOf.TryGetValue(dead.Name, out var name)
-            ? Character.CharacterList.FirstOrDefault(c => c.Name == name && c.IsHuman && c.IsOurCrew())
-            : null;
-
+    private static Character? Wounder(Character dead) => Ledger.Wounder(dead);
     /// <summary>A reactor of our sub that is wrecked, and the player who last set it by hand.</summary>
     private static Character? Meltdown(Submarine sub) =>
         Item.ItemList.Where(i => i.Submarine == sub && i.Condition <= 0).Select(i => i.GetComponent<Reactor>())
@@ -372,7 +368,7 @@ internal static class Esteem
         // The game often records no killer for a death by wounds a monster dealt: then the last one who hurt him.
         // Neither: the one who wounded him this round (the game had forgotten the shooter of those who bled out minutes later — their
         // deaths went to the medics as "не вылечил").
-        var killer = dead.CauseOfDeath?.Killer ?? dead.LastAttacker ?? Wounder(dead);
+        var killer = Ledger.KillerOf(dead) ?? Wounder(dead);
         var aff0 = dead.CauseOfDeath?.Affliction?.Identifier.Value ?? "";
         // Burned in the fire of a reactor a player drove to meltdown: his doing, not the engineers' wiring.
         if (aff0.Contains("burn") && Meltdown(sub) is { } blower && blower != dead)
@@ -398,7 +394,8 @@ internal static class Esteem
                 why = $"не уберёг {dead.Name} от воды";
                 culprit = Helmsman(sub);
                 if (culprit is not null) Deed(culprit, Blame(culprit, -4), "death_water", why, everyone: true, cap: 12, about: dead.Name);
-                foreach (var m in Trade("mechanic")) Deed(m, Blame(m, -4), "death_water", why, everyone: true, cap: 12, about: dead.Name);
+                // Only mechanics aboard: one out on a mining trip could not have welded the hole (the miner was blamed from outside).
+                foreach (var m in Trade("mechanic").Where(m => m.Submarine is not null)) Deed(m, Blame(m, -4), "death_water", why, everyone: true, cap: 12, about: dead.Name);
             }
             else if (killer is { IsHuman: false })
             {

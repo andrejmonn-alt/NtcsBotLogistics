@@ -221,6 +221,6 @@ internal sealed class TreatPatientObjective : AIObjective
         return PriorityPolicy.For(new PriorityInput(DutyReader.Mandate(character, objectiveManager), category,
             IsSelf: patient == character, HasExecutableWork: category != TriageCategory.None, IsOrder: false, OrderPriority: 0,
             RescuerIsMedic: DutyReader.IsMedic(character), YieldToOrderInstance: false, OutsideUnprotected: false,
-            PatientOpen: session.Surgery is not null));
+            PatientOpen: session.Surgery is not null, PatientDown: patient.IsIncapacitated || patient.IsUnconscious));
     }
 }

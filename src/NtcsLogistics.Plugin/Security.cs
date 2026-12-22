@@ -53,6 +53,7 @@ internal static class Security
         sentenced.Clear();
         toldSentenced.Clear();
         lastRestrain.Clear();
+        ffLogged.Clear();
         lastSwitch.Clear();
         fightStart.Clear();
     }
@@ -60,8 +61,12 @@ internal static class Security
     /// <summary>A crew member hit by another (from <see cref="Ledger"/>'s attack hook; both human, both crew). Only players count.</summary>
     private static readonly HashSet<Character> toldSentenced = new();
 
+    private static readonly Dictionary<(ushort, ushort), double> ffLogged = new();
+
     internal static void OnAttacked(Character victim, Character attacker)
     {
+        // A body hit again (a laser bolt through the corpse being carried): nothing to judge — it logged "friendly fire" 7 times.
+        if (victim.IsDead) return;
         // The one blow of an outraged barterer: answered by the barter, not by the guard.
         if (Barter.Smacked(attacker, victim)) return;
         // A welding torch's slip is an accident: no strike, no grudge — just a yelp.
@@ -76,7 +81,9 @@ internal static class Security
         {
             if (victim.IsBot && !victim.IsIncapacitated)
                 victim.Speak(TalkMoods.FriendlyFire[Random.Shared.Next(TalkMoods.FriendlyFire.Length)], identifier: $"ntcslogistics.ff.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 15);
-            Rkkf.Log($"огонь по своим: {attacker.Name} → {victim.Name} в бою — несчастный случай", null);
+            if (!ffLogged.TryGetValue((attacker.ID, victim.ID), out var was) || Timing.TotalTime - was > 10)
+                Rkkf.Log($"огонь по своим: {attacker.Name} → {victim.Name} в бою — несчастный случай", null);
+            ffLogged[(attacker.ID, victim.ID)] = Timing.TotalTime;
             return;
         }
         // The victim (a bot) lets it out: shot at, or struck.

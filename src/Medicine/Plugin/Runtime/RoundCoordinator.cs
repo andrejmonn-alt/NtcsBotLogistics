@@ -49,6 +49,7 @@ internal sealed class RoundCoordinator
     // flicker cancelled the treatment and dispatch handed the patient to someone else — 196 cancellations and 167 hand-overs in one
     // flooded round, nobody finishing a single dose, and the objective churn was part of the lag. Now only 3 s in a row count.
     private const double IncapableGraceSeconds = 3;
+    private const double OutrankedTtlSeconds = 90;
     private static readonly Dictionary<int, double> cannotActSince = new();
 
     private static bool SteadyCanAct(int medicId)
@@ -291,7 +292,18 @@ internal sealed class RoundCoordinator
         nextExpire = now + ExpireIntervalSeconds;
         foreach (var (key, reason) in Ownership.Expire(now, canAct, stillNeeded))
         {
-            if (reason is "no progress" or "grace expired" or "ceiling")
+            // NTCS Bot Logistics: "no progress" with not even the first step run — the care never became the bot's current job (a gunner
+            // at the laser, a welder at a breach outrank it). The same gunner was handed the paralysed medic nine times in ten minutes;
+            // now he is passed over for 90 s, so dispatch tries someone else.
+            var outranked = reason == "no progress" && sessions.TryGetValue(key, out var stalled) && stalled.StepStartedAt == 0;
+            if (outranked)
+            {
+                var busyWith = (Entity.FindEntityByID((ushort)key.MedicId) as Character)?.AIController is HumanAIController { ObjectiveManager.CurrentObjective: { } busy }
+                    ? busy.GetType().Name.Replace("AIObjective", "") : "?";
+                Trace.Add(key.MedicId, key.PatientId, $"outranked: busy with {busyWith}");
+                Failures.Remember(FailureMemory.Expired(key.MedicId, key.PatientId), now, OutrankedTtlSeconds);
+            }
+            else if (reason is "no progress" or "grace expired" or "ceiling")
                 Failures.Remember(FailureMemory.Expired(key.MedicId, key.PatientId), now, FailureMemory.TtlSeconds);
             if (sessions.TryGetValue(key, out var session) && session.Outcome is null)
                 Close(session, PatientGone(key.PatientId) ? new SessionOutcome(OutcomeKind.Cancelled, "patient dead")
