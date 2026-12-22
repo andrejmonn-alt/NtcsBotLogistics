@@ -76,6 +76,7 @@ internal static class Wanted
             if (npc.IsOurCrew() || npc.TeamID != CharacterTeamType.FriendlyNPC) return true;
             var faction = FactionOf(npc);
             if (faction is null) return true;
+            Ideology.Offended(attacker, faction, $"ранил {npc.Name}");
             // Fired from our sub (a turret, at a man in another sub or out in the water): the crew's act — the faction's
             // reputation drops, as in the game.
             if (FromSub(attacker, npc))
@@ -123,6 +124,7 @@ internal static class Wanted
                     GameMain.GameSession?.Campaign?.GetFaction(faction.ToIdentifier())?.Reputation.AddReputation(-1);
                     offences.Add((now, attacker.Name, faction));
                     Log($"репутация: огонь с подлодки по «{sub.Info.Name}» ({attacker.Name}) — «{FactionName(faction)}» −1 (за рейс −{total + 1})", Color.Orange);
+                    Ideology.Offended(attacker, faction, $"стрелял по «{sub.Info.Name}»");
                     if (faction == "rkkf") Rkkf.OffendSub(attacker, Log);
                 }
                 catch { }

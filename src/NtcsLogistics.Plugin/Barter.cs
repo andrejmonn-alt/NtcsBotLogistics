@@ -304,7 +304,7 @@ internal static class Barter
         if (bot.HasJob("medicaldoctor")) return false;
         var side = Morale.Of(bot).Side;
         var here = OutpostFaction();
-        return !(side == "separatists" && here == "separatists") && !(side == "rkkf" && here is "separatists" or "rkkf");
+        return !(side == here && side is "separatists" or "coalition") && !(side == "rkkf" && here is "separatists" or "rkkf");
     }
 
     internal static Item? Loot(Character bot)
@@ -442,13 +442,14 @@ internal static class Barter
         var here = OutpostFaction();
         var accuser = Character.CharacterList.Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c != thief && c.IsOurCrew()
                 && Vector2.Distance(c.WorldPosition, where) < 1500
-                && (Morale.Of(c).Side == "separatists" && here == "separatists" || Morale.Of(c).Side == "rkkf" && here is "separatists" or "rkkf"))
+                && (Morale.Of(c).Side == here && here is "separatists" or "coalition" || Morale.Of(c).Side == "rkkf" && here is "separatists" or "rkkf"))
             .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, where)).FirstOrDefault();
         if (accuser is null) return;
-        var red = Morale.Of(accuser).Side == "rkkf";
-        var script = new List<(Character, string)> { (accuser, P(red ? RowRed : RowSep, thief.Name, what)) };
+        var side = Morale.Of(accuser).Side;
+        var red = side == "rkkf";
+        var script = new List<(Character, string)> { (accuser, P(red ? RowRed : side == "coalition" ? RowCoal : RowSep, thief.Name, what)) };
         if (thief.IsBot) script.Add((thief, P(RowReply, accuser.Name)));
-        script.Add((accuser, P(red ? RowRed2 : RowSep2, thief.Name)));
+        script.Add((accuser, P(red ? RowRed2 : side == "coalition" ? RowCoal2 : RowSep2, thief.Name)));
         if (thief.IsBot) script.Add((thief, P(RowReply2, accuser.Name)));
         Morale.Play(script, $"ссора из-за кражи у {here}: {accuser.Name} и {thief.Name}", log);
         Esteem.Adjust(accuser.Name, thief.Name, -6);
@@ -468,6 +469,12 @@ internal static class Barter
     [
         "{0}, это наша станция! Наши люди! Положи «{1}»!", "Ты у кого крадёшь, {0}?! У своих?!", "{0}, «{1}» — не твоё. И не трогай.",
     ];
+    private static readonly string[] RowCoal =
+    [
+        "{0}! Это собственность Коалиции! Положи «{1}» на место!", "Воровство у Коалиции — это преступление, {0}. «{1}» — верни.",
+        "{0}, порядок для всех один. Даже для нас.",
+    ];
+    private static readonly string[] RowCoal2 = ["Из-за таких, как ты, {0}, нас за бандитов держат.", "Я обязан доложить, {0}.", "Закон есть закон, {0}."];
     private static readonly string[] RowSep2 = ["Здесь живут люди, которые за нас воюют, {0}.", "Позорище, {0}.", "Предатель ты, {0}."];
     private static readonly string[] RowReply = ["Да отстань ты, {0}, им не убудет!", "Тебе какое дело, {0}?", "Не ори, {0}, услышат!"];
     private static readonly string[] RowReply2 = ["Ладно-ладно... Святоша.", "Сам-то лучше?", "Всё, понял я, понял."];

@@ -81,6 +81,7 @@ internal static class Collective
         gatherings.Clear();
         worriedFor.Clear();
         avoidedAt.Clear();
+        Ideology.Reset();
         docked = false;
     }
 
@@ -145,6 +146,7 @@ internal static class Collective
     private static void Depart()
     {
         ImpactThisCrossing = false;
+        Ideology.FreshCrew = false;
         // The luck rite as the hatch closes.
         var two = Bots().Where(Able).OrderBy(_ => random.Next()).Take(2).ToList();
         if (two.Count == 0) return;

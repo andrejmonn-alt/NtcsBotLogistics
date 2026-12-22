@@ -44,7 +44,7 @@ internal static class Morale
     {
         if (!sailors.TryGetValue(c.Name, out var s))
         {
-            s = new Sailor { Side = Talk.PickSide(random) };
+            s = new Sailor { Side = Ideology.SideFor(random) };
             sailors[c.Name] = s;
         }
         return s;
@@ -417,6 +417,7 @@ internal static class Morale
     internal static void Load(XElement? root)
     {
         sailors.Clear();
+        Ideology.FreshCrew = root?.Element("morale") is null;
         if (root?.Element("morale") is not { } e) return;
         foreach (var x in e.Elements("sailor"))
         {
