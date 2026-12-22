@@ -24,7 +24,11 @@ internal static class Shore
     private static bool issued;
     private static float? captainArrivedAt, medicArrivedAt;
     private static float talkTimer = 30, timer;
-    private static readonly List<(TalkShore.NewsKind Kind, string Told)> news = new();
+    private static readonly List<(TalkShore.NewsKind Kind, string Told, string Station)> news = new();
+    /// <summary>Real events of the map since the last look (type changes, radiation), waiting to be told at the next outpost.</summary>
+    private static readonly List<(TalkShore.NewsKind Kind, string Told, string Station)> mapEvents = new();
+    /// <summary>The map as last seen: per location index, its type and whether radiation had taken it (kept in the save).</summary>
+    private static readonly Dictionary<int, (string Type, bool Radiated, string Name)> seenMap = new();
     private static bool newsMade;
 
     internal static void Reset()
@@ -35,6 +39,82 @@ internal static class Shore
         talkTimer = 30;
         news.Clear();
         newsMade = false;
+        ScanMap();
+    }
+
+    internal static void Save(System.Xml.Linq.XElement element) =>
+        element.Add(new System.Xml.Linq.XAttribute("shoremap", string.Join(";", seenMap.Select(e => $"{e.Key}:{e.Value.Type}:{(e.Value.Radiated ? 1 : 0)}:{e.Value.Name.Replace(":", " ").Replace(";", " ")}"))));
+
+    internal static void Load(System.Xml.Linq.XElement? element)
+    {
+        seenMap.Clear();
+        mapEvents.Clear();
+        foreach (var part in (element?.Attribute("shoremap")?.Value ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var f = part.Split(':');
+            if (f.Length >= 3 && int.TryParse(f[0], out var i)) seenMap[i] = (f[1], f[2] == "1", f.Length > 3 ? f[3] : "");
+        }
+    }
+
+    private static TalkShore.NewsKind MapKind(string id) => TalkShore.MapNews.First(k => k.Id == id);
+
+    /// <summary>
+    /// Compares the campaign map with how it was last seen: a location that changed its type (an outpost abandoned — «потеряна связь»,
+    /// a city grown, a lair cleared, a new outpost, the Coalition's military moving in) or that Jupiter's radiation took becomes news
+    /// for the next outpost, in the game's own words where it has them.
+    /// </summary>
+    private static void ScanMap()
+    {
+        if (GameMain.GameSession?.Campaign?.Map is not { } map) return;
+        var first = seenMap.Count == 0;
+        for (var i = 0; i < map.Locations.Count; i++)
+        {
+            var loc = map.Locations[i];
+            var type = loc.Type?.Identifier.Value ?? "";
+            var radiated = loc.IsCriticallyRadiated();
+            var name = loc.DisplayName.Value;
+            if (!first && seenMap.TryGetValue(i, out var was))
+            {
+                if (was.Type != type && type.Length > 0)
+                {
+                    var from = was.Type.ToLowerInvariant();
+                    var to = type.ToLowerInvariant();
+                    var tag = $"locationchange.{from}.changeto.{to}";
+                    var told = TextManager.ContainsTag(tag)
+                        ? TextManager.GetWithVariables(tag, ("[previousname]", was.Name.Length > 0 ? was.Name : name), ("[name]", name)).Value
+                        : $"«{name}» теперь — {loc.Type?.Name.Value ?? type}.";
+                    var kind = to.Contains("abandon") ? "map_abandoned" : to.Contains("city") ? "map_grew" : from.Contains("lair") ? "map_lair"
+                        : to.Contains("military") ? "map_military" : to.Contains("research") || to.Contains("mine") ? "map_work"
+                        : loc.Type?.HasOutpost == true ? "map_settled" : "map_abandoned";
+                    mapEvents.Add((MapKind(kind), told, name));
+                }
+                if (!was.Radiated && radiated) mapEvents.Add((MapKind("map_radiation"), $"Излучение Юпитера накрыло «{name}». Станцию эвакуируют.", name));
+            }
+            seenMap[i] = (type, radiated, name);
+        }
+        if (mapEvents.Count > 0) Rkkf.Log($"карта: события с прошлого раза — {string.Join(" | ", mapEvents.Select(e => e.Told))}", null);
+    }
+
+    /// <summary>The area's missions, as the bar tells them: a sub sunk with cargo, pirates, a silent beacon, a monster.</summary>
+    private static IEnumerable<(TalkShore.NewsKind Kind, string Told, string Station)> MissionNews()
+    {
+        var map = GameMain.GameSession?.Campaign?.Map;
+        if (map is null) yield break;
+        foreach (var loc in map.Locations.Where(l => l != map.CurrentLocation).OrderBy(_ => random.Next()))
+            foreach (var m in loc.AvailableMissions.Where(m => m.Prefab.ShowInMenus))
+            {
+                var type = m.Prefab.Type.Value.ToLowerInvariant();
+                var id = m.Prefab.Identifier.Value.ToLowerInvariant();
+                var name = loc.DisplayName.Value;
+                if (id.Contains("wreck") || type.Contains("salvage") && id.Contains("sub"))
+                    yield return (MapKind("map_wreck"), $"У «{name}» затонула подлодка. Ищут, кто поднимет груз.", name);
+                else if (type.Contains("pirate"))
+                    yield return (MapKind("map_pirates"), $"У «{name}» хозяйничают пираты. За них награду объявили.", name);
+                else if (type.Contains("beacon"))
+                    yield return (MapKind("map_beacon"), $"Маяк у «{name}» замолчал. Лодки там ходят вслепую.", name);
+                else if (type.Contains("monster") || type.Contains("nest"))
+                    yield return (MapKind("map_monster"), $"У «{name}» опять твари. {m.Name.Value} — так и пишут в заявках.", name);
+            }
     }
 
     /// <summary>The medic's business may start: he reached the merchant, or two minutes passed (then it is done by phone).</summary>
@@ -152,9 +232,9 @@ internal static class Shore
         if (unheard.Count > 0 && random.NextDouble() < 0.6)
         {
             var n = unheard[random.Next(unheard.Count)];
-            script.Add((local, n.Told));
+            script.Add((local, n.Kind.Id.StartsWith("map_") ? "Слыхали? " + n.Told : n.Told));
             script.Add((ours, Talk.Pick(random, TalkShore.NewsHeard)));
-            Tales.Hear("news", n.Kind.Id, n.Told, [ours]);
+            Tales.Hear("news", n.Kind.Id, n.Told, [ours], n.Station);
             Morale.Play(script, $"новость в баре: {n.Kind.Id}", print);
             return;
         }
@@ -179,8 +259,8 @@ internal static class Shore
         {
             var n = known[random.Next(known.Count)];
             var others = ours.Where(o => o != a && Vector2.Distance(o.WorldPosition, a.WorldPosition) < 450).Take(3).ToList();
-            Morale.Play(Discussion(n.Kind, n.Told, a, others), $"обсуждают новость: {n.Kind.Id}", print);
-            Tales.Hear("news", n.Kind.Id, n.Told, others);
+            Morale.Play(Discussion(n.Kind, n.Told, n.Station, a, others), $"обсуждают новость: {n.Kind.Id}", print);
+            Tales.Hear("news", n.Kind.Id, n.Told, others, n.Station);
             return;
         }
         // Loot from the outpost's stores, bragged about.
@@ -193,25 +273,18 @@ internal static class Shore
     }
 
     /// <summary>The teller tells it; each listener answers by his side (or plainly); the teller has the last word by his.</summary>
-    internal static List<(Character, string)> Discussion(TalkShore.NewsKind kind, string told, Character teller, List<Character> listeners)
+    internal static List<(Character, string)> Discussion(TalkShore.NewsKind kind, string told, string station, Character teller, List<Character> listeners)
     {
         string Opinion(Character c)
         {
             var side = Morale.Of(c).Side;
             var lines = kind.BySide.TryGetValue(side, out var own) ? own : kind.Plain;
-            return string.Format(Talk.Pick(random, lines), StationOf(told));
+            return string.Format(Talk.Pick(random, lines), station);
         }
         var script = new List<(Character, string)> { (teller, string.Format(Talk.Pick(random, TalkShore.NewsRetell), told)) };
         foreach (var l in listeners) script.Add((l, Opinion(l)));
         if (listeners.Count > 0) script.Add((teller, Opinion(teller)));
         return script;
-    }
-
-    private static string StationOf(string told)
-    {
-        var a = told.IndexOf('«');
-        var b = a >= 0 ? told.IndexOf('»', a + 1) : -1;
-        return a >= 0 && b > a ? told[(a + 1)..b] : "";
     }
 
     private static void MakeNews()
@@ -222,10 +295,14 @@ internal static class Shore
         var names = GameMain.GameSession?.Campaign?.Map?.Locations.Where(l => l != here && l.Type?.HasOutpost == true)
             .Select(l => l.DisplayName.Value).Where(n => n.Length > 0).ToList() ?? new();
         if (names.Count < 2) names = TalkShore.StationFallback.ToList();
-        foreach (var kind in TalkShore.News.OrderBy(_ => random.Next()).Take(2))
+        // The real ones first: what happened on the map since the last look, then the area's missions; made-up stories only to fill up.
+        news.AddRange(mapEvents.Take(3));
+        mapEvents.Clear();
+        foreach (var m in MissionNews().GroupBy(m => m.Kind.Id).Select(g => g.First()).Take(Math.Max(0, 3 - news.Count))) news.Add(m);
+        foreach (var kind in TalkShore.News.OrderBy(_ => random.Next()).Take(Math.Max(0, 2 - news.Count)))
         {
             var station = names[random.Next(names.Count)];
-            news.Add((kind, string.Format(Talk.Pick(random, kind.Tell), station)));
+            news.Add((kind, string.Format(Talk.Pick(random, kind.Tell), station), station));
         }
         Rkkf.Log($"стоянка: новости в баре — {string.Join(" | ", news.Select(n => n.Told))}", null);
     }

@@ -22,6 +22,7 @@ internal static class Tales
         internal readonly HashSet<string> Knows = new();
         internal int Stage;
         internal int Told;
+        internal string Station = "";
     }
 
     private static readonly List<Tale> tales = new();
@@ -46,12 +47,12 @@ internal static class Tales
     }
 
     /// <summary>Heard it (the bar's news): added to what these men know.</summary>
-    internal static void Hear(string kind, string subject, string text, IEnumerable<Character> who)
+    internal static void Hear(string kind, string subject, string text, IEnumerable<Character> who, string station = "")
     {
         var tale = tales.FirstOrDefault(t => t.Kind == kind && t.Text == text);
         if (tale is null)
         {
-            tale = new Tale { Kind = kind, Subject = subject, Text = text };
+            tale = new Tale { Kind = kind, Subject = subject, Text = text, Station = station };
             tales.Add(tale);
             seen.Add($"{kind}|{subject}|{text}");
         }
@@ -83,8 +84,8 @@ internal static class Tales
     private static void Tell(Tale tale, Character teller, List<Character> listeners, Action<string, Color?> print)
     {
         List<(Character, string)> script;
-        if (tale.Kind == "news" && TalkShore.News.FirstOrDefault(n => n.Id == tale.Subject) is { } kind)
-            script = Shore.Discussion(kind, tale.Text, teller, listeners);
+        if (tale.Kind == "news" && TalkShore.News.Concat(TalkShore.MapNews).FirstOrDefault(n => n.Id == tale.Subject) is { } kind)
+            script = Shore.Discussion(kind, tale.Text, tale.Station, teller, listeners);
         else
         {
             var stage = Math.Min(tale.Stage, 3);

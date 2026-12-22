@@ -290,6 +290,7 @@ internal static class Ledger
         Barter.Save(element);
         Wanted.Save(element);
         Rkkf.Save(element);
+        Shore.Save(element);
         save.Add(element);
     }
 
@@ -330,6 +331,7 @@ internal static class Ledger
         Barter.Load(element);
         Wanted.Load(element);
         Rkkf.Load(element);
+        Shore.Load(element);
     }
 
     internal static IEnumerable<string> Describe()
