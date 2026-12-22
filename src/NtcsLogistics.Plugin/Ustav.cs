@@ -87,9 +87,70 @@ internal static class Ustav
             if (lastSaid.TryGetValue(key, out var at) && Timing.TotalTime - at < minDurationBetweenSimilar) return false;
             lastSaid[key] = Timing.TotalTime;
         }
-        if (delay > 0) CoroutineManager.Invoke(() => Deliver(speaker, text, channel), delay);
-        else Deliver(speaker, text, channel);
+        if (delay > 0) CoroutineManager.Invoke(() => Enqueue(speaker, text, channel), delay);
+        else Enqueue(speaker, text, channel);
         return true;
+    }
+
+    // ---------------------------------------------------------------- the radio's pace
+
+    /// <summary>
+    /// The radio speaks one line at a time, one every 2.5 s: in a fight a dozen reports at once covered the screen with boxes.
+    /// Channel 0 (commands, alarms) goes first; when more than five wait, the oldest routine report is dropped.
+    /// </summary>
+    private static readonly List<(Character Who, string Text, int Channel)> outbox = new();
+    private static double nextOut;
+    private const float RadioGap = 2.5f;
+    private const int MaxWaiting = 5;
+
+    private static void Enqueue(Character who, string text, int channel)
+    {
+        outbox.Add((who, text, channel));
+        while (outbox.Count > MaxWaiting)
+        {
+            var i = outbox.FindIndex(o => o.Channel != 0);
+            outbox.RemoveAt(i < 0 ? 0 : i);
+        }
+    }
+
+    /// <summary>Called every frame on the server: collected reports are sent as one line, and the next waiting line goes out.</summary>
+    internal static void Pump()
+    {
+        var now = Timing.TotalTime;
+        foreach (var (key, d) in digests.ToList())
+        {
+            if (now - d.At < DigestWait) continue;
+            digests.Remove(key);
+            if (!d.Who.IsDead && !d.Who.Removed && d.Items.Count > 0) d.Who.Report(d.Head + string.Join("; ", d.Items) + ".", d.Channel);
+        }
+        if (outbox.Count == 0 || now < nextOut) return;
+        var first = outbox.FindIndex(o => o.Channel == 0);
+        var (who, text, channel) = outbox[first < 0 ? 0 : first];
+        outbox.RemoveAt(first < 0 ? 0 : first);
+        Deliver(who, text, channel);
+        nextOut = now + RadioGap;
+    }
+
+    private sealed class Digest
+    {
+        public Character Who = null!;
+        public string Head = "";
+        public Channel Channel;
+        public double At;
+        public readonly List<string> Items = new();
+    }
+
+    private static readonly Dictionary<string, Digest> digests = new();
+    private const float DigestWait = 3;
+
+    /// <summary>
+    /// A report that comes in a burst (every gunner taking his post, every contact on the sonar): collected for 3 s and said once by
+    /// the first speaker — «Цель снизу. Посты: Прожектор — Flowers; Магнитная пушка — Carroll.»
+    /// </summary>
+    internal static void Collect(string key, Character who, Channel channel, string head, string item)
+    {
+        if (!digests.TryGetValue(key, out var d)) digests[key] = d = new Digest { Who = who, Head = head, Channel = channel, At = Timing.TotalTime };
+        if (!d.Items.Contains(item)) d.Items.Add(item);
     }
 
     /// <summary>

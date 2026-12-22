@@ -42,13 +42,18 @@ internal static class Suits
     // While the alert lasts, our bots keep what they wear (the suit above all).
     private static bool KeepGear(HumanAIController __instance) => !(Active && __instance.Character is { } c && c.IsOurCrew());
 
+    private static readonly Dictionary<ushort, double> tried = new();
+    private static readonly HashSet<ushort> missing = new();
+
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        if (!Active) { tried.Clear(); missing.Clear(); }
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 5;
         if (!Active || Submarine.MainSub is not { } sub) return;
         var dressing = new List<string>();
+        var now = Timing.TotalTime;
         foreach (var c in Character.CharacterList)
         {
             if (!c.IsBot || c.IsDead || c.IsIncapacitated || !c.IsHuman || !c.IsOurCrew() || c.Inventory is null) continue;
@@ -59,8 +64,14 @@ internal static class Suits
             if (manager.Objectives.Any(o => o is AIObjectiveFindDivingGear)) continue;
             // Treating or operating: the patient first, the suit after.
             if (manager.CurrentObjective is NtcsBotAi.TreatPatientObjective) continue;
+            // Sent for a suit not long ago and still without one: there is none to find — try again in a minute, not every 5 s
+            // (the same man was sent over and over, and the log said so each time).
+            if (tried.TryGetValue(c.ID, out var at) && now - at < 60) continue;
+            var again = tried.ContainsKey(c.ID);
+            tried[c.ID] = now;
             manager.AddObjective(new AIObjectiveFindDivingGear(c, needsDivingSuit: true, manager));
-            dressing.Add(c.Name);
+            if (again) { if (missing.Add(c.ID)) print($"готовность: {c.Name} не нашёл скафандр — на борту, видимо, лишних нет", Color.Orange); }
+            else dressing.Add(c.Name);
         }
         if (dressing.Count > 0) print($"готовность: надевают скафандры — {string.Join(", ", dressing)}", null);
     }

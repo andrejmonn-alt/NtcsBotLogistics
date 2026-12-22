@@ -51,6 +51,10 @@ internal static class Wanted
             if (attacked is null || stolen is null) { Status = "методы игры не найдены — репутация как в игре"; return; }
             harmony.Patch(attacked, prefix: new HarmonyMethod(typeof(Wanted), nameof(OnNpcAttacked)));
             harmony.Patch(stolen, prefix: new HarmonyMethod(typeof(Wanted), nameof(OnStolen)));
+            if (AccessTools.Method(typeof(HumanAIController), nameof(HumanAIController.ItemTaken)) is { } taken)
+                harmony.Patch(taken, prefix: new HarmonyMethod(typeof(Wanted), nameof(TakePrefix)), postfix: new HarmonyMethod(typeof(Wanted), nameof(TakePostfix)));
+            if (AccessTools.Method(typeof(Location), nameof(Location.RegisterTakenItems)) is { } register)
+                harmony.Patch(register, prefix: new HarmonyMethod(typeof(Wanted), nameof(RoundEndPrefix)), postfix: new HarmonyMethod(typeof(Wanted), nameof(RoundEndPostfix)));
             Status = "личная репутация включена";
         }
         catch (Exception ex) { Status = $"патч не встал: {ex.GetType().Name}: {ex.Message}"; }
@@ -125,11 +129,56 @@ internal static class Wanted
             };
     }
 
+    // ---------------------------------------------------------------- theft: seen or not
+
+    /// <summary>The game is tallying, as the sub leaves the outpost, what was stolen: thefts nobody saw.</summary>
+    private static bool roundEnd;
+    /// <summary>The item being taken right now, and whether anyone at the outpost saw it (the game charges reputation only then).</summary>
+    private static Item? taking;
+    private static bool seen;
+
+    private static void TakePrefix(Item item, out bool __state)
+    {
+        __state = item?.StolenDuringRound ?? true;
+        taking = item;
+        seen = false;
+    }
+
+    /// <summary>
+    /// A theft nobody at the outpost saw (the game noticed no witness, no camera): no penalty at all, and our bots — those who saw it —
+    /// praise the thief: taken from the station, for the crew.
+    /// </summary>
+    private static void TakePostfix(Item item, Character thief, bool __state)
+    {
+        try
+        {
+            var wasSeen = seen;
+            taking = null;
+            seen = false;
+            if (__state || item is null || !item.StolenDuringRound || wasSeen || !Logistics.RunsAi) return;
+            if (thief is null || thief.IsBot || !thief.IsOurCrew()) return;
+            Log($"кража без свидетелей: {thief.Name} — «{item.Name}», со станции никто не видел", Color.LightGreen);
+            Esteem.Deed(thief, 2, "loot", $"тихо раздобыл на станции «{item.Name}» для экипажа", cap: 8);
+        }
+        catch { }
+    }
+
+    private static void RoundEndPrefix() => roundEnd = true;
+    private static void RoundEndPostfix() => roundEnd = false;
+
     /// <summary>The game's loss for a stolen item: always the thief's own.</summary>
     private static bool OnStolen(Item item, ref float __result)
     {
         try
         {
+            // The game's end-of-visit charge for every stolen item, seen or not: an unseen theft costs nothing.
+            if (roundEnd)
+            {
+                if (item.StolenDuringRound) Log($"кража «{item.Name}» прошла незамеченной — без штрафа", null);
+                __result = 0;
+                return false;
+            }
+            if (taking == item) seen = true;
             if (!Logistics.RunsAi || item.GetRootInventoryOwner() is not Character { IsBot: false } thief || !thief.IsOurCrew()) return true;
             var faction = GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value;
             if (string.IsNullOrEmpty(faction)) return true;

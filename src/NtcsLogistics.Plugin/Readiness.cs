@@ -44,10 +44,12 @@ internal static class Readiness
         var near = enemies.Where(c => Mechanic.DistanceToHull(sub, c.WorldPosition) < 8000).OrderBy(c => Mechanic.DistanceToHull(sub, c.WorldPosition)).ToList();
         var leaks = Gap.GapList.Count(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null);
 
+        // Mines stand still: a contact, never a "massive attack" (a demining job had the crew in suits all the time).
+        var movers = near.Count(c => !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase));
         Grade wanted; string reason;
         if (Outpost.Docked() || Level.IsLoadedOutpost) { wanted = Grade.Отбой; reason = "стоянка на аванпосте"; }
         else if (inside is not null) { wanted = Grade.Полная; reason = $"проникновение на борт — {Ustav.ContactName(inside)}"; }
-        else if (near.Count >= 3 || leaks >= 3) { wanted = Grade.Полная; reason = near.Count >= 3 ? $"массированная атака — целей {near.Count}" : $"пробоин {leaks}"; }
+        else if (movers >= 3 || leaks >= 3) { wanted = Grade.Полная; reason = movers >= 3 ? $"массированная атака — целей {movers}" : $"пробоин {leaks}"; }
         else if (near.Count > 0 || leaks > 0) { wanted = Grade.Повышенная; reason = near.Count > 0 ? $"контакт — {Ustav.ContactName(near[0])}, {(int)(Mechanic.DistanceToHull(sub, near[0].WorldPosition) / 100)} м" : "пробоина"; }
         else { wanted = Grade.Боевая; reason = "штатный заплыв"; }
 

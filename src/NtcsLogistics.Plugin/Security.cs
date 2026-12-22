@@ -337,8 +337,9 @@ internal static class Security
                 isNewOrder: true, speak: false, force: true);
             var diff = threat.WorldPosition - sub.WorldPosition;
             var side = (Math.Abs(diff.X) > Math.Abs(diff.Y)) ? (diff.X > 0 ? "справа" : "слева") : (diff.Y > 0 ? "сверху" : "снизу");
-            bot.Report(current is null ? $"Цель {side} — занимаю {best.Name}." : $"Цель {side} — перехожу на {best.Name}.",
-                identifier: $"ntcslogistics.turret.{bot.ID}".ToIdentifier(), minDurationBetweenSimilar: 8);
+            // One line for the whole burst of gunners: «Цель снизу. Посты: Прожектор — Flowers; Магнитная пушка — Carroll.»
+            var head = Bots().Where(b => b.HasJob(Job)).OrderBy(b => b.ID).FirstOrDefault() ?? bot;
+            Ustav.Collect("posts", head, Channel.Guard, $"Цель {side}. Посты: ", $"{best.Name} — {bot.Name}{(current is null ? "" : " (перешёл)")}");
         }
     }
 

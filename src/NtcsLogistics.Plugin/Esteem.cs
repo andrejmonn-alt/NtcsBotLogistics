@@ -157,6 +157,7 @@ internal static class Esteem
     internal static void Impact(Submarine sub)
     {
         Collective.ImpactThisCrossing = true;
+        Navigator.OnImpact();
         if (Helmsman(sub) is { } h) Deed(h, -3, "impact", "посадил лодку на скалы", everyone: true, cap: 12);
     }
 

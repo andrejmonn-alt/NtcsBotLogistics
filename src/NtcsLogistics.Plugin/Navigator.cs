@@ -26,6 +26,36 @@ internal static class Navigator
     private static Vector2? target;
     private static string targetLabel = "";
     private static float stuckSeconds;
+    /// <summary>After hitting the rocks while closing in on a point: no closing in for 2 minutes — hold where it is.</summary>
+    private static double noCloseUntil;
+
+    /// <summary>The sub hit the rocks (from the ship's log): while closing in, stop at once and hold.</summary>
+    internal static void OnImpact()
+    {
+        if (mode != "point-close") return;
+        noCloseUntil = Timing.TotalTime + 120;
+        Rkkf.Log("штурман: удар о скалы при подходе к точке — стоп, держу позицию, к точке больше не лезу", Color.Orange);
+    }
+
+    /// <summary>
+    /// Is the water between the sub and (8 m short of) the point free of rock? Three rays — the middle and near the top and bottom
+    /// of the hull — against the level's walls. The old close-in went in a straight line through the cave wall: at 2000 m the
+    /// sub hit the rocks twice, 18 breaches, the whole crew dead in seconds.
+    /// </summary>
+    private static bool Clear(Submarine sub, Vector2 point)
+    {
+        var to = point - sub.WorldPosition;
+        if (to.LengthSquared() < 1) return true;
+        var end = point - Vector2.Normalize(to) * 800;
+        var half = sub.Borders.Height * 0.4f;
+        foreach (var off in new[] { 0f, half, -half })
+        {
+            var a = FarseerPhysics.ConvertUnits.ToSimUnits(sub.WorldPosition + new Vector2(0, off));
+            var b = FarseerPhysics.ConvertUnits.ToSimUnits(end + new Vector2(0, off));
+            if (Submarine.PickBody(a, b, collisionCategory: Physics.CollisionLevel) is not null) return false;
+        }
+        return true;
+    }
     private static readonly Dictionary<Character, double> reported = new();
 
     /// <summary>Under way to a mission point: the mechanics wait aboard (going out would make him stop and hold for them short of it).</summary>
@@ -82,7 +112,7 @@ internal static class Navigator
         // faction subs, encounters) — their sonar markers are not our task.
         var points = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
             .Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed)
-            .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value)))
+            .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value, Standoff: m.GetType().Name == "MonsterMission")))
             .Where(p => Hull.FindHull(p.Pos, null, useWorldCoordinates: true)?.Submarine is not { } on || on != sub) // a cargo carried aboard
             .ToList();
         if (points.Count == 0) return ("destination", null, "");
@@ -91,8 +121,21 @@ internal static class Navigator
         if (mode == "point-hold" && target is { } held && points.Any(p => Vector2.Distance(p.Pos, held) < 1500)) return ("point-hold", held, targetLabel);
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
+        // Closing in: keep to the point chosen (with several labels — mines — the nearest kept changing, and he re-announced it every 4 s).
+        if (mode == "point-close" && target is { } chosen && points.Where(p => Vector2.Distance(p.Pos, chosen) < 1500).Select(p => (p.Pos, p.Label, p.Standoff)).FirstOrDefault() is { Label: not null } same)
+            next = same;
         var dist = Vector2.Distance(next.Pos, sub.WorldPosition);
         stuckSeconds = sub.Velocity.Length() < 0.3f ? stuckSeconds + Interval : 0;
+        // A monster to kill (mines too): never close in — stop 35 m off and let the guns work.
+        if (next.Standoff && dist < 3500) return ("point-hold", next.Pos, next.Label);
+        // Just hit the rocks closing in, or rock between us and the point: hold here, the divers swim the rest.
+        if ((mode == "point-close" || dist < 8000) && Timing.TotalTime < noCloseUntil) return ("point-hold", next.Pos, next.Label);
+        if (mode == "point-close" && !Clear(sub, next.Pos))
+        {
+            Rkkf.Log($"штурман: до точки «{next.Label}» скалы — дальше не иду, держу позицию ({(int)(dist / 100)} м)", Color.Orange);
+            noCloseUntil = Timing.TotalTime + 60;
+            return ("point-hold", next.Pos, next.Label);
+        }
         // At the point (12 m), or wedged on the way in for 15 s: hold there.
         if (dist < Arrive || (mode == "point-close" && stuckSeconds > 15)) return ("point-hold", next.Pos, next.Label);
         // At the main passage next to the point (within 50 m of its passage waypoint — the autopilot often stops well short of it),
@@ -103,6 +146,7 @@ internal static class Navigator
         if (Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 5000 || (mode == "point-go" && stuckSeconds > 10))
         {
             stuckSeconds = 0;   // a fresh count for getting wedged on the way in
+            if (next.Standoff || !Clear(sub, next.Pos)) return ("point-hold", next.Pos, next.Label);
             return ("point-close", next.Pos, next.Label);
         }
         if (stuckSeconds > 30 && dist < 6000) return ("point-hold", next.Pos, next.Label);
@@ -134,9 +178,11 @@ internal static class Navigator
         {
             case "maintainposition" when wanted == "point-close" && point is { } closeIn:
                 // Hold-position control towards a point 10 m short of the mission point: it slows down as it gets there.
+                // A crawl: the held position is moved only 6 m ahead every 2 s (it used to be the point itself, so the sub ran at it at full
+                // speed). Stops 8 m short.
                 var toward = closeIn - sub.WorldPosition;
                 steering.SetMaintainPosition();
-                steering.PosToMaintain = toward.Length() > 1000 ? closeIn - Vector2.Normalize(toward) * 1000 : sub.WorldPosition;
+                steering.PosToMaintain = toward.Length() > 800 ? sub.WorldPosition + Vector2.Normalize(toward) * Math.Min(600, toward.Length() - 800) : sub.WorldPosition;
                 break;
             case "maintainposition":
                 if (changed) steering.PosToMaintain = null;   // hold where the sub is now, not at the point (it may be inside a wall)
@@ -185,7 +231,7 @@ internal static class Navigator
             if (dist > ContactRange || (reported.TryGetValue(c, out var at) && now - at < 90)) continue;
             reported[c] = now;
             var side = (diff.X >= 0 ? "справа" : "слева") + (Math.Abs(diff.Y) > 500 ? (diff.Y > 0 ? ", сверху" : ", снизу") : "");
-            nav.Report($"Контакт на сонаре: {Ustav.ContactName(c)}, {(int)(dist / 100)} м, {side}.", identifier: $"ntcslogistics.contact.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            Ustav.Collect("contacts", nav, Ustav.ChannelOf(nav), "Контакты на сонаре: ", $"{Ustav.ContactName(c)}, {(int)(dist / 100)} м, {side}");
         }
         foreach (var gone in reported.Keys.Where(c => c.Removed || c.IsDead).ToList()) reported.Remove(gone);
     }

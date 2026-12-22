@@ -212,9 +212,11 @@ internal static class Collective
 
     private static void Welcome(List<Character> bots)
     {
-        var fresh = bots.Where(b => Served(b) == 1 && !accepted.Contains(b.Name)).ToList();
+        // Everyone not yet welcomed: hired at this stop (not counted for it yet) or at the last one.
+        var fresh = bots.Where(b => Served(b) <= 2 && !congratulated.Contains("w:" + b.Name)).ToList();
+        foreach (var b in bots) congratulated.Add("w:" + b.Name);
         if (fresh.Count == 0) return;
-        var vets = bots.Where(b => Served(b) > 1).ToList();
+        var vets = bots.Where(b => !fresh.Contains(b)).ToList();
         var chair = Captain.Bot() is { } cap && Able(cap) ? cap : vets.FirstOrDefault();
         if (chair is null) return;
         var names = string.Join(", ", fresh.Where(f => f != chair).Select(f => f.Name));
