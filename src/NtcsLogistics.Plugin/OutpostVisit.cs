@@ -48,6 +48,8 @@ internal sealed class OutpostVisit
         if (elapsed < 0)
         {
             if (doneThisRound || !Outpost.Docked() || GameMain.GameSession?.Campaign is null) return;
+            // The medic walks to the medical merchant first (Shore); at most two minutes, then it is done by phone.
+            if (!Shore.MedicReady) return;
             elapsed = 0;
             speed = 1;
         }

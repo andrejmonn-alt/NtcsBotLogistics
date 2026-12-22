@@ -51,6 +51,8 @@ internal sealed class Logistics
             print(GameMain.GameSession?.Campaign is null ? "режим миссий — экипаж новый, память чистая" : "новая кампания — память экипажа о прошлой кампании стёрта", Color.LightGreen);
         if (RunsAi) MissionKit.Stock(print);
         if (RunsAi) ShipLog.OnRoundStarted(print);
+        Shore.Reset();
+        if (GameMain.GameSession?.Campaign is null) Tales.Reset();   // a mission crew is new every round; a campaign crew keeps its tales
         MedicChore.GivenUp.Clear();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
@@ -120,6 +122,8 @@ internal sealed class Logistics
         { var t = Perf.Start(); Staffing.Update(deltaTime, print); Perf.Stop("штат", t); }
         { var t = Perf.Start(); Music.Update(deltaTime); Perf.Stop("музыка", t); }
         { var t = Perf.Start(); Leisure.Update(deltaTime, print); Perf.Stop("досуг", t); }
+        { var t = Perf.Start(); Shore.Update(deltaTime, print); Perf.Stop("берег", t); }
+        { var t = Perf.Start(); Tales.Update(deltaTime, print); Perf.Stop("байки", t); }
         { var t = Perf.Start(); Morale.Update(deltaTime, print); Perf.Stop("мораль", t); }
         { var t = Perf.Start(); Esteem.Update(deltaTime, print); Perf.Stop("репутация", t); }
         { var t = Perf.Start(); Visit.Update(deltaTime, VisitContext); Perf.Stop("стоянка", t); }

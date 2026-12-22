@@ -145,6 +145,8 @@ internal static class ShipLog
         Put($"{DateTime.Now:HH:mm} — {dead.Name}{post}.");
         if (course.Length > 0) Put($"Течение: {course}.");
         Put(verdict);
+        var first = events.FirstOrDefault().Sign.Text;
+        Tales.Witness("death", dead.Name, $"смерть от {shock} шока{(first is { Length: > 0 } ? $", а началось с того, что — {first}" : "")}{who}", dead.WorldPosition, dead.CurrentHull);
         Rkkf.Log($"судовой журнал: {dead.Name} — {verdict}{(course.Length > 0 ? $" Течение: {course}." : "")}", null);
         if (Holder() is { IsDead: false, IsIncapacitated: false } medic && medic != dead)
             medic.Speak($"Записал в судовой журнал: {dead.Name}.", identifier: $"ntcslogistics.shiplog.{dead.ID}".ToIdentifier(), minDurationBetweenSimilar: 1);

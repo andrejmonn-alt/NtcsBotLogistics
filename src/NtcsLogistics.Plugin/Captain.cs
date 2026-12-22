@@ -69,13 +69,15 @@ internal static class Captain
             var before = docked;
             docked += deltaTime * speed;
             MissionDesk.Update(deltaTime * speed, docked, print);
-            if (!repaired && docked >= RepairAt) { repaired = true; foreach (var l in Repair(campaign, sub)) print(l, Color.LightBlue); }
-            if (!sold && docked >= SellAt) { sold = true; foreach (var l in SellLoot(campaign, sub)) print(l, Color.LightBlue); }
-            if (!hired && docked >= HireAt) { hired = true; foreach (var l in Hire(campaign, captain)) print(l, Color.LightBlue); }
+            // The captain's business waits for him to reach the outpost manager (Shore), at most two minutes; not in the fast test.
+            var shift = speed > 1 ? 0 : Shore.CaptainShift;
+            if (!repaired && docked >= RepairAt + shift) { repaired = true; foreach (var l in Repair(campaign, sub)) print(l, Color.LightBlue); }
+            if (!sold && docked >= SellAt + shift) { sold = true; foreach (var l in SellLoot(campaign, sub)) print(l, Color.LightBlue); }
+            if (!hired && docked >= HireAt + shift) { hired = true; foreach (var l in Hire(campaign, captain)) print(l, Color.LightBlue); }
             if (!routed && docked >= RouteAt) { routed = true; print(PlanRoute(campaign, sub, captain), Color.LightBlue); }
-            if (!upgraded && docked >= UpgradeAt) { upgraded = true; foreach (var l in Upgrade(campaign, sub, captain)) print(l, Color.LightBlue); }
-            if (!supplied && docked >= SuppliesAt) { supplied = true; foreach (var l in Supplies(campaign, sub, captain)) print(l, Color.LightBlue); }
-            if (!briefed && docked >= BriefAt) { briefed = true; Brief(campaign, captain, print); }
+            if (!upgraded && docked >= UpgradeAt + shift) { upgraded = true; foreach (var l in Upgrade(campaign, sub, captain)) print(l, Color.LightBlue); }
+            if (!supplied && docked >= SuppliesAt + shift) { supplied = true; foreach (var l in Supplies(campaign, sub, captain)) print(l, Color.LightBlue); }
+            if (!briefed && docked >= BriefAt + shift) { briefed = true; Brief(campaign, captain, print); }
             // Every whole minute left before undocking, said aloud (9 … 1).
             var minutesLeft = (int)Math.Ceiling((StopSeconds - docked) / 60f);
             if (minutesLeft >= 1 && minutesLeft < lastMinuteSaid && docked > 1)

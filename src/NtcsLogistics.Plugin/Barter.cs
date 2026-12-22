@@ -178,6 +178,9 @@ internal static class Barter
     /// </summary>
     internal static bool Loot(Character bot, Item i) => goods.ContainsKey((bot.Name, i.Prefab.Identifier.Value));
 
+    /// <summary>He carries something stolen at an outpost (for the talk ashore).</summary>
+    internal static bool HasLoot(Character bot) => bot.Inventory?.AllItems.Any(i => Loot(bot, i)) == true;
+
     /// <summary>
     /// What bots stole at outposts (and swapped among themselves), and for how many rounds each has lain unused in their pockets (by man and kind of thing,
     /// kept in the save). After three rounds a medicine goes to the medic and anything else to the deconstructor.
