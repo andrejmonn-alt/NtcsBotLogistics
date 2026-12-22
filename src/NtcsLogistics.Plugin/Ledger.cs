@@ -268,8 +268,26 @@ internal static class Ledger
         save.Add(element);
     }
 
+    /// <summary>The campaign the mod's memory belongs to (set when a campaign is created or loaded).</summary>
+    internal static CampaignMode? Campaign;
+
+    /// <summary>
+    /// At a round start: a campaign the mod never loaded (a new one the game created without telling plugins, or another save) —
+    /// the memory of the old one is wiped: opinions, fears, the dead, rumours, quarrels, the funds.
+    /// </summary>
+    internal static bool CheckCampaign()
+    {
+        if (GameMain.GameSession?.Campaign is not { } c || ReferenceEquals(c, Campaign)) return false;
+        Load(null);
+        Campaign = c;
+        return true;
+    }
+
     internal static void Load(XElement? loaded)
     {
+        Rkkf.UnionCalled = false;
+        Collective.Victory = false;
+        Collective.ImpactThisCrossing = false;
         Fund = StartingFund;
         NewTrip();
         DonorsToPay.Clear();

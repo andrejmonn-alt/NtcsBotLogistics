@@ -315,7 +315,8 @@ internal static class Esteem
             Deaths.Add((dead.Name, null, "не выдержал"));
             return;
         }
-        var killer = dead.CauseOfDeath?.Killer;
+        // The game often records no killer for a death by wounds a monster dealt: then the last one who hurt him.
+        var killer = dead.CauseOfDeath?.Killer ?? dead.LastAttacker;
         if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead)
         {
             culprit = killer;
@@ -547,6 +548,8 @@ internal static class Esteem
 
     internal static void Load(XElement? root)
     {
+        // A new campaign (or another save): the dead of the old one are not ours to mourn.
+        Deaths.Clear();
         opinion.Clear();
         pending.Clear();
         lastDeed.Clear();

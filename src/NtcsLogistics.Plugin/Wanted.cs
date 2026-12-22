@@ -137,9 +137,13 @@ internal static class Wanted
     private static Item? taking;
     private static bool seen;
 
+    private static readonly HashSet<ushort> praised = new();
+
     private static void TakePrefix(Item item, out bool __state)
     {
-        __state = item?.StolenDuringRound ?? true;
+        // Only a theft from an outpost counts: at sea the game marks some of our own things too (they were bought or found
+        // "illegitimate"), and the crew praised the player for taking his own fuel rods and suit.
+        __state = item?.StolenDuringRound != false || Level.Loaded?.Type != LevelData.LevelType.Outpost || item.Submarine is not { Info.IsOutpost: true };
         taking = item;
         seen = false;
     }
@@ -156,7 +160,7 @@ internal static class Wanted
             taking = null;
             seen = false;
             if (__state || item is null || !item.StolenDuringRound || wasSeen || !Logistics.RunsAi) return;
-            if (thief is null || thief.IsBot || !thief.IsOurCrew()) return;
+            if (thief is null || thief.IsBot || !thief.IsOurCrew() || !praised.Add(item.ID)) return;
             Log($"кража без свидетелей: {thief.Name} — «{item.Name}», со станции никто не видел", Color.LightGreen);
             Esteem.Deed(thief, 2, "loot", $"тихо раздобыл на станции «{item.Name}» для экипажа", cap: 8);
         }

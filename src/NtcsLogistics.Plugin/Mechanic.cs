@@ -12,6 +12,7 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class Mechanic
 {
+    private static readonly Dictionary<ushort, double> SortieCut = new();
     private const string Job = "mechanic";
     private const float Interval = 5;
 
@@ -82,7 +83,9 @@ internal static class Mechanic
             _ => current.GetType().Name.Replace("AIObjective", ""),
         };
         mechanic.Report($"Вылазка прервана: {what}.", identifier: "ntcslogistics.interrupted".ToIdentifier(), minDurationBetweenSimilar: 60);
-        Log($"{mechanic.Name}: вылазка прервана — {current.GetType().Name}", Color.Orange);
+        if (!SortieCut.TryGetValue(mechanic.ID, out var cut) || Timing.TotalTime - cut > 60)
+            Log($"{mechanic.Name}: вылазка прервана — {current.GetType().Name}", Color.Orange);
+        SortieCut[mechanic.ID] = Timing.TotalTime;
     }
 
     /// <summary>

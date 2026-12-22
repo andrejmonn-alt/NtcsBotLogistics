@@ -453,6 +453,7 @@ internal static class TalkMoods
     internal static readonly string[] SnapBack = ["Не тебе меня учить.", "Иди своей дорогой.", "Ты на себя посмотри."];
     internal static readonly string[] ShotAt = ["Ты что творишь?! Не стреляй!", "Убери оружие! Ты с ума сошёл?!", "Свои! Свои, чёрт тебя дери!"];
     internal static readonly string[] Hit = ["Эй! Руки убрал!", "Ты чего?! Совсем озверел?", "Ещё раз тронешь — пожалеешь."];
+    internal static readonly string[] FriendlyFire = ["Эй! По своим не стреляй!", "Ай! Ты в кого целишься?!", "Чуть меня не задел! Смотри, куда палишь!", "Ладно, ладно, в бою бывает..."];
     internal static readonly string[] Weld = ["Ай! Аккуратнее со сваркой!", "Ой! Куда светишь горелкой?", "Ну ты сварщик... Ладно, бывает."];
     internal static readonly string[] OutsiderKilled =
     [

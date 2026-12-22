@@ -89,7 +89,11 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             hooks.RegisterHook(onRoundEnded);
             onCampaignSave = (_, save) => Safe("save", () => Ledger.Save(save));
             hooks.RegisterHook(onCampaignSave);
-            onCampaignLoad = (_, loaded, _) => Safe("load", () => Ledger.Load(loaded.TryUnwrap(out var element) ? element : null));
+            onCampaignLoad = (mode, loaded, _) => Safe("load", () =>
+            {
+                Ledger.Load(loaded.TryUnwrap(out var element) ? element : null);
+                Ledger.Campaign = mode;
+            });
             hooks.RegisterHook(onCampaignLoad);
 
             Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}", Color.LightGreen);

@@ -46,6 +46,7 @@ internal sealed class Logistics
     /// <summary>Trading and blood donation happen once per stop at an outpost (= once per round).</summary>
     internal void OnRoundStarted()
     {
+        if (RunsAi && Ledger.CheckCampaign()) print("новая кампания — память экипажа о прошлой кампании стёрта", Color.LightGreen);
         MedicChore.GivenUp.Clear();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
@@ -166,6 +167,13 @@ internal sealed class Logistics
             if (manager.CurrentObjective is not (null or AIObjectiveIdle or StayInMedbayObjective))
             {
                 notes.Add($"{medic.Name} занят ({manager.CurrentObjective.DebugTag})");
+                continue;
+            }
+            // Not aboard (in the outpost at a stop): the game will not let him carry our things from there — every craft and salvage
+            // he started was dropped a second later ("не смог донести"), one after another, and struck off for the round.
+            if (medic.Submarine != Submarine.MainSub)
+            {
+                notes.Add($"{medic.Name} не на борту — крафт и разбор подождут");
                 continue;
             }
 

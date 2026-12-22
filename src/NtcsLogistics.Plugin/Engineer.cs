@@ -57,13 +57,24 @@ internal static class Engineer
             DropReactorOrder(engineer);
             if (ai.ObjectiveManager.Objectives.Any(o => o is EngineerRepairObjective or RefuelObjective)) continue;
 
-            var broken = Broken(sub, engineer).FirstOrDefault(i => !taken.Contains(i));
+            var broken = Broken(sub, engineer).FirstOrDefault(i => !taken.Contains(i) && !(gaveUp.TryGetValue(i, out var until) && Timing.TotalTime < until));
             if (broken is null) continue;
             taken.Add(broken);
+            // Sent to the same broken item again within 30 s and it is no better: he cannot fix it (no parts, no way through) — leave
+            // it for 3 minutes. Before, three engineers took turns at a dead junction box every few seconds.
+            if (sentTo.TryGetValue(broken, out var last) && Timing.TotalTime - last.At < 30 && broken.Condition <= last.Condition + 0.5f)
+            {
+                gaveUp[broken] = Timing.TotalTime + 180;
+                print($"{engineer.Name}: «{broken.Name}» не чинится — оставлю на 3 минуты", Color.Orange);
+                continue;
+            }
+            sentTo[broken] = (Timing.TotalTime, broken.Condition);
             ai.ObjectiveManager.AddObjective(new EngineerRepairObjective(engineer, ai.ObjectiveManager, broken));
             print($"{engineer.Name}: иду чинить {broken.Name} ({(int)broken.ConditionPercentage}%)", Color.LightBlue);
         }
     }
+
+    private static readonly Dictionary<Item, (double At, float Condition)> sentTo = new();
 
     private static IEnumerable<Item> Repairing(Character engineer) =>
         engineer.AIController is HumanAIController ai

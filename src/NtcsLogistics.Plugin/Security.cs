@@ -65,6 +65,14 @@ internal static class Security
                 victim.Speak(TalkMoods.Weld[Random.Shared.Next(TalkMoods.Weld.Length)], identifier: $"ntcslogistics.weldyelp.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 15);
             return;
         }
+        // A bot's stray shot or blast in a fight with something hostile next to the victim: friendly fire, an accident — no grudge.
+        if (attacker.IsBot && Character.CharacterList.Any(m => m.IsHostile() && Vector2.Distance(m.WorldPosition, victim.WorldPosition) < 1500))
+        {
+            if (victim.IsBot && !victim.IsIncapacitated)
+                victim.Speak(TalkMoods.FriendlyFire[Random.Shared.Next(TalkMoods.FriendlyFire.Length)], identifier: $"ntcslogistics.ff.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 15);
+            Rkkf.Log($"огонь по своим: {attacker.Name} → {victim.Name} в бою — несчастный случай", null);
+            return;
+        }
         // The victim (a bot) lets it out: shot at, or struck.
         if (victim.IsBot && !victim.IsIncapacitated)
         {
