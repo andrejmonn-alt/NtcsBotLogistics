@@ -1,0 +1,257 @@
+using System.Collections;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using Barotrauma;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// Marks a static class whose records are keyed by a person's original name (<see cref="Life.Key"/>), not by the name shown: a
+/// rank put before the name does not touch them, so <see cref="Life.MigrateName"/> skips them.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class KeepNamesAttribute : Attribute;
+
+/// <summary>
+/// The living crew: ranks (<see cref="Ranks"/>), characters (<see cref="Nature"/>), bonds between two (<see cref="Bonds"/>), help
+/// without an order (<see cref="Aid"/>), apprentices (<see cref="Apprentice"/>), kin at the stations (<see cref="Kin"/>) and the
+/// crew's reactions to what goes on around them (<see cref="Reactions"/>). Runs where the game is decided.
+/// </summary>
+internal static class Life
+{
+    /// <summary>The person's stable key: the name he was created with (a rank before the name, a nickname do not change it).</summary>
+    internal static string Key(Character c) => c.Info?.OriginalName is { Length: > 0 } o ? o : c.Name;
+
+    internal static IEnumerable<Character> Bots() =>
+        Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew());
+
+    internal static IEnumerable<Character> Crew() =>
+        Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew());
+
+    internal static bool Able(Character c) => !c.IsDead && !c.IsIncapacitated && !c.IsHandcuffed && !c.Removed;
+
+    /// <summary>No monster about, readiness at most «combat»: time for talk.</summary>
+    internal static bool Calm(Submarine sub) => Outpost.Docked() || Readiness.Current <= Readiness.Grade.Боевая
+        && !Character.CharacterList.Any(m => !m.IsDead && m.IsHostile() && Vector2.Distance(m.WorldPosition, sub.WorldPosition) < 8000);
+
+    internal static bool SameRoom(Character a, Character b, float d = 700) => a.CurrentHull is not null && a.CurrentHull == b.CurrentHull
+        && Vector2.Distance(a.WorldPosition, b.WorldPosition) < d;
+
+    private static float fast, slow;
+
+    internal static void Reset()
+    {
+        Reactions.Reset();
+        Aid.Reset();
+        Bonds.Reset();
+        Nature.Reset();
+        Apprentice.Reset();
+        Kin.Reset();
+        Ranks.Reset();
+    }
+
+    internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
+    {
+        fast -= deltaTime;
+        slow -= deltaTime;
+        Guard("реакции", () => Reactions.Update(deltaTime, sub, print), print);
+        if (fast <= 0)
+        {
+            fast = 2;
+            Guard("помощь", () => Aid.Update(sub, print), print);
+        }
+        if (slow > 0) return;
+        const float step = 5;
+        slow = step;
+        Guard("звания", () => Ranks.Update(step, sub, print), print);
+        Guard("характеры", () => Nature.Update(step, sub, print), print);
+        Guard("связи", () => Bonds.Update(step, sub, print), print);
+        Guard("ученики", () => Apprentice.Update(step, sub, print), print);
+        Guard("родня", () => Kin.Update(step, sub, print), print);
+    }
+
+    private static readonly Dictionary<string, double> erredAt = new();
+
+    private static void Guard(string what, Action a, Action<string, Color?> print)
+    {
+        try { a(); }
+        catch (Exception ex)
+        {
+            // One line a minute per part, not one a frame.
+            if (erredAt.TryGetValue(what, out var at) && Timing.TotalTime - at < 60) return;
+            erredAt[what] = Timing.TotalTime;
+            print($"{what}: ошибка — {ex.GetType().Name}: {ex.Message}", Color.Red);
+        }
+    }
+
+    internal static void Save(XElement root)
+    {
+        var e = new XElement("life");
+        Ranks.Save(e);
+        Nature.Save(e);
+        Bonds.Save(e);
+        Apprentice.Save(e);
+        Kin.Save(e);
+        root.Add(e);
+    }
+
+    internal static void Load(XElement? root)
+    {
+        var e = root?.Element("life");
+        Ranks.Load(e);
+        Nature.Load(e);
+        Bonds.Load(e);
+        Apprentice.Load(e);
+        Kin.Load(e);
+    }
+
+    internal static IEnumerable<string> Describe()
+    {
+        foreach (var l in Ranks.Describe()) yield return l;
+        foreach (var l in Nature.Describe()) yield return l;
+        foreach (var l in Bonds.Describe()) yield return l;
+        foreach (var l in Apprentice.Describe()) yield return l;
+        foreach (var l in Kin.Describe()) yield return l;
+    }
+
+    // ---------------------------------------------------------------- moving records to a new name
+
+    /// <summary>
+    /// A person's shown name changed (a rank put before it): every record of the mod kept under the old name — opinions, fears,
+    /// quarrels, rumours, fines, the wanted list — moves to the new one. Goes through the static state of the mod's own classes
+    /// (but those marked <see cref="KeepNamesAttribute"/>) and replaces each string equal to the old name: dictionary keys and
+    /// values, set members, list items, tuple parts, fields of the mod's own records. Only whole-string matches: a line that
+    /// mentions the name inside it is left as it was said.
+    /// </summary>
+    internal static int MigrateName(string old, string now)
+    {
+        if (old == now || string.IsNullOrEmpty(old)) return 0;
+        var m = new Migration(old, now, typeof(Life).Assembly);
+        foreach (var type in m.Asm.GetTypes())
+        {
+            if (type.IsGenericTypeDefinition || type.GetCustomAttribute<KeepNamesAttribute>() is not null) continue;
+            if (type.Namespace?.StartsWith("NtcsLogistics") != true) continue;
+            foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                if (f.IsLiteral || typeof(Delegate).IsAssignableFrom(f.FieldType)) continue;
+                object? value;
+                try { value = f.GetValue(null); } catch { continue; }
+                if (value is null) continue;
+                var (r, changed) = m.Replace(value);
+                // Collections are changed in place; a plain field (a string, a tuple) is set anew.
+                if (changed && (r is string || r?.GetType().IsValueType == true) && !f.IsInitOnly)
+                {
+                    try { f.SetValue(null, r); } catch { /* left as it was */ }
+                }
+            }
+        }
+        return m.Count;
+    }
+
+    private sealed class Migration(string old, string now, Assembly asm)
+    {
+        internal readonly Assembly Asm = asm;
+        internal int Count;
+        private readonly HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>The value with the name replaced, and whether anything changed (a value type comes back as a new box).</summary>
+        internal (object? Value, bool Changed) Replace(object? o)
+        {
+            switch (o)
+            {
+                case null: return (null, false);
+                case string s:
+                    if (s == old) { Count++; return (now, true); }
+                    // Composite keys: «r:Иван Петров», «Иван Петров|Пётр Сидоров».
+                    if (s.Length <= old.Length + 1) return (s, false);
+                    var r = s;
+                    if (r.StartsWith(old + "|", StringComparison.Ordinal)) r = now + r[old.Length..];
+                    if (r.EndsWith(":" + old, StringComparison.Ordinal) || r.EndsWith("|" + old, StringComparison.Ordinal)) r = r[..^old.Length] + now;
+                    if (r == s) return (s, false);
+                    Count++;
+                    return (r, true);
+                case Delegate or Random or Type: return (o, false);
+            }
+            var type = o.GetType();
+            if (type.IsPrimitive || type.IsEnum || o is decimal or DateTime) return (o, false);
+            if (!type.IsValueType && !seen.Add(o)) return (o, false);
+
+            if (type.IsValueType)
+            {
+                // A tuple, or one of the mod's own structs: its fields, in a fresh box.
+                if (!(o is ITuple || type.Assembly == Asm)) return (o, false);
+                var box = o;
+                var changed = false;
+                foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    var (r, c) = Replace(f.GetValue(box));
+                    if (!c) continue;
+                    try { f.SetValue(box, r); changed = true; } catch { /* readonly: left */ }
+                }
+                return (box, changed);
+            }
+            if (o is IDictionary dict)
+            {
+                var rebuilt = new List<(object Key, object? Value)>();
+                var any = false;
+                foreach (DictionaryEntry e in dict)
+                {
+                    var (k, ck) = Replace(e.Key);
+                    var (v, cv) = Replace(e.Value);
+                    any |= ck || cv;
+                    rebuilt.Add((k!, v));
+                }
+                if (!any) return (o, false);
+                dict.Clear();
+                foreach (var (k, v) in rebuilt) dict[k] = v;   // a key that collides with one already there: the later wins
+                return (o, true);
+            }
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(HashSet<>))
+            {
+                var rebuilt = new List<object?>();
+                var any = false;
+                foreach (var i in (IEnumerable)o)
+                {
+                    var (r, c) = Replace(i);
+                    any |= c;
+                    rebuilt.Add(r);
+                }
+                if (!any) return (o, false);
+                type.GetMethod("Clear")!.Invoke(o, null);
+                var add = type.GetMethod("Add")!;
+                foreach (var i in rebuilt) add.Invoke(o, [i]);
+                return (o, true);
+            }
+            if (o is IList list)
+            {
+                var any = false;
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var (r, c) = Replace(list[i]);
+                    if (!c) continue;
+                    list[i] = r;
+                    any = true;
+                }
+                return (o, any);
+            }
+            if (type.Assembly != Asm) return (o, false);   // the game's objects and collections: not ours
+
+            // One of the mod's own records: its fields.
+            var anyField = false;
+            foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (typeof(Delegate).IsAssignableFrom(f.FieldType)) continue;
+                var (r, c) = Replace(f.GetValue(o));
+                if (!c) continue;
+                anyField = true;
+                if (r is string || r?.GetType().IsValueType == true)
+                {
+                    try { f.SetValue(o, r); } catch { /* readonly: left */ }
+                }
+            }
+            return (o, anyField);
+        }
+    }
+}

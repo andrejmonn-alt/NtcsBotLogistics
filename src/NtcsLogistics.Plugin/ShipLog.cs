@@ -146,7 +146,9 @@ internal static class ShipLog
         if (course.Length > 0) Put($"Течение: {course}.");
         Put(verdict);
         // The crew tells it as people do — torn apart, drowned, burnt, shot — not in the medic's words (they cannot know the shock).
-        Tales.Witness("death", dead.Name, LayCause(dead, killer, events), dead.WorldPosition, dead.CurrentHull);
+        var lay = LayCause(dead, killer, events);
+        Tales.Witness("death", dead.Name, lay, dead.WorldPosition, dead.CurrentHull);
+        if (Kin.OnDeath(dead, lay) is { } kinLine) Put(kinLine);
         Rkkf.Log($"судовой журнал: {dead.Name} — {verdict}{(course.Length > 0 ? $" Течение: {course}." : "")}", null);
         if (Holder() is { IsDead: false, IsIncapacitated: false } medic && medic != dead)
             medic.Speak($"Записал в судовой журнал: {dead.Name}.", identifier: $"ntcslogistics.shiplog.{dead.ID}".ToIdentifier(), minDurationBetweenSimilar: 1);

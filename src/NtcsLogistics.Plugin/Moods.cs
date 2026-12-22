@@ -39,6 +39,7 @@ internal static class Moods
     internal static void AddStress(Character c, float amount)
     {
         if (!c.IsBot) return;
+        if (amount > 0) amount *= Nature.StressFactor(c);
         stress[c.Name] = Math.Clamp(stress.GetValueOrDefault(c.Name) + amount, 0, 100);
     }
 

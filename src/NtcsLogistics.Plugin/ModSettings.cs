@@ -16,6 +16,8 @@ internal static class ModSettings
 
     private static FloatSetting? visitChance;
     private static FloatSetting? botMode;
+    private static FloatSetting? rankMode;
+    private static FloatSetting? swearing;
 
     /// <summary>Takes the mod's settings service (before the medical engine starts, so it uses the same one).</summary>
     internal static void Take() => Service ??= PluginServiceProvider.GetService<ISettingsService>();
@@ -47,7 +49,40 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
+        RegisterLife();
     }
+
+    private static void RegisterLife()
+    {
+        Service!.RegisterSetting(rankMode = new FloatSetting("ntcslog.ranks".ToIdentifier(), 1f, "РККФ: звания перед именем")
+        {
+            ToolTip = "Звания Устава РККФ перед именем (Краснофлотец, Мичман…): выключены, только у ботов, или у ботов и игроков. У игрока новое имя видно со следующего раунда.",
+            Range = new Vector2(0f, 1f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.33f ? "выключены" : x < 0.67f ? "только боты" : "боты и игроки",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
+        Service.RegisterSetting(swearing = new FloatSetting("ntcslog.swearing".ToIdentifier(), 1f, "РККФ: мат в репликах")
+        {
+            ToolTip = "Матросы ругаются матом, когда пугаются, злятся, видят тварь бездны. Выключено — те же реакции без мата.",
+            Range = new Vector2(0f, 1f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.5f ? "без мата" : "по-матросски",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
+    }
+
+    /// <summary>0 — no ranks in names, 1 — bots only, 2 — bots and players.</summary>
+    internal static int RankMode => (rankMode?.Value ?? 1f) switch { < 0.33f => 0, < 0.67f => 1, _ => 2 };
+
+    /// <summary>The crew may swear.</summary>
+    internal static bool Swearing => (swearing?.Value ?? 1f) >= 0.5f;
 
     private static bool Allowed(ISetting _, Client? client) => client is null || client.HasPermission(ClientPermissions.ManageSettings);
 
@@ -59,7 +94,7 @@ internal static class ModSettings
 
     internal static void Detach()
     {
-        visitChance = botMode = null;
+        visitChance = botMode = rankMode = swearing = null;
         Service = null;
     }
 }

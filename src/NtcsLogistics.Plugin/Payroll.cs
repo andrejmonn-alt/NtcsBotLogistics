@@ -131,7 +131,7 @@ internal static class Payroll
         if (impactDamage <= 0 || Timing.TotalTime <= impactUntil) return;
         var cost = (int)Math.Ceiling(impactDamage * CampaignMode.HullRepairCostPerDamage);
         impactDamage = 0;
-        if (Submarine.MainSub is { } hit) Esteem.Impact(hit);
+        if (Submarine.MainSub is { } hit) { Esteem.Impact(hit); Reactions.Impact(hit); }
         if (impactHelm is not { } helm) { print($"табель: удар о скалы, урон на {cost} мк — у руля бот, штрафа нет", null); return; }
         ImpactFines[helm] = ImpactFines.GetValueOrDefault(helm) + cost + ImpactFee;
         Impacts[helm] = Impacts.GetValueOrDefault(helm) + 1;

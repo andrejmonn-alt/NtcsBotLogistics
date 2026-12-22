@@ -57,7 +57,7 @@ internal static class Leisure
             decided.Add(bot.ID);
             // One he was given (or keeps) he always has at a stop; otherwise a 35% chance.
             var hasOwn = bot.Inventory?.FindItem(i => !Taken.Contains(i) && (Drinks.Contains(i.Prefab.Identifier.Value) || Smokes.Contains(i.Prefab.Identifier.Value)) && i.Condition > 1, recursive: true) is not null;
-            if (!hasOwn && random.NextDouble() >= Chance) continue;
+            if (!hasOwn && random.NextDouble() >= Nature.DrinkChance(bot, Chance)) continue;
             var drink = Find(bot, sub, Drinks);
             var item = drink ?? Find(bot, sub, Smokes);
             if (item is null)

@@ -172,7 +172,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "life" or "rank" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -257,6 +257,12 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             foreach (var line in Moods.Describe()) Print(line, null);
             foreach (var line in Collective.Describe()) Print(line, null);
         }
+        else if (verb == "life")
+        {
+            foreach (var line in Life.Describe()) Print(line, null);
+        }
+        else if (verb == "rank" && args.Length > 2)
+            Print(Ranks.SetFromConsole(string.Join(" ", args.Skip(1).Take(args.Length - 2)), args[^1]), null);
         else if (verb == "rep")
         {
             foreach (var line in Wanted.Describe()) Print(line, null);
@@ -275,7 +281,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         else if (verb == "stop" && logistics is not null)
             Print($"остановлено заданий: {logistics.StopAll()}", null);
         else
-            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | mine (механик идёт за минералами сейчас) | eng (инженер: стержни, поломки) | nav [on/off] (штурман) | sec (СБ: нарушители) | captain [test] (капитан; test — стоянка в 10 раз быстрее) | rkkf [spawn [имя]] (подлодки РККФ) | auto on/off | stop", null);
+            Print("ntcslog stock | where <предмет> | craft (дать медику задание сейчас) | blood (группы крови) | fund [add N] (медфонд и счета) | bodies (тела и почему их не несут) | outpost (проверить стоянку сейчас, в 5 раз быстрее) | mine (механик идёт за минералами сейчас) | eng (инженер: стержни, поломки) | nav [on/off] (штурман) | sec (СБ: нарушители) | captain [test] (капитан; test — стоянка в 10 раз быстрее) | rkkf [spawn [имя]] (подлодки РККФ) | life (звания, характеры, ученики, родня) | rank <имя> <звание 1–15> | auto on/off | stop", null);
     }
 
     /// <summary>Lists every unit of one item in the world and whether the census counts it.</summary>

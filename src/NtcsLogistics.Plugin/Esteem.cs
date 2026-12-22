@@ -141,6 +141,7 @@ internal static class Esteem
         log($"экипаж: {subject.Name} {delta:+0;-0} — {why}", null);
         React(subject, kind, about, delta, where);
         Collective.OnDeed(subject, delta, kind, why, about, where);
+        Apprentice.OnDeed(subject, delta, kind);
         // A good deed worth telling: those who saw it will tell it (Tales).
         if (delta >= 2 && kind != "tale_good") Tales.Witness("good", subject.Name, why, where, subject.CurrentHull);
     }

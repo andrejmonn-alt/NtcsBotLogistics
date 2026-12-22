@@ -69,6 +69,7 @@ internal static class Collective
     private static bool Able(Character c) => !c.IsIncapacitated && !c.IsHandcuffed;
     private static float Of(Character a, Character b) => Esteem.Of(a.Name, b.Name);
     private static int Served(Character c) => served.GetValueOrDefault(c.Name);
+    internal static int ServedStops(Character c) => Served(c);
     private static bool Newcomer(Character c) => c.IsBot && Served(c) < 3 && !accepted.Contains(c.Name);
     private static bool Near(Character a, Character b, float d = 700) => a.Submarine == b.Submarine && a.CurrentHull is not null && a.CurrentHull == b.CurrentHull
         && Vector2.Distance(a.WorldPosition, b.WorldPosition) < d;
@@ -206,6 +207,12 @@ internal static class Collective
             .OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
     }
 
+    /// <summary>For <see cref="Ranks"/>: where the crew meets, who chairs, and the call to the meeting.</summary>
+    internal static Hull? MeetingPlace(List<Character> bots) => PlaceFor(bots);
+    internal static Character? ChairOf(List<Character> bots, Character? not = null) =>
+        bots.Where(b => b != not && Able(b)).OrderByDescending(b => b.HasJob("captain") ? 100 : Ranks.Of(b)).ThenByDescending(b => Esteem.Standing(b.Name) ?? 0).FirstOrDefault();
+    internal static void Call(Hull place, IEnumerable<Character> who, string what, Action<List<Character>> run) => Gather(place, who, what, run);
+
     private static Character? Chair(List<Character> bots, Character? not = null) =>
         Captain.Bot() is { } cap && cap != not && Able(cap) ? cap
         : bots.Where(b => b != not && Able(b)).OrderByDescending(b => Esteem.Standing(b.Name) ?? 0).FirstOrDefault();
@@ -331,6 +338,7 @@ internal static class Collective
                 if (subject.IsBot) script.Add((subject, Talk.Pick(random, TalkCollective.MeetingThanksReply)));
                 Morale.Play(script, $"собрание: благодарность {subject.Name}", log);
                 foreach (var b in Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 3);
+                Ranks.Thanked(subject);
                 Ustav.Banner($"Собрание экипажа: благодарность от коллектива — {subject.Name}.");
                 return;
             }
@@ -359,6 +367,7 @@ internal static class Collective
             if (punish)
             {
                 Moods.AddStress(subject, 15);
+                Ranks.Reprimanded(subject);
                 if (subject.IsBot && !repents) Escalate(subject, chair, 1);
                 else foreach (var b in Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 2);   // owned up
             }
@@ -738,7 +747,8 @@ internal static class Collective
         {
             if (Primary(m) is not { } skill) continue;
             var mine = m.GetSkillLevel(skill);
-            if (mine < 55) continue;
+            // The Устав: a Старший краснофлотец and higher may teach.
+            if (mine < 55 || Ranks.Of(m) < Ranks.Teacher) continue;
             var s = free.Where(o => o != m && Primary(o) == skill && o.GetSkillLevel(skill) <= mine - 20 && o.Submarine == m.Submarine
                     && !mentoredThisStop.Contains((m.Name, o.Name)) && Of(m, o) > -20)
                 .OrderBy(o => o.GetSkillLevel(skill)).FirstOrDefault();

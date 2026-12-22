@@ -244,6 +244,7 @@ internal static class Ledger
         if (!hurt) return;
         AttackerOf[victim.Name] = attacker.Name;
         Security.OnAttacked(victim, attacker);
+        if (fresh) Reactions.Blow(victim, attacker);
     }
 
     /// <summary>At the end of a round: 5% of the completed missions' rewards go from the crew's bank to the medical fund.</summary>
@@ -291,6 +292,7 @@ internal static class Ledger
         Wanted.Save(element);
         Rkkf.Save(element);
         Shore.Save(element);
+        Life.Save(element);
         save.Add(element);
     }
 
@@ -333,6 +335,7 @@ internal static class Ledger
         Wanted.Load(element);
         Rkkf.Load(element);
         Shore.Load(element);
+        Life.Load(element);
     }
 
     internal static IEnumerable<string> Describe()

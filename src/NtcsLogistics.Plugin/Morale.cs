@@ -86,7 +86,7 @@ internal static class Morale
     internal static bool AfraidOutside(Character c) => c.IsBot && (Fear(c, "outside") > 0 || Fear(c, "water") > 1)
         && !(overriddenUntil.TryGetValue(c.Name, out var until) && Timing.TotalTime < until)
         // An order from an authority aboard (+70): fear or not, he goes.
-        && c.CurrentOrders?.Any(o => o.OrderGiver is { IsBot: false } g && Esteem.Authority(g)) != true;
+        && c.CurrentOrders?.Any(o => o.OrderGiver is { IsBot: false } g && (Esteem.Authority(g) || Ranks.Of(g) >= Ranks.Officer)) != true;
 
     /// <summary>
     /// He says why he will not go out; a captain bot aboard threatens him with the firing squad (once in 5 minutes): the fear gives
@@ -123,6 +123,7 @@ internal static class Morale
         busyUntil = 0;
         Moods.Reset();
         Collective.Reset();
+        Life.Reset();
     }
 
     private static bool docked;
@@ -135,6 +136,7 @@ internal static class Morale
         Moods.Update(deltaTime, sub, print);
         try { Collective.Update(deltaTime, sub, print); }
         catch (Exception ex) { print($"коллектив: ошибка — {ex.GetType().Name}: {ex.Message}", Color.Red); }
+        Life.Update(deltaTime, sub, print);
         watch -= deltaTime;
         if (watch <= 0)
         {
@@ -157,6 +159,7 @@ internal static class Morale
     {
         if (!seenThisRound.Add((c.Name, kind))) return;
         Moods.AddStress(c, Strain.GetValueOrDefault(kind));
+        Bonds.Experienced(c, kind, c.CurrentHull?.DisplayName.Value ?? "");
         var s = Of(c);
         s.Events.Add((kind, detail));
         if (s.Events.Count > 8) s.Events.RemoveAt(0);
@@ -165,7 +168,7 @@ internal static class Morale
             "flood" => ("water", 0.1), "drowning" => ("water", 0.7), "outside" => ("outside", 0.6), "fire" or "burn" => ("fire", 0.4), "monsters" => ("monsters", 0.25),
             "husk" => ("husk", 0.5), "huskseen" => ("husk", 0.35), _ => (null, 0.0),
         };
-        if (fear.Item1 is { } f && random.NextDouble() < fear.Item2)
+        if (fear.Item1 is { } f && random.NextDouble() < fear.Item2 * Nature.FearFactor(c))
         {
             var was = s.Fears.GetValueOrDefault(f);
             s.Fears[f] = Math.Min(3, was + 1);
@@ -260,7 +263,7 @@ internal static class Morale
         // At sea only when calm: no monsters about, no raised readiness.
         if (!atOutpost && (Readiness.Current > Readiness.Grade.Боевая || Character.CharacterList.Any(m => !m.IsDead && m.IsHostile() && Vector2.Distance(m.WorldPosition, sub.WorldPosition) < 8000)))
             return;
-        var free = Character.CharacterList.Where(Free).OrderBy(_ => random.Next()).ToList();
+        var free = Character.CharacterList.Where(Free).OrderBy(c => random.NextDouble() / Nature.Chatty(c)).ToList();
         if (free.Count == 0) return;
         var a = free[0];
         var b = free.Skip(1).FirstOrDefault(o => o.CurrentHull is not null && o.CurrentHull == a.CurrentHull && Vector2.Distance(o.WorldPosition, a.WorldPosition) < 700);
