@@ -128,6 +128,13 @@ internal static class ItemFinder
     /// </summary>
     internal static bool StoreItem(Character medic, Item item) => medic.Inventory.TryPutItem(item, medic, AnySlot);
 
+    /// <summary>NTCS Bot Logistics: free pocket slots (not hands, not equipment).</summary>
+    internal static int FreeSlots(Character c) => c.Inventory is not { } inv ? 0
+        : Enumerable.Range(0, Math.Min(inv.Capacity, inv.SlotTypes.Length)).Count(i => inv.SlotTypes[i] == InvSlotType.Any && inv.GetItemAt(i) is null);
+
+    /// <summary>Slots the medic keeps free for what the next patient needs (a tank, a blood bag, a battery).</summary>
+    internal const int ReservedSlots = 3;
+
     internal static Item? Resolve(int entityId) => Entity.FindEntityByID((ushort)entityId) as Item;
 
     /// <summary>The item is with the medic (hand or inventory).</summary>

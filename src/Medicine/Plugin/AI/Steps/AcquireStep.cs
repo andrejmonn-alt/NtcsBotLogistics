@@ -309,6 +309,8 @@ internal sealed class AcquireStep : IStepHandler
         foreach (var extra in shelf.AllItems.ToList())
         {
             if (extras.Count >= MaxExtraItems) break;
+            // NTCS Bot Logistics: never into the last free slots — they stay for the tank, the blood or the battery he may need next.
+            if (ItemFinder.FreeSlots(ctx.Medic) <= ItemFinder.ReservedSlots) break;
             var id = extra.Prefab.Identifier.Value;
             var have = carried.GetValueOrDefault(id);
             if (extra == taken || !need.TryGetValue(id, out var uses) || uses - have <= 0) continue;

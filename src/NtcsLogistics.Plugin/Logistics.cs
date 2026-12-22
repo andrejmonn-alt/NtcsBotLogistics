@@ -228,6 +228,23 @@ internal sealed class Logistics
     }
 
     /// <summary>
+    /// Medicine and medical tools the medic carries off duty, when they should go back: something in his hands, or fewer than
+    /// <c>ReservedSlots + 1</c> pockets free. Worn things, the ID card and what keeps him breathing stay.
+    /// </summary>
+    private static List<Item> Tidy(Character medic)
+    {
+        if (medic.Inventory is not { } inv) return [];
+        var handsBusy = medic.HeldItems.Any(i => Medical(i));
+        if (!handsBusy && NtcsBotAi.ItemFinder.FreeSlots(medic) > NtcsBotAi.ItemFinder.ReservedSlots) return [];
+        return inv.AllItems.Distinct()
+            .Where(i => !i.Removed && i.ParentInventory == inv && Medical(i) && !i.HasTag("identitycard".ToIdentifier())
+                && !(medic.HasEquippedItem(i) && !medic.HeldItems.Contains(i)))
+            .ToList();
+    }
+
+    private static bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier());
+
+    /// <summary>
     /// The medic's other chores, before crafting: bodies to the medical bay, blood donation at an outpost,
     /// blood tests of the crew. (Trading is the outpost visit's business: <see cref="OutpostVisit"/>.) Returns the console line when a chore was given, else null.
     /// </summary>
@@ -245,6 +262,16 @@ internal sealed class Logistics
         {
             manager.AddObjective(new StashObjective(medic, manager, Report));
             return $"{medic.Name}: раскладываю скупленное по медшкафам";
+        }
+
+        // Off duty with medicine in hand or the pockets nearly full: everything medical goes back into the cabinets (taken again when
+        // a patient needs it). Before, the medic walked about with an AED and a BVM in his hands and pockets full of bandages, and
+        // at the next emergency could not pick up the one thing that mattered.
+        if (Tidy(medic) is { Count: > 0 } back)
+        {
+            foreach (var i in back) Ledger.ToStash.Add(i);
+            manager.AddObjective(new StashObjective(medic, manager, Report));
+            return $"{medic.Name}: кладу лекарства обратно в шкафы ({back.Count}), руки и карманы — для следующего вызова";
         }
 
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && !c.Removed).ToList();
