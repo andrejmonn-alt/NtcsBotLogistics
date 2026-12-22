@@ -116,6 +116,8 @@ internal static class Collective
         Friends(bots, step);
         Mentors(bots, nowDocked, step);
         Hazing(bots, nowDocked, step);
+        Swaps(bots, nowDocked, step);
+        if (nowDocked) Pilfer(bots, step);
     }
 
     private static void Arrive()
@@ -124,6 +126,7 @@ internal static class Collective
         welcomeDone = funeralDone = meetingDone = anniversaryDone = medsDone = false;
         mentoredThisStop.Clear();
         bonded.Clear();
+        pilferedThisStop.Clear();
         foreach (var c in Crew()) served[c.Name] = Served(c) + 1;
         foreach (var c in Crew().Where(Esteem.Respected)) congratulated.Add("r:" + c.Name);
         // Three stops served: one of us, proven or not.
@@ -754,6 +757,38 @@ internal static class Collective
             ai.ObjectiveManager.AddObjective(obj);
             return;
         }
+    }
+
+    // ---------------------------------------------------------------- barter between bots, pilfering
+
+    private static float swapTimer = 120, pilferTimer = 30;
+    private static readonly HashSet<string> pilferedThisStop = new();
+
+    private static void Swaps(List<Character> bots, bool atStop, float step)
+    {
+        swapTimer -= step;
+        if (swapTimer > 0 || Morale.Busy) return;
+        swapTimer = atStop ? 70 + random.Next(60) : 150 + random.Next(120);
+        var free = bots.Where(b => Able(b) && Morale.Free(b)).ToList();
+        foreach (var a in free.OrderBy(_ => random.Next()))
+        {
+            var b = free.Where(o => o != a && Near(o, a, 500)).OrderBy(_ => random.Next()).FirstOrDefault();
+            if (b is not null && Barter.Swap(a, b)) return;
+        }
+    }
+
+    /// <summary>At a stop, now and then one bot (one at a time, each at most once a stop) quietly takes something small from the outpost.</summary>
+    private static void Pilfer(List<Character> bots, float step)
+    {
+        pilferTimer -= step;
+        if (pilferTimer > 0) return;
+        pilferTimer = 40 + random.Next(40);
+        if (bots.Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is PilferObjective))) return;
+        var thief = bots.Where(b => Able(b) && Morale.Free(b) && !pilferedThisStop.Contains(b.Name) && b.Inventory is not null).OrderBy(_ => random.Next()).FirstOrDefault();
+        if (thief is null || random.NextDouble() > 0.35) return;
+        pilferedThisStop.Add(thief.Name);
+        if (Barter.Loot(thief) is not { } item || thief.AIController is not HumanAIController ai) return;
+        ai.ObjectiveManager.AddObjective(new PilferObjective(thief, ai.ObjectiveManager, item));
     }
 
     // ---------------------------------------------------------------- newcomers

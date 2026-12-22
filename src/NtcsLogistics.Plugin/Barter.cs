@@ -150,6 +150,63 @@ internal static class Barter
         log($"мена: {giver.Name} дал {bot.Name} «{what}» ({value} мк) — получил «{best.Name}» ({Price(best)} мк, отношение {op:0})", Color.LightGreen);
     }
 
+    // ---------------------------------------------------------------- between bots
+
+    /// <summary>
+    /// Two bots off duty: <paramref name="a"/> offers something he can spare, <paramref name="b"/> answers by the same rule as with a
+    /// player (his opinion of <paramref name="a"/> sets the price; −10 or worse, no deal). Returns whether they talked.
+    /// </summary>
+    internal static bool Swap(Character a, Character b)
+    {
+        if (a.Inventory is null || b.Inventory is null) return false;
+        var offer = a.Inventory.AllItems.Distinct().Where(i => Spare(a, i) && Price(i) > 0 && !Moods.Treat(i)).OrderBy(_ => random.Next()).FirstOrDefault();
+        if (offer is null) return false;
+        var value = Price(offer);
+        var op = Esteem.Of(b.Name, a.Name);
+        Say(a, P(BotOffer, b.Name, offer.Name));
+        if (op < -10)
+        {
+            Say(b, P(Refuse, a.Name), 3);
+            log($"мена: {b.Name} не стал меняться с {a.Name} ({op:0})", null);
+            return true;
+        }
+        var ratio = op >= 40 ? 1.0 + random.NextDouble() * 0.3 : op >= 10 ? 0.85 + random.NextDouble() * 0.25 : 0.65 + random.NextDouble() * 0.25;
+        var back = b.Inventory.AllItems.Distinct().Where(i => Spare(b, i) && Price(i) >= value * 0.4 && Price(i) <= value * 1.6 && i.Prefab != offer.Prefab)
+            .OrderBy(i => Math.Abs(Price(i) - value * ratio)).FirstOrDefault();
+        if (back is null)
+        {
+            Say(b, P(Nothing, a.Name), 3);
+            return true;
+        }
+        // Each takes the other's thing: whoever has no room keeps his own.
+        if (!b.Inventory.TryPutItem(offer, b, CharacterInventory.AnySlot)) { Say(b, "Некуда мне класть, извини.", 3); return true; }
+        if (!a.Inventory.TryPutItem(back, a, CharacterInventory.AnySlot)) back.Drop(b);
+        var share = Price(back) / (float)Math.Max(1, value);
+        Say(b, P(share > 1.1f ? Generous : share < 0.85f ? Stingy : Fair, a.Name, back.Name), 3);
+        Esteem.Adjust(a.Name, b.Name, 1);
+        Esteem.Adjust(b.Name, a.Name, 1);
+        log($"мена: {a.Name} ↔ {b.Name}: «{offer.Name}» ({value} мк) на «{back.Name}» ({Price(back)} мк)", null);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- pilfering at an outpost
+
+    /// <summary>
+    /// Something small worth taking at the outpost, where none of its people stand near: in an open container (not a locked or secure
+    /// one), cheap (10–200 mk), something one can pick up.
+    /// </summary>
+    internal static Item? Loot(Character bot)
+    {
+        if (Level.Loaded?.Type != LevelData.LevelType.Outpost && !Outpost.Docked()) return null;
+        var locals = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.TeamID == CharacterTeamType.FriendlyNPC && c.Submarine is { Info.IsOutpost: true }).ToList();
+        return Item.ItemList.Where(i => !i.Removed && i.Submarine is { Info.IsOutpost: true } && i.ParentInventory is ItemInventory { Owner: Item box }
+                && !box.HasTag("locked".ToIdentifier()) && !box.HasTag("secure".ToIdentifier()) && i.GetComponent<Pickable>() is not null
+                && (i.Prefab.DefaultPrice?.Price ?? 0) is >= 10 and <= 200 && !box.NonInteractable
+                && !locals.Any(l => Vector2.Distance(l.WorldPosition, box.WorldPosition) < 700))
+            .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, bot.WorldPosition) + random.Next(4_000_000))
+            .FirstOrDefault();
+    }
+
     // ---------------------------------------------------------------- a blow, an arrest
 
     /// <summary>One swing with whatever he has (a wrench, a crowbar, a fist), then he stops.</summary>
@@ -251,5 +308,66 @@ internal static class Barter
         "Ты мне ЭТО суёшь, {0}?! После всего?!", "Издеваешься, {0}?!", "Да я тебя сейчас этим же и...!",
         "{0}, ты совсем совесть потерял?!",
     ];
+    private static readonly string[] BotOffer =
+    [
+        "{0}, махнёмся? У меня «{1}».", "Слушай, {0}, тебе «{1}» не нужно? Поменяю.", "{0}, глянь — «{1}». Что дашь?",
+        "Есть «{1}», {0}. Меняю на что-нибудь полезное.",
+    ];
     private static readonly string[] AfterBlow = ["Вот тебе и мена.", "Ещё раз сунешься — получишь больше.", "Запомни, {0}.", "Заслужил."];
+}
+
+/// <summary>Takes one small thing from an outpost container where nobody of the outpost sees, quietly, and goes on.</summary>
+internal sealed class PilferObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics pilfer".ToIdentifier();
+    protected override bool AllowInAnySub => true;
+    private readonly Item item;
+    private AIObjectiveGoTo? walk;
+    private float elapsed;
+
+    internal PilferObjective(Character character, AIObjectiveManager manager, Item item) : base(character, manager, priorityModifier: 1) => this.item = item;
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed) { HandleDisallowed(); return Priority; }
+        Priority = Abandon || IsCompleted ? 0 : 12;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (elapsed > 90 || item.Removed || item.GetRootInventoryOwner() is Character) { Abandon = true; return; }
+        if (Vector2.Distance(character.WorldPosition, item.WorldPosition) > 120)
+        {
+            if (!subObjectives.Any())
+                TryAddSubObjective(ref walk, () => new AIObjectiveGoTo(item, character, objectiveManager) { CloseEnough = 90 },
+                    onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
+            return;
+        }
+        // Someone of the outpost walked up meanwhile: not now.
+        if (Character.CharacterList.Any(c => c.IsHuman && !c.IsDead && c.TeamID == CharacterTeamType.FriendlyNPC && Vector2.Distance(c.WorldPosition, item.WorldPosition) < 500))
+        {
+            Abandon = true;
+            return;
+        }
+        if (character.Inventory.TryPutItem(item, character, CharacterInventory.AnySlot))
+        {
+            // The game's own theft rules still apply (a camera, a guard who turns round).
+            HumanAIController.ItemTaken(item, character);
+            if (new Random().NextDouble() < 0.4)
+                character.Speak(new[] { "Пригодится...", "Никто не видел.", "В хозяйстве всё сгодится.", "Тсс." }[new Random().Next(4)],
+                    identifier: $"ntcslogistics.pilfer.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
+            Rkkf.Log($"мена: {character.Name} тихо прихватил на станции «{item.Name}»", null);
+        }
+        IsCompleted = true;
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        walk = null;
+    }
 }
