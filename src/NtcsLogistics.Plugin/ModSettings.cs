@@ -34,9 +34,9 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
-        Service.RegisterSetting(botMode = new FloatSetting("ntcslog.botmode".ToIdentifier(), 1f, "РККФ: боты экипажа (кампания)")
+        Service.RegisterSetting(botMode = new FloatSetting("ntcslog.botmode".ToIdentifier(), 0f, "РККФ: боты экипажа (кампания)")
         {
-            ToolTip = "Без ботов — мод не добавляет ботов (останутся только те, что задал сервер). Набор — в начале рейса мод добирает ботов по ролям: капитан, инженер, два механика, два СБ, медик, ассистент.",
+            ToolTip = "По умолчанию — без ботов: мод не добавляет ботов (останутся только те, что задал сервер). Набор — в начале рейса мод добирает ботов по ролям: капитан, инженер, два механика, два СБ, медик, ассистент.",
             Range = new Vector2(0f, 1f),
             StepValue = 1f,
             UseSlider = true,
@@ -53,7 +53,7 @@ internal static class ModSettings
     internal static double VisitChance => Math.Clamp((visitChance?.Value ?? 10f) / 100f, 0f, 1f);
 
     /// <summary>The mod fills the campaign crew up to its roster of bots.</summary>
-    internal static bool BotRoster => (botMode?.Value ?? 1f) >= 0.5f;
+    internal static bool BotRoster => (botMode?.Value ?? 0f) >= 0.5f;
 
     internal static void Detach()
     {

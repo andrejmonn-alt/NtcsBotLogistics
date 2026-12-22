@@ -12,8 +12,8 @@ namespace NtcsLogistics;
 /// The faction's reputation (the game's) changes only for what the crew does as a crew: the sub's guns, missions, or an outrage in
 /// which a quarter of the crew or more took part. A single player's attack on a faction's people (−5; on its soldiers −10), a theft
 /// (−3) or a killing (−20) is his alone: the game's loss to the faction is cancelled and he loses personal standing instead.
-/// Personal standing = the faction's reputation + his own offset; at every outpost stop the offset moves one point back towards 0
-/// (so it follows the faction both ways). Wanted, in three steps:
+/// Personal standing = his own record only (what he did himself; the faction's reputation is the crew's and stays the game's); at every outpost stop it moves one point back towards 0
+/// (a misdeed fades with time). Wanted, in three steps:
 ///   −10: arrested only at an outpost of that faction and only while he is in it (not aboard our sub) — its guards cuff him, put him
 ///        to sleep with propofol and carry him to its brig;
 ///   −30: also at every inspection — the outpost's squad (or the Coalition patrol's guards) take him from our sub the same way;
@@ -220,7 +220,12 @@ internal static class Wanted
 
     private static float FactionRep(string faction) => GameMain.GameSession?.Campaign?.GetFaction(faction.ToIdentifier())?.Reputation.Value ?? 0;
 
-    internal static float Standing(string player, string faction) => FactionRep(faction) + offsets.GetValueOrDefault((player, faction));
+    /// <summary>
+    /// His personal record with the faction: only what he did himself. The faction's own reputation (the crew's, the game's) no longer
+    /// counts here — a campaign where the faction already stood at −10 or lower put every player on the wanted list at once, and the
+    /// guards arrested the whole crew at its first outpost. A bad standing of the crew is the game's business (prices, hostility).
+    /// </summary>
+    internal static float Standing(string player, string faction) => offsets.GetValueOrDefault((player, faction));
 
     internal static bool IsWanted(string player, string faction) => Standing(player, faction) <= Threshold;
 
