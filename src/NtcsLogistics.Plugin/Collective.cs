@@ -70,7 +70,11 @@ internal static class Collective
     private static float Of(Character a, Character b) => Esteem.Of(a.Name, b.Name);
     private static int Served(Character c) => served.GetValueOrDefault(c.Name);
     private static bool Newcomer(Character c) => c.IsBot && Served(c) < 3 && !accepted.Contains(c.Name);
-    private static bool Near(Character a, Character b, float d = 700) => a.Submarine == b.Submarine && Vector2.Distance(a.WorldPosition, b.WorldPosition) < d;
+    private static bool Near(Character a, Character b, float d = 700) => a.Submarine == b.Submarine && a.CurrentHull is not null && a.CurrentHull == b.CurrentHull
+        && Vector2.Distance(a.WorldPosition, b.WorldPosition) < d;
+
+    /// <summary>Those alive now are not mourned (a rolled-back round): their mourning may happen again if they die for real.</summary>
+    internal static void Unmourn(HashSet<string> living) => mourned.RemoveWhere(living.Contains);
     private static string P(IReadOnlyList<string> lines, params object[] args) => string.Format(Talk.Pick(random, lines), args);
 
     internal static void Reset()

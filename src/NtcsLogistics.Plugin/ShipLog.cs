@@ -145,12 +145,54 @@ internal static class ShipLog
         Put($"{DateTime.Now:HH:mm} — {dead.Name}{post}.");
         if (course.Length > 0) Put($"Течение: {course}.");
         Put(verdict);
-        var first = events.FirstOrDefault().Sign.Text;
-        Tales.Witness("death", dead.Name, $"смерть от {shock} шока{(first is { Length: > 0 } ? $", а началось с того, что — {first}" : "")}{who}", dead.WorldPosition, dead.CurrentHull);
+        // The crew tells it as people do — torn apart, drowned, burnt, shot — not in the medic's words (they cannot know the shock).
+        Tales.Witness("death", dead.Name, LayCause(dead, killer, events), dead.WorldPosition, dead.CurrentHull);
         Rkkf.Log($"судовой журнал: {dead.Name} — {verdict}{(course.Length > 0 ? $" Течение: {course}." : "")}", null);
         if (Holder() is { IsDead: false, IsIncapacitated: false } medic && medic != dead)
             medic.Speak($"Записал в судовой журнал: {dead.Name}.", identifier: $"ntcslogistics.shiplog.{dead.ID}".ToIdentifier(), minDurationBetweenSimilar: 1);
         _ = print;
+    }
+
+    /// <summary>How the crew would put it: what they saw, in plain words.</summary>
+    private static string LayCause(Character dead, Character? killer, List<(double At, Sign Sign)> events)
+    {
+        var f = dead.Info?.IsFemale == true;
+        string V(string male, string female) => f ? female : male;
+        bool Had(string id) => events.Any(e => e.Sign.Id == id);
+        var cause = dead.CauseOfDeath;
+        var aff = cause?.Affliction?.Identifier.Value ?? "";
+        if (Security.IsSentenced(dead)) return "казнили по приговору";
+        if (Moods.IsSuicide(dead)) return Had("cyanidepoisoning") || aff.Contains("cyanide") ? V("отравился цианидом — сам", "отравилась цианидом — сама") : V("покончил с собой", "покончила с собой");
+        if (killer is { IsHuman: false })
+            return $"растерзала тварь — {killer!.DisplayName}";
+        if (killer is { IsHuman: true } man && man != dead)
+        {
+            var mf = man.Info?.IsFemale == true;
+            if (Had("gunshotwound") || aff.Contains("gunshot")) return $"{(mf ? "застрелила" : "застрелил")} {man.Name}";
+            if (Had("explosiondamage") || aff.Contains("explosion")) return $"{(mf ? "подорвала" : "подорвал")} {man.Name}";
+            return $"{(mf ? "забила" : "забил")} насмерть {man.Name}";
+        }
+        switch (cause?.Type)
+        {
+            case CauseOfDeathType.Drowning: return V("утонул", "утонула");
+            case CauseOfDeathType.Suffocation: return V("задохнулся", "задохнулась");
+            case CauseOfDeathType.Pressure: return "раздавило давлением — вода хлынула в отсек";
+        }
+        if (aff.Contains("husk")) return V("обратился в хаска", "обратилась в хаска");
+        if (aff.Contains("barotrauma") || Had("barotrauma")) return "раздавило давлением — вода хлынула в отсек";
+        if (aff.Contains("burn")) return V("сгорел заживо", "сгорела заживо");
+        if (Had("cyanidepoisoning")) return V("отравился", "отравилась");
+        if (Had("opiateoverdose")) return V("перебрал с морфием", "перебрала с морфием");
+        if (Had("hemotransfusionshock")) return "влили кровь не той группы";
+        if (Had("lacerations") || Had("bitewounds")) return "растерзали твари";
+        if (Had("explosiondamage")) return "разорвало взрывом";
+        if (Had("infectedcavity") || Had("sepsis")) return V("сгорел от заражения", "сгорела от заражения");
+        if (Had("gunshotwound") || Had("bloodloss") || Had("aorticrupture") || Had("arterialcut")) return V("истёк кровью", "истекла кровью");
+        if (Had("oxygenlow") || Had("respiratoryarrest") || Had("pneumothorax")) return V("задохнулся", "задохнулась");
+        if (Had("burn")) return V("обгорел до смерти", "обгорела до смерти");
+        if (Had("fracturedskull") || Had("fracturedneck") || Had("blunttrauma") || Had("internaldamage"))
+            return V("разбился — переломало всего", "разбилась — переломало всю");
+        return V("погиб — никто толком не понял как", "погибла — никто толком не понял как");
     }
 
     private static Character? Holder() => book?.GetRootInventoryOwner() as Character;

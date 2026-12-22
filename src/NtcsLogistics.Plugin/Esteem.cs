@@ -86,6 +86,8 @@ internal static class Esteem
         return votes.Count == 0 ? null : votes.Average();
     }
 
+    internal static void ForgetDeaths(HashSet<string> living) => Deaths.RemoveAll(d => living.Contains(d.Victim));
+
     /// <summary>The deaths still mourned: not of anyone who is alive again now (a player who respawned).</summary>
     internal static List<(string Victim, string? Culprit, string Why)> DeadDeaths() =>
         Deaths.Where(d => !Character.CharacterList.Any(c => c.Name == d.Victim && !c.IsDead && !c.Removed)).ToList();

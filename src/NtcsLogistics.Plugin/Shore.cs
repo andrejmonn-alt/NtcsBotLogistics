@@ -215,7 +215,8 @@ internal static class Shore
     private static (Character A, Character B)? Pair(List<Character> first, List<Character> second, float range)
     {
         foreach (var a in first.OrderBy(_ => random.Next()))
-            if (second.Where(b => b != a && Vector2.Distance(a.WorldPosition, b.WorldPosition) < range).OrderBy(_ => random.Next()).FirstOrDefault() is { } b)
+            if (second.Where(b => b != a && a.CurrentHull is not null && b.CurrentHull == a.CurrentHull && Vector2.Distance(a.WorldPosition, b.WorldPosition) < range)
+                    .OrderBy(_ => random.Next()).FirstOrDefault() is { } b)
                 return (a, b);
         return null;
     }
@@ -258,7 +259,7 @@ internal static class Shore
         if (known.Count > 0)
         {
             var n = known[random.Next(known.Count)];
-            var others = ours.Where(o => o != a && Vector2.Distance(o.WorldPosition, a.WorldPosition) < 450).Take(3).ToList();
+            var others = ours.Where(o => o != a && o.CurrentHull == a.CurrentHull && Vector2.Distance(o.WorldPosition, a.WorldPosition) < 450).Take(3).ToList();
             Morale.Play(Discussion(n.Kind, n.Told, n.Station, a, others), $"обсуждают новость: {n.Kind.Id}", print);
             Tales.Hear("news", n.Kind.Id, n.Told, others, n.Station);
             return;

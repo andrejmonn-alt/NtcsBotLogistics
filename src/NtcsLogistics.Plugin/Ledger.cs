@@ -326,6 +326,7 @@ internal static class Ledger
         Payroll.Load(element);
         Morale.Load(element);
         Esteem.Load(element);
+        Tales.Reset();   // a loaded save (a rolled-back round too): the tales of the round that did not happen go
         Moods.Load(element);
         Collective.Load(element);
         Barter.Load(element);

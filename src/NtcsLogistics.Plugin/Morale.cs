@@ -40,6 +40,13 @@ internal static class Morale
     private static double busyUntil;
     internal static readonly HashSet<ushort> Talking = new();
 
+    /// <summary>Forgets grief for those alive now (a rolled-back round, a respawn): nobody mourns the living.</summary>
+    internal static void ForgetLost(HashSet<string> living)
+    {
+        foreach (var s in sailors.Values) s.Events.RemoveAll(e => e.Kind == "lostfriend" && living.Contains(e.Detail));
+        seenThisRound.RemoveWhere(x => x.Item2.StartsWith("lost:") && living.Contains(x.Item2[5..]));
+    }
+
     internal static Sailor Of(Character c)
     {
         if (!sailors.TryGetValue(c.Name, out var s))
@@ -256,7 +263,7 @@ internal static class Morale
         var free = Character.CharacterList.Where(Free).OrderBy(_ => random.Next()).ToList();
         if (free.Count == 0) return;
         var a = free[0];
-        var b = free.Skip(1).FirstOrDefault(o => Vector2.Distance(o.WorldPosition, a.WorldPosition) < 700 && o.CurrentHull is not null);
+        var b = free.Skip(1).FirstOrDefault(o => o.CurrentHull is not null && o.CurrentHull == a.CurrentHull && Vector2.Distance(o.WorldPosition, a.WorldPosition) < 700);
         var sa = Of(a);
         var roll = random.NextDouble();
         List<(Character Who, string Line)> script;
@@ -328,6 +335,15 @@ internal static class Morale
     /// </summary>
     internal static float Play(List<(Character Who, string Line)> script, string what, Action<string, Color?> print, float start = 0)
     {
+        // A conversation happens in one room: whoever is not in the first speaker's room is not part of it (his lines are not said);
+        // with nobody left to answer, there is no conversation. They used to talk through walls, from one end of the sub to the other.
+        var room = script.FirstOrDefault(s => !s.Who.IsDead && !s.Who.Removed).Who?.CurrentHull;
+        var speakers = script.Select(s => s.Who).Distinct().Count();
+        if (speakers > 1)
+        {
+            script = script.Where(s => s.Who.CurrentHull == room && room is not null).ToList();
+            if (script.Select(s => s.Who).Distinct().Count() < 2) return 0;
+        }
         var delay = start;
         foreach (var (who, line) in script)
         {

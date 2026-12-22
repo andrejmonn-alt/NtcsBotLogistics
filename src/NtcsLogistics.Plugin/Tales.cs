@@ -31,6 +31,23 @@ internal static class Tales
 
     internal static void Reset() { tales.Clear(); seen.Clear(); timer = 60; }
 
+    private static float purge;
+
+    /// <summary>
+    /// The round was rolled back (or a player respawned): someone «dead» is alive. Every memory of his death goes — the tales, the
+    /// grief, the mourning list, the blame — so nobody buries a living man.
+    /// </summary>
+    private static void ForgetLiving()
+    {
+        var living = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew()).Select(c => c.Name).ToHashSet();
+        if (living.Count == 0) return;
+        tales.RemoveAll(t => t.Kind == "death" && living.Contains(t.Subject));
+        seen.RemoveWhere(k => k.StartsWith("death|") && living.Contains(k.Split('|')[1]));
+        Esteem.ForgetDeaths(living);
+        Morale.ForgetLost(living);
+        Collective.Unmourn(living);
+    }
+
     private static IEnumerable<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew());
 
@@ -64,6 +81,8 @@ internal static class Tales
     /// <summary>In a calm moment (no alarm, nobody talking), a knower tells one who does not know.</summary>
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        purge -= deltaTime;
+        if (purge <= 0) { purge = 5; ForgetLiving(); }
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 45 + random.Next(60);
@@ -73,13 +92,16 @@ internal static class Tales
         foreach (var tale in tales.OrderBy(t => t.Told).ThenBy(_ => random.Next()))
         {
             var teller = bots.Where(b => tale.Knows.Contains(b.Name)).OrderBy(_ => random.Next()).FirstOrDefault(t =>
-                bots.Any(l => !tale.Knows.Contains(l.Name) && l.Name != tale.Subject && Vector2.Distance(l.WorldPosition, t.WorldPosition) < TellRange));
+                bots.Any(l => !tale.Knows.Contains(l.Name) && l.Name != tale.Subject && Together(l, t)));
             if (teller is null) continue;
-            var listeners = bots.Where(l => !tale.Knows.Contains(l.Name) && l.Name != tale.Subject && Vector2.Distance(l.WorldPosition, teller.WorldPosition) < TellRange).Take(2).ToList();
+            var listeners = bots.Where(l => !tale.Knows.Contains(l.Name) && l.Name != tale.Subject && Together(l, teller)).Take(2).ToList();
             Tell(tale, teller, listeners, print);
             return;
         }
     }
+
+    private static bool Together(Character a, Character b) =>
+        a.CurrentHull is not null && a.CurrentHull == b.CurrentHull && Vector2.Distance(a.WorldPosition, b.WorldPosition) < TellRange;
 
     private static void Tell(Tale tale, Character teller, List<Character> listeners, Action<string, Color?> print)
     {
