@@ -110,7 +110,7 @@ internal static class Ledger
                 var what = cause?.Affliction?.Name.Value is { Length: > 0 } name ? $"{category.Name}: {name}" : category.Name;
                 Deaths.Add((character.Name, category.Fine, what));
                 var killerOf = KillerOf(character) ?? Wounder(character);
-                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {killerOf?.Name ?? "нет"}{(killerOf is not null && killerOf != cause?.Killer ? " (последний, кто ранил)" : "")}", null);
+                Rkkf.Log($"смерть: {character.Name} — {what}; убийца: {killerOf?.Name ?? "нет"}{(killerOf is not null && killerOf != cause?.Killer ? " (последний, кто ранил)" : "")}; {Gear(character)}", null);
                 if (killerOf is { IsHuman: true } killer && killer.IsOurCrew() && !Security.IsSentenced(character)) Security.OnKilled(character, killer);
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
@@ -276,6 +276,20 @@ internal static class Ledger
 #else
         return null;
 #endif
+    }
+
+    /// <summary>
+    /// For the death record: what he wore against the sea and how deep it was — «скафандр Водолазный скафандр (защита 4000 м), глубина
+    /// 2310 м, отсек Комната Августа, вода 100%». A pressure death in a suit means the depth was past its rating, or he had none on.
+    /// </summary>
+    private static string Gear(Character c)
+    {
+        var outer = c.Inventory?.GetItemInLimbSlot(InvSlotType.OuterClothes);
+        var head = c.Inventory?.GetItemInLimbSlot(InvSlotType.Head);
+        var depth = Level.Loaded?.GetRealWorldDepth(c.WorldPosition.Y) ?? 0;
+        var suit = outer is null ? "без скафандра" : $"{outer.Name}";
+        var hull = c.CurrentHull is { } h ? $"отсек {h.DisplayName}, вода {h.WaterPercentage:0}%" : "за бортом";
+        return $"надето: {suit}{(head is not null && head != outer ? $", на голове {head.Name}" : "")}; защита {c.PressureProtection:0} м, глубина {depth:0} м; {hull}";
     }
 
     internal static void Save(XElement save)
