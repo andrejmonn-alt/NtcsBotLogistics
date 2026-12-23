@@ -49,6 +49,7 @@ internal static class Engineer
         // Refuelling first (one engineer does it): no fuel, no power for anything else.
         var reactor = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Reactor>() is not null)
             .Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null);
+        AutoControl(sub, print);
         // A respected engineer: a free assistant or mechanic carries the rods for him (he stays at his repairs).
         var helper = Character.CharacterList.Any(e => e.HasJob("engineer") && e.IsOurCrew() && Esteem.Respected(e))
             ? Character.CharacterList.FirstOrDefault(h => h.IsBot && !h.IsDead && !h.IsIncapacitated && h.IsOurCrew() && h.Submarine == sub
@@ -88,6 +89,22 @@ internal static class Engineer
     }
 
     private static readonly Dictionary<Item, (double At, float Condition)> sentTo = new();
+
+    /// <summary>
+    /// Nobody stands at the reactor (the mod withdrew that order), so it must run by itself: with its automatic control off it heated up
+    /// to a meltdown — «Реактор! Мы взорвёмся!», fires in the engine room, every junction box at 0%, and 80 s into the round the
+    /// explosion tore 18 holes in the Legat (17:02). While no player is at its controls the automatic control is kept on.
+    /// </summary>
+    private static void AutoControl(Submarine sub, Action<string, Color?> print)
+    {
+        foreach (var r in Item.ItemList.Where(i => i.Submarine == sub && !i.Removed).Select(i => i.GetComponent<Reactor>()).Where(r => r is not null))
+        {
+            if (r!.AutoTemp || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == r.Item)) continue;
+            r.AutoTemp = true;
+            if (!r.PowerOn && r.AvailableFuel > 0) r.PowerOn = true;
+            print($"инженер: автоматика реактора была выключена — включена (температура {r.Temperature:0}%)", Color.Orange);
+        }
+    }
 
     private static IEnumerable<Item> Repairing(Character engineer) =>
         engineer.AIController is HumanAIController ai

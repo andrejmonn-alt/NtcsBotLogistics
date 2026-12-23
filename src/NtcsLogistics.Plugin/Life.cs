@@ -62,15 +62,23 @@ internal static class Life
             fast = 2;
             Guard("помощь", () => Aid.Update(sub, print), print);
         }
-        if (slow > 0) return;
         const float step = 5;
-        slow = step;
-        Guard("звания", () => { Ranks.Update(step, sub, print); Life.FlushRenames(); }, print);
-        Guard("характеры", () => Nature.Update(step, sub, print), print);
-        Guard("связи", () => Bonds.Update(step, sub, print), print);
-        Guard("ученики", () => Apprentice.Update(step, sub, print), print);
-        Guard("родня", () => Kin.Update(step, sub, print), print);
+        // One part a frame, not all five in one: at the round's start (ranks for twenty, characters dealt, kin made) the five together
+        // took 100 ms in a single frame — a freeze everyone saw.
+        if (slow <= 0) { slow = step; phase = 0; }
+        switch (phase)
+        {
+            case 0: Guard("звания", () => { Ranks.Update(step, sub, print); Life.FlushRenames(); }, print); break;
+            case 1: Guard("характеры", () => Nature.Update(step, sub, print), print); break;
+            case 2: Guard("связи", () => Bonds.Update(step, sub, print), print); break;
+            case 3: Guard("ученики", () => Apprentice.Update(step, sub, print), print); break;
+            case 4: Guard("родня", () => Kin.Update(step, sub, print), print); break;
+            default: return;
+        }
+        phase++;
     }
+
+    private static int phase = 5;
 
     private static readonly Dictionary<string, double> erredAt = new();
 

@@ -69,9 +69,12 @@ internal static class Staffing
         if (Submarine.MainSub is not { } sub || !ItemPrefab.Prefabs.TryGet("divingsuit".ToIdentifier(), out var suitPrefab)) return;
         var diving = "diving".ToIdentifier();
         var crew = Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub);
-        var suits = Item.ItemList.Count(i => !i.Removed && i.HasTag(diving) && i.AllowedSlots.Contains(InvSlotType.OuterClothes)
+        var deep = "deepdiving".ToIdentifier();
+        var suits = Item.ItemList.Count(i => !i.Removed && (i.HasTag(deep) || i.HasTag(diving) && i.AllowedSlots.Any(s => s.HasFlag(InvSlotType.OuterClothes)))
             && (i.Submarine == sub || i.GetRootInventoryOwner() is Character { } o && o.Submarine == sub));
         var missing = crew - suits;
+        var emptyLockers = Item.ItemList.Count(i => !i.Removed && i.Submarine == sub && i.Prefab.Identifier.Value.Contains("divingsuitlocker") && i.OwnInventory is { } li && li.IsEmpty());
+        print($"скафандры: на борту {suits}, экипаж {crew}, пустых шкафчиков {emptyLockers}{(missing > 0 ? "" : " — хватает")}", null);
         if (missing <= 0) return;
         ItemPrefab.Prefabs.TryGet("oxygentank".ToIdentifier(), out var tank);
         var lockers = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.Prefab.Identifier.Value.Contains("divingsuitlocker")

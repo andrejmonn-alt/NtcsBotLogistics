@@ -22,6 +22,7 @@ internal sealed class RoundCoordinator
     /// <summary>Threat rise that counts as the patient getting worse (releases re-evaluation by whoever had nothing to do).</summary>
     private const float MaterialThreatRise = 0.05f;
     private const double RefreshIntervalSeconds = 0.5;
+    private const double HealthyRefreshSeconds = 3;
 
     /// <summary>With no evidence after max(4 s, 2 mod cycles), the attempt becomes uncertain.</summary>
     private const float MinExecutionBoundSeconds = 4;
@@ -700,7 +701,10 @@ internal sealed class RoundCoordinator
         {
             scanIndex = (scanIndex + 1) % characters.Count;
             var character = characters[scanIndex];
-            if (board.TryGetValue(character.ID, out var entry) && now - entry.Snapshot.Time < RefreshIntervalSeconds) continue;
+            // NTCS Bot Logistics: someone unhurt is read every 3 s, the hurt every 0.5 s. With forty people aboard and in the visiting
+            // subs, re-reading everyone twice a second was the medic AI's whole per-frame cost (6–8 ms a second).
+            if (board.TryGetValue(character.ID, out var entry)
+                && now - entry.Snapshot.Time < (entry.Assessment.Category == TriageCategory.None && entry.Snapshot.Vitals.Conscious ? HealthyRefreshSeconds : RefreshIntervalSeconds)) continue;
             if (Read(character, now)) budget--;
         }
     }
