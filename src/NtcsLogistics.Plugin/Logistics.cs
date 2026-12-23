@@ -73,6 +73,8 @@ internal sealed class Logistics
         Staffing.Reset();
         Storm.Reset();
         Sobering.Reset();
+        Brig.Reset();
+        Guard.Reset();
         Outfit.Reset();
         Leisure.Reset();
         Executions.Reset();
@@ -123,6 +125,8 @@ internal sealed class Logistics
         { var t = Perf.Start(); Storm.Update(deltaTime, print); Perf.Stop("штурм", t); }
         { var t = Perf.Start(); Sickbay.Update(deltaTime); Perf.Stop("раненые", t); }
         { var t = Perf.Start(); Sobering.Update(deltaTime, print); Perf.Stop("вытрезвитель", t); }
+        { var t = Perf.Start(); Brig.Update(deltaTime, print); Perf.Stop("гауптвахта", t); }
+        { var t = Perf.Start(); Guard.Update(deltaTime, print); Perf.Stop("строй", t); }
         { var t = Perf.Start(); Inspection.Update(deltaTime, print); Perf.Stop("досмотр", t); }
         { var t = Perf.Start(); Staffing.Update(deltaTime, print); Perf.Stop("штат", t); }
         { var t = Perf.Start(); Music.Update(deltaTime); Perf.Stop("музыка", t); }
@@ -349,7 +353,8 @@ internal sealed class Logistics
         taken.UnionWith(MedicChore.GivenUp);
         var sub = Submarine.MainSub!;
         if (CorpseObjective.HasLivePatient(medic)) return null;   // the living first
-        if (FindMedbay(medic) is { } medbay)
+        // The bodies go to the morgue (the guardhouse room), where the sub has one; else to the medical bay.
+        if ((Brig.Room() ?? FindMedbay(medic)) is { } medbay)
         {
             var bagAvailable = stock.Count("bodybag") > 0;
             var corpse = Character.CharacterList
@@ -361,7 +366,7 @@ internal sealed class Logistics
             if (corpse is not null)
             {
                 manager.AddObjective(new CorpseObjective(medic, manager, corpse, medbay, Report));
-                return $"{medic.Name}: несу тело {corpse.Name} в медотсек";
+                return $"{medic.Name}: несу тело {corpse.Name} в {(medbay == Brig.Room() ? "морг" : "медотсек")}";
             }
         }
 
@@ -516,7 +521,7 @@ internal sealed class Logistics
         if (medic.AIController is not HumanAIController { ObjectiveManager: var manager }) return false;
         if (manager.Objectives.OfType<HarvestObjective>().Any(h => h.Target == person)) return false;
         manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
-        manager.AddObjective(new HarvestObjective(medic, manager, person, FindMedbay(medic), m => print(m, Color.LightBlue)));
+        manager.AddObjective(new HarvestObjective(medic, manager, person, Brig.Room() ?? FindMedbay(medic), m => print(m, Color.LightBlue)));
         if (notify) Ustav.Notice(person, $"Медблок, {medic.Name}: по решению СБ вы будете разобраны на органы.");
         return true;
     }

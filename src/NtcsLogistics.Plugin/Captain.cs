@@ -21,6 +21,10 @@ internal static class Captain
     private const double UpgradeShare = 0.3;
 
     private static float docked = -1;
+
+    /// <summary>Seconds left before the stop's undocking (docked at an outpost in the campaign, with a captain bot), else <c>null</c>.</summary>
+    internal static float? SecondsToDepart => GameMain.GameSession?.Campaign is not null && Level.IsLoadedOutpost && Outpost.Docked() && docked >= 0 && Bot() is not null
+        ? StopSeconds - docked : null;
     private static float speed = 1;
     private static float timer;
     private static float waitTalk;

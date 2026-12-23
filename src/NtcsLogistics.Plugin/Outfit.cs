@@ -4,13 +4,15 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// The RKKF's look: the separatist commander's uniform (the game's «securityseparatistsuniform3», worn by its elite separatist
-/// troops) and a ballistic helmet. Worn by every security bot of our crew and by every RKKF crewman except their medics. What
+/// The RKKF's look: the separatist commander's uniform — the game's «captainseparatistsuniform3», the one in the Legat's arsenal
+/// cabinet (where the game lacks it, the elite troops' «securityseparatistsuniform3») — and a ballistic helmet. Worn by every security bot of our crew and by every RKKF crewman except their medics. What
 /// they wore in those slots before is taken away.
 /// </summary>
 internal static class Outfit
 {
-    internal static readonly Identifier Uniform = "securityseparatistsuniform3".ToIdentifier();
+    internal static Identifier Uniform => ItemPrefab.Prefabs.ContainsKey(Commander) ? Commander : Elite;
+    private static readonly Identifier Commander = "captainseparatistsuniform3".ToIdentifier();
+    private static readonly Identifier Elite = "securityseparatistsuniform3".ToIdentifier();
     internal static readonly Identifier Helmet = "ballistichelmet1".ToIdentifier();
     private static readonly HashSet<ushort> dressed = new();
     private static float timer;

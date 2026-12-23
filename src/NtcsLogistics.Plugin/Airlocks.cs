@@ -15,12 +15,56 @@ internal static class Airlocks
 {
     private static readonly HashSet<Door> marked = [];
 
+    /// <summary>Hatches given up on after someone stood at them a minute: ignored until this time.</summary>
+    private static readonly Dictionary<Door, double> stuckMarked = new();
+    /// <summary>Per bot: the hatch he stands at, since when, and where he stood.</summary>
+    private static readonly Dictionary<ushort, (Door Door, double Since, Vector2 At)> waiting = new();
+    private const double StuckSeconds = 60;
+    private const double GiveUpSeconds = 180;
+    private const float AtDoor = 160;
+
+    /// <summary>
+    /// Standing a minute at a closed outer hatch that will not open for him (a broken motor, a circuit holding it, no access): the
+    /// hatch is given up for three minutes — the bots' pathfinding takes another exit — and his path is worked out anew.
+    /// </summary>
+    private static void Stuck(Submarine sub, List<Door> outerDoors, Action<string, Color?> print)
+    {
+        var now = Timing.TotalTime;
+        foreach (var (door, until) in stuckMarked.ToList())
+            if (now > until || door.Item.Removed) { stuckMarked.Remove(door); if (!door.Item.Removed) door.Item.OrderedToBeIgnored = false; }
+        foreach (var c in Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.Submarine == sub))
+        {
+            var door = outerDoors.Where(d => d.IsClosed && !stuckMarked.ContainsKey(d) && !marked.Contains(d)
+                    && Vector2.Distance(d.Item.WorldPosition, c.WorldPosition) < AtDoor)
+                .OrderBy(d => Vector2.DistanceSquared(d.Item.WorldPosition, c.WorldPosition)).FirstOrDefault();
+            if (door is null || c.AIController is not HumanAIController ai || ai.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle)
+            {
+                waiting.Remove(c.ID);
+                continue;
+            }
+            if (!waiting.TryGetValue(c.ID, out var w) || w.Door != door || Vector2.Distance(w.At, c.WorldPosition) > 120)
+            {
+                waiting[c.ID] = (door, now, c.WorldPosition);
+                continue;
+            }
+            if (now - w.Since < StuckSeconds) continue;
+            waiting.Remove(c.ID);
+            if (!outerDoors.Any(d => d != door && !d.Item.OrderedToBeIgnored && !marked.Contains(d) && !stuckMarked.ContainsKey(d))) continue;
+            door.Item.OrderedToBeIgnored = true;
+            stuckMarked[door] = now + GiveUpSeconds;
+            (ai.SteeringManager as IndoorsSteeringManager)?.ResetPath();
+            c.Speak("Люк не открывается — иду через другой шлюз.", identifier: $"ntcslogistics.hatchstuck.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            print($"люк {door.Item.Name}: {c.Name} простоял у него минуту — на 3 минуты боты выходят через другие шлюзы", Color.LightBlue);
+        }
+    }
+
     internal static void Update(Submarine sub, Action<string, Color?> print)
     {
         var outerDoors = Item.ItemList
             .Where(i => i.Submarine == sub && i.GetComponent<Door>() is { LinkedGap: { IsRoomToRoom: false } })
             .Select(i => i.GetComponent<Door>()!)
             .ToList();
+        Stuck(sub, outerDoors, print);
 
         foreach (var port in DockingPort.List.Where(p => p.Item.Submarine == sub && p.Door is not null))
         {
@@ -45,7 +89,9 @@ internal static class Airlocks
     /// <summary>Removes our marks (round end), so they never end up saved with the sub.</summary>
     internal static void Reset()
     {
-        foreach (var door in marked) if (!door.Item.Removed) door.Item.OrderedToBeIgnored = false;
+        foreach (var door in marked.Concat(stuckMarked.Keys)) if (!door.Item.Removed) door.Item.OrderedToBeIgnored = false;
         marked.Clear();
+        stuckMarked.Clear();
+        waiting.Clear();
     }
 }

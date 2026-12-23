@@ -16,8 +16,11 @@ internal static class Mechanic
     private const string Job = "mechanic";
     private const float Interval = 5;
 
-    /// <summary>How far from the submarine's hull (its outer edge, not its centre) minerals are collected: 200 m.</summary>
-    internal const float Range = 20000;
+    /// <summary>
+    /// How far from the submarine's hull (its outer edge, not its centre, any side) minerals are collected: 50 m. Farther ones are
+    /// left — nobody is sent out on a long swim for them.
+    /// </summary>
+    internal const float Range = 5000;
     /// <summary>No mining while a hostile creature is this close to the submarine.</summary>
     internal const float DangerRange = 2500;
 

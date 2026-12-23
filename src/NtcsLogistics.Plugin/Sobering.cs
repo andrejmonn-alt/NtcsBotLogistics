@@ -19,7 +19,7 @@ internal static class Sobering
     private static readonly Dictionary<ushort, double> held = new();
 
     /// <summary>Held by security now (drunk or arrested for an attack).</summary>
-    internal static bool IsHeld(Character c) => held.ContainsKey(c.ID);
+    internal static bool IsHeld(Character c) => held.ContainsKey(c.ID) || Brig.IsHeld(c);
     private static readonly HashSet<ushort> equipped = new();
 
     /// <summary>Attackers of our own people or of the outpost's, waiting for an officer (attacker → victim's name).</summary>
@@ -119,7 +119,10 @@ internal static class Sobering
     /// </summary>
     private static void Release(Action<string, Color?> print)
     {
-        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && c.IsHandcuffed && !held.ContainsKey(c.ID)))
+        // The guardhouse keeps its own (Brig): not freed here.
+        foreach (var (id, _) in held.ToList()) if (Entity.FindEntityByID(id) is Character h && Brig.IsHeld(h)) held.Remove(id);
+        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew() && c.IsHandcuffed && !held.ContainsKey(c.ID)
+                     && !Brig.IsHeld(c) && !Security.IsSentenced(c) && !BeingArrested(c)))
             held[c.ID] = Timing.TotalTime + MinHoldSeconds;
         foreach (var (id, until) in held.ToList())
         {
@@ -134,6 +137,10 @@ internal static class Sobering
             print($"вытрезвление: {c.Name} трезв, освобождён", Color.LightGreen);
         }
     }
+
+    /// <summary>An officer of ours is on his way with him (arrest, carrying to the guardhouse).</summary>
+    internal static bool BeingArrested(Character c) => Security.Bots().Any(b => b.AIController is HumanAIController a
+        && a.ObjectiveManager.Objectives.OfType<DrunkArrestObjective>().Any(o => o.Target == c && !o.Abandon && !o.IsCompleted));
 
     /// <summary>Once per round each security bot gets a stun gun with darts and a pair of handcuffs, if he has none.</summary>
     private static void EquipSecurity()
@@ -162,9 +169,9 @@ internal sealed class DrunkArrestObjective : AIObjective
     public override Identifier Identifier { get; set; } = "ntcs logistics drunk arrest".ToIdentifier();
     internal Character Target { get; }
     private readonly Action<string, Color?> log;
-    private AIObjectiveGoTo? approach;
+    private AIObjectiveGoTo? approach, carry;
     private Item? propofol;
-    private bool spawning, warned;
+    private bool spawning, warned, delivered;
     private float elapsed;
 
     private readonly string reason;
@@ -214,6 +221,41 @@ internal sealed class DrunkArrestObjective : AIObjective
             return;
         }
 
+        // Our own: carried in handcuffs to the guardhouse (the Legat's morgue) and left there behind the hatch.
+        if (!delivered && Target.IsOurCrew() && Brig.Room() is { } room)
+        {
+            if (Target.CurrentHull == room)
+            {
+                if (character.SelectedCharacter == Target) character.DeselectCharacter();
+                delivered = true;
+                log($"гауптвахта: {character.Name} доставил {Target.Name} в «{room.DisplayName}»", Color.Orange);
+            }
+            else
+            {
+                Brig.Expect(room);
+                if (character.SelectedCharacter != Target)
+                {
+                    if (Vector2.Distance(character.WorldPosition, Target.WorldPosition) > 120 || !character.CanInteractWith(Target))
+                    {
+                        TryAddSubObjective(ref approach, constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { CloseEnough = 80 },
+                            onCompleted: () => RemoveSubObjective(ref approach), onAbandon: () => { RemoveSubObjective(ref approach); delivered = true; });
+                        return;
+                    }
+                    character.SelectCharacter(Target);
+                    character.Report($"{Target.Name} — на гауптвахту.", identifier: $"ntcslogistics.brig.carry.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+                }
+                TryAddSubObjective(ref carry, constructor: () => new AIObjectiveGoTo(Brig.Spot(room), character, objectiveManager) { CloseEnough = 100 },
+                    onCompleted: () => RemoveSubObjective(ref carry),
+                    onAbandon: () =>
+                    {
+                        RemoveSubObjective(ref carry);
+                        delivered = true;
+                        log($"гауптвахта: {character.Name} не смог донести {Target.Name} до «{room.DisplayName}» — остаётся в наручниках на месте", Color.Orange);
+                    });
+                return;
+            }
+        }
+
         if (!sedate) { Done("задержан, в наручниках до разбора"); return; }
         if (propofol is null || propofol.Removed)
         {
@@ -247,9 +289,11 @@ internal sealed class DrunkArrestObjective : AIObjective
             IsCompleted = true;
             return;
         }
-        Sobering.Hold(Target, forAssault: !sedate);
+        if (character.SelectedCharacter == Target) character.DeselectCharacter();
         character.Report($"{Target.Name} {what}.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         log($"вытрезвление: {Target.Name} {what} ({character.Name})", Color.LightGreen);
+        // Every arrest of ours goes on the record: the first two — the guardhouse, the third — the medical inventory.
+        if (Brig.Record(Target, character, reason, log) < Brig.Limit) Brig.Hold(Target);
         IsCompleted = true;
     }
 
@@ -257,5 +301,6 @@ internal sealed class DrunkArrestObjective : AIObjective
     {
         base.Reset();
         approach = null;
+        carry = null;
     }
 }

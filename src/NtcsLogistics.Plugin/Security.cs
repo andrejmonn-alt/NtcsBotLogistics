@@ -187,6 +187,19 @@ internal static class Security
         var officer = Bots().OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
         var from = officer is null ? "Гвардия" : $"СБ, {officer.Name}";
         log($"СБ: {attacker.Name} {(killed ? "убил" : "ранил")} {victim.Name} — нарушение {count}/{Strikes}{(officer is null ? " (СБшника-бота нет)" : "")}", Color.Orange);
+        // NTCS Bot Logistics: an officer at hand arrests him at once — the guardhouse, and the third arrest the medical inventory
+        // (Brig). Without an officer, the old warnings and the card.
+        if (!killed && officer?.AIController is HumanAIController { ObjectiveManager: var om })
+        {
+            if (attacker.IsHandcuffed || Brig.IsHeld(attacker) || Sobering.BeingArrested(attacker)) return;
+            var why = $"нападение на {victim.Name}";
+            om.AddObjective(new DrunkArrestObjective(officer, om, attacker, log, why, sedate: Sobering.Drunk(attacker) >= Sobering.DrunkFrom));
+            var next = Brig.Count(attacker) + 1;
+            var say = $"{attacker.Name}, стоять! Арест за {why} — {next} из {Brig.Limit}{(next >= Brig.Limit ? ", дальше врачебная инвентаризация" : ", на гауптвахту")}.";
+            officer.Report(say, identifier: $"ntcslogistics.warn.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            Ustav.Notice(attacker, $"{from}: {say}");
+            return;
+        }
         if (!killed && count < Strikes)
         {
             var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."
@@ -460,6 +473,22 @@ internal static class Security
         var weapon = "weapon".ToIdentifier();
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Inventory is not null
             && c.Submarine is { } where && (where == sub || sub.IsConnectedTo(where))).ToList();
+        // NTCS Bot Logistics: every security officer wants a submachine gun (ПП) — the service weapon he walks his rounds with.
+        foreach (var officer in crew.Where(c => c.HasJob(Job) && c.Inventory.FindItem(i => i.Prefab.Identifier.Value is "smg" or "assaultrifle", recursive: true) is null))
+        {
+            var smg = Shop.Buy(campaign, p => p.Identifier == "smg", 1, urgent: false,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, officer.Inventory), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
+            if (smg is not { Count: > 0 })
+            {
+                yield return smg is null ? "стоянка, оружие: ПП на станции не продают" : $"стоянка, оружие: на ПП для {officer.Name} в Фонде обороны не хватает ({Defense.Fund} мк)";
+                break;
+            }
+            var mags = Shop.Buy(campaign, p => p.Identifier == "smgmagazine", 3, urgent: true,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, officer.Inventory), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
+            Bought.Add($"ПП — 1 — служебное оружие СБ ({officer.Name}) — важно");
+            yield return $"стоянка, оружие: {officer.Name} (СБ) — куплен ПП и магазинов: {mags?.Count ?? 0} ({smg.Value.Paid + (mags?.Paid ?? 0)} мк)";
+        }
+
         foreach (var person in crew.Where(c => c.Inventory.FindItem(i => i.HasTag(weapon), recursive: true) is null))
         {
             var gun = Shop.Buy(campaign, p => p.Identifier == "revolver", 1, urgent: false,

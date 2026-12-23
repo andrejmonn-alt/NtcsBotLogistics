@@ -282,6 +282,7 @@ internal static class Ledger
     {
         var element = new XElement(SaveElement, new XAttribute("fund", Fund));
         Justice.Save(element);
+        Brig.Save(element);
         Defense.Save(element);
         Payroll.Save(element);
         Morale.Save(element);
@@ -324,6 +325,7 @@ internal static class Ledger
         var element = loaded?.DescendantsAndSelf(SaveElement).FirstOrDefault();
         if (element is not null && int.TryParse(element.Attribute("fund")?.Value, out var fund)) Fund = fund;
         Justice.Load(element);
+        Brig.Load(element);
         Defense.Load(element);
         Payroll.Load(element);
         Morale.Load(element);

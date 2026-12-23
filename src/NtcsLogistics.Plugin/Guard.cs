@@ -1,0 +1,251 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The security officers' service, beyond the guns (<see cref="Security"/>):
+/// <list type="bullet">
+/// <item>Three minutes before undocking they fall in: in the security room (a room with «СБ», «security» or «guard» in its name and
+/// the most periscopes; else the room with the most periscopes — the Legat's «Орудийный СБ»), in one line, one behind the other,
+/// all facing the same way, until the sub casts off (or a monster comes).</item>
+/// <item>On duty they walk about with a gun in their hands — an assault rifle, else a submachine gun, else any firearm — not with a
+/// baton. The batons go into a cabinet: an arrest is made with the stun gun's darts (the game's arrest picks the stunner they carry),
+/// and the darts are topped up from the sub's stock.</item>
+/// <item>A monster close: officers drop the escort and the nest for the guns; those left without a turret repair the turrets'
+/// supercapacitors (their charge is what the coilguns and railguns fire).</item>
+/// </list>
+/// </summary>
+internal static class Guard
+{
+    private const string Job = "securityofficer";
+    private const float FormationFrom = 180;
+    private const float BattleRange = 5000;
+
+    private static readonly Identifier[] Guns = new[] { "assaultrifle", "smg", "machinepistol", "rifle", "autoshotgun", "shotgun", "revolver" }
+        .Select(s => s.ToIdentifier()).ToArray();
+    private static readonly Identifier Baton = "stunbaton".ToIdentifier();
+    private static readonly Identifier StunGun = "stungun".ToIdentifier();
+    private static readonly string[] Darts = ["stungundart", "stungundartfulgurium"];
+
+    private static float timer;
+    private static bool formationCalled;
+
+    internal static void Reset()
+    {
+        formationCalled = false;
+        timer = 0;
+    }
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = 3;
+        if (Submarine.MainSub is not { } sub) return;
+        var bots = Security.Bots();
+        if (bots.Count == 0) return;
+        var monsters = Character.CharacterList.Any(c => c.IsHostile() && !c.IsHuman
+            && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f);
+        Formation(bots, sub, monsters, print);
+        if (monsters) Battle(bots, sub, print);
+        foreach (var bot in bots) Arm(bot);
+    }
+
+    // ---- the line-up before undocking ----
+
+    private static void Formation(List<Character> bots, Submarine sub, bool monsters, Action<string, Color?> print)
+    {
+        var left = Captain.SecondsToDepart;
+        var due = left is { } l && l <= FormationFrom && l > 0 && !monsters;
+        if (!due)
+        {
+            if (left is null) formationCalled = false;
+            foreach (var bot in bots) Drop<FormationObjective>(bot);
+            return;
+        }
+        if (FormationRoom(sub) is not { } room) return;
+        var line = bots.Where(b => b.Submarine == sub && !Engaged(b) && !(b.CurrentOrders ?? []).Any(o => o.Identifier != "dismissed" && o.OrderGiver is not null))
+            .OrderByDescending(b => Ranks.Of(b)).ThenBy(b => b.ID).ToList();
+        for (var n = 0; n < line.Count; n++)
+        {
+            if (line[n].AIController is not HumanAIController ai) continue;
+            var x = Slot(room, n, line.Count);
+            if (ai.ObjectiveManager.Objectives.OfType<FormationObjective>().FirstOrDefault() is { } f) { f.X = x; continue; }
+            ai.ObjectiveManager.AddObjective(new FormationObjective(line[n], ai.ObjectiveManager, room, x));
+        }
+        if (!formationCalled && line.Count > 0)
+        {
+            formationCalled = true;
+            var head = line[0];
+            head.Report($"СБ — построение! «{room.DisplayName}», в одну шеренгу, до отстыковки {(int)(left!.Value / 60) + 1} мин.", Channel.Guard,
+                identifier: "ntcslogistics.formation".ToIdentifier(), minDurationBetweenSimilar: 120);
+            print($"СБ: построение в «{room.DisplayName}» — {line.Count} чел. (до отстыковки {(int)left.Value} с)", Color.LightBlue);
+        }
+    }
+
+    /// <summary>Busy with something that must not be dropped for the line-up: an arrest, a rescue, a disarming, a confiscation.</summary>
+    private static bool Engaged(Character b) => b.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o =>
+        o is ConfiscateObjective or RescueObjective or DisarmObjective or DrunkArrestObjective or AIObjectiveCombat);
+
+    internal static Hull? FormationRoom(Submarine sub)
+    {
+        var scopes = Item.ItemList.Where(i => i.Submarine == sub && i.CurrentHull is not null && i.Prefab.Identifier.Value == "periscope")
+            .GroupBy(i => i.CurrentHull!).ToDictionary(g => g.Key, g => g.Count());
+        bool Guardish(Hull h)
+        {
+            var n = (h.RoomName ?? "").ToLowerInvariant();
+            return (n.Contains("сб") && !n.Contains("арсенал")) || n.Contains("security") || n.Contains("guard");
+        }
+        var hulls = Hull.HullList.Where(h => h.Submarine == sub).ToList();
+        return hulls.Where(Guardish).OrderByDescending(h => scopes.GetValueOrDefault(h)).ThenByDescending(h => h.Rect.Width).FirstOrDefault(h => scopes.GetValueOrDefault(h) > 0)
+               ?? hulls.Where(h => scopes.GetValueOrDefault(h) > 0).OrderByDescending(h => scopes[h]).FirstOrDefault()
+               ?? hulls.Where(Guardish).OrderByDescending(h => h.Rect.Width).FirstOrDefault();
+    }
+
+    /// <summary>The n-th place of the line: evenly along the floor, 70 units apart where there is room.</summary>
+    private static float Slot(Hull room, int n, int count)
+    {
+        var left = room.WorldRect.X + 60f;
+        var width = Math.Max(0, room.WorldRect.Width - 120f);
+        var step = count > 1 ? Math.Min(70f, width / (count - 1)) : 0;
+        var start = left + (width - step * (count - 1)) / 2;
+        return start + step * n;
+    }
+
+    private static void Drop<T>(Character bot) where T : AIObjective
+    {
+        if (bot.AIController is HumanAIController ai) ai.ObjectiveManager.Objectives.RemoveAll(o => o is T);
+    }
+
+    // ---- the fight with a monster ----
+
+    private static void Battle(List<Character> bots, Submarine sub, Action<string, Color?> print)
+    {
+        // The guns first: the escort and the nest wait (a rescue, an arrest and a disarming do not).
+        foreach (var bot in bots)
+        {
+            if (bot.AIController is not HumanAIController ai) continue;
+            if (ai.ObjectiveManager.Objectives.RemoveAll(o => o is EscortObjective or NestObjective) > 0)
+                print($"СБ: {bot.Name} — тварь рядом, к орудиям", Color.Orange);
+        }
+        // Those without a turret post: the supercapacitors that feed the turrets, the most damaged first.
+        var gunners = bots.Where(b => b.CurrentOrders?.Any(o => o.Identifier == "operateweapons") == true).ToHashSet();
+        var repairing = bots.Where(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is AIObjectiveRepairItem))
+            .SelectMany(b => ((HumanAIController)b.AIController).ObjectiveManager.Objectives.OfType<AIObjectiveRepairItem>().Select(r => r.Item)).ToHashSet();
+        var caps = Item.ItemList.Where(i => i.Submarine == sub && !i.Removed && i.Prefab.Identifier.Value.Contains("supercapacitor")
+                && i.GetComponent<PowerContainer>() is not null && i.ConditionPercentage < 70 && !repairing.Contains(i))
+            .OrderBy(i => i.ConditionPercentage).ToList();
+        foreach (var bot in bots.Where(b => !gunners.Contains(b) && !Engaged(b)))
+        {
+            if (caps.Count == 0) break;
+            if (bot.AIController is not HumanAIController ai || ai.ObjectiveManager.Objectives.Any(o => o is AIObjectiveRepairItem)) continue;
+            var cap = caps.OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, bot.WorldPosition)).First();
+            caps.Remove(cap);
+            ai.ObjectiveManager.AddObjective(new AIObjectiveRepairItem(bot, cap, ai.ObjectiveManager, priorityModifier: 1, isPriority: true));
+            bot.Report($"Чиню конденсатор у {cap.CurrentHull?.DisplayName ?? "орудий"} — {(int)cap.ConditionPercentage}%.", Channel.Guard,
+                identifier: $"ntcslogistics.capfix.{cap.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            print($"СБ: {bot.Name} чинит суперконденсатор ({(int)cap.ConditionPercentage}%) — тварь рядом, турели без питания не стреляют", Color.Orange);
+        }
+    }
+
+    // ---- arms ----
+
+    /// <summary>
+    /// A gun in his hands while he walks his rounds (not while he works a turret, fights or carries someone); the baton away into a
+    /// cabinet; the stun gun loaded.
+    /// </summary>
+    private static void Arm(Character bot)
+    {
+        if (bot.Inventory is not { } inv || bot.SelectedCharacter is not null || bot.SelectedItem is not null) return;
+        if (bot.AIController is HumanAIController ai && ai.ObjectiveManager.CurrentObjective is AIObjectiveCombat or AIObjectiveRepairItem) return;
+        foreach (var baton in inv.FindAllItems(i => i.Prefab.Identifier == Baton, recursive: true).ToList()) Stow(bot, baton);
+        LoadStunGun(bot, inv);
+        if (bot.HeldItems.Any(i => i.GetComponent<RangedWeapon>() is not null && !i.HasTag(Tags.StunnerItem))) return;
+        if (bot.HeldItems.Any()) return;   // a tool in his hands: he is working
+        var gun = Guns.Select(id => inv.FindItem(i => i.Prefab.Identifier == id, recursive: true)).FirstOrDefault(i => i is not null);
+        if (gun is null) return;
+        if (!inv.TryPutItem(gun, bot, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand }))
+            inv.TryPutItem(gun, bot, new List<InvSlotType> { InvSlotType.RightHand });
+    }
+
+    private static readonly HashSet<ushort> stowed = new();
+
+    /// <summary>Into a cabinet in his room or the nearest one aboard; with none, it stays with him.</summary>
+    private static void Stow(Character bot, Item baton)
+    {
+        var cabinet = Item.ItemList.Where(i => !i.Removed && i.Submarine == bot.Submarine && i.GetComponent<ItemContainer>() is { } c && c.Inventory.CanBePut(baton)
+                && i.GetRootInventoryOwner() is not Character && i.ParentInventory is null && i.GetComponent<Pickable>() is null)
+            .OrderBy(i => i.CurrentHull == bot.CurrentHull ? 0 : 1).ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, bot.WorldPosition)).FirstOrDefault();
+        if (cabinet?.OwnInventory is not { } into || !into.TryPutItem(baton, bot)) return;
+        if (stowed.Add(bot.ID)) Rkkf.Log($"СБ: {bot.Name} убрал дубинку в «{cabinet.Name}» — на службе с автоматом, задержание шокером", null);
+    }
+
+    /// <summary>The stun gun with a dart in it, and two spare: from the sub's stock (the Legat's arsenal), else out of the quartermaster's pocket.</summary>
+    private static void LoadStunGun(Character bot, CharacterInventory inv)
+    {
+        if (inv.FindItem(i => i.Prefab.Identifier == StunGun, recursive: true) is not { OwnInventory: { } mag } gun) return;
+        var spare = inv.FindAllItems(i => Darts.Contains(i.Prefab.Identifier.Value) && i.ParentInventory != mag, recursive: true).Count;
+        if (mag.AllItems.Any() && spare >= 2) return;
+        var stock = Item.ItemList.Where(i => !i.Removed && Darts.Contains(i.Prefab.Identifier.Value) && i.Submarine == bot.Submarine
+            && i.GetRootInventoryOwner() is not Character).Take(3).ToList();
+        foreach (var dart in stock)
+        {
+            if (!mag.AllItems.Any()) { mag.TryPutItem(dart, bot); continue; }
+            if (spare++ >= 2) break;
+            inv.TryPutItem(dart, bot, [InvSlotType.Any]);
+        }
+        if (!mag.AllItems.Any() && stock.Count == 0 && ItemPrefab.Prefabs.TryGet("stungundart".ToIdentifier(), out var prefab))
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, mag);
+    }
+}
+
+/// <summary>His place in the line: to the room, then along the floor to his spot, and he stands there facing the bow.</summary>
+internal sealed class FormationObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics formation".ToIdentifier();
+    private readonly Hull room;
+    internal float X;
+    private AIObjectiveGoTo? walk;
+
+    internal FormationObjective(Character character, AIObjectiveManager manager, Hull room, float x) : base(character, manager, priorityModifier: 1)
+    {
+        this.room = room;
+        X = x;
+    }
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed) { HandleDisallowed(); return Priority; }
+        Priority = Abandon || IsCompleted ? 0 : 65;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState() => IsCompleted;
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (character.CurrentHull != room)
+        {
+            TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(room, character, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
+            return;
+        }
+        var dx = X - character.WorldPosition.X;
+        if (Math.Abs(dx) > 18)
+        {
+            character.AIController.SteeringManager.SteeringManual(deltaTime, new Vector2(Math.Sign(dx), 0));
+            return;
+        }
+        character.AIController.SteeringManager.Reset();
+        character.AnimController.TargetDir = Direction.Right;
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        walk = null;
+    }
+}

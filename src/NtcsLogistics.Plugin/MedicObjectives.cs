@@ -107,7 +107,8 @@ internal sealed class CorpseObjective : MedicChore
             || round.IsAssistantAnywhere(medic.ID));
 
     /// <summary>Where in the room the body is laid: by the medicine cabinet, not at the doorway (bodies left at the hull edge were carried again and again).</summary>
-    private ISpatialEntity Spot => Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == medbay && i.Prefab.Identifier.Value is "medcabinet" or "medicalfabricator")
+    private ISpatialEntity Spot => medbay == Brig.Room() ? Brig.Spot(medbay)
+        : Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == medbay && i.Prefab.Identifier.Value is "medcabinet" or "medicalfabricator")
         as ISpatialEntity ?? medbay;
 
     /// <summary>Is this body still work for the medic: not in the medical bay yet, or without a bag while a bag is on board?</summary>
@@ -205,7 +206,8 @@ internal sealed class CorpseObjective : MedicChore
                 }
                 return;
             }
-            // Dragging: walk to the medical bay with the body selected.
+            // Dragging: walk to the medical bay (the morgue) with the body selected; the morgue's hatch opens for him.
+            if (medbay == Brig.Room()) Brig.Expect(medbay);
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(Spot, character, objectiveManager) { CloseEnough = 120 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
@@ -537,6 +539,30 @@ internal sealed class StashObjective : MedicChore
 /// </summary>
 internal sealed class HarvestObjective : MedicChore
 {
+    private Item? cyanide;
+    private bool cyanideRequested;
+
+    /// <summary>Without Neurotrauma: cyanide from the morgue's cabinet (or one out of the medic's pocket), and the record.</summary>
+    private void Execute()
+    {
+        if (cyanide is null || cyanide.Removed)
+        {
+            var found = Item.ItemList.FirstOrDefault(i => !i.Removed && i.Prefab.Identifier.Value == "cyanide" && i.CurrentHull == Donor.CurrentHull
+                && i.GetRootInventoryOwner() is not Character);
+            if (found is not null) { cyanide = found; return; }
+            if (cyanideRequested) return;
+            cyanideRequested = true;
+            if (!ItemPrefab.Prefabs.TryGet("cyanide".ToIdentifier(), out var prefab)) { Fail("цианида в игре нет"); return; }
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, character.Inventory, onSpawned: i => cyanide = i);
+            return;
+        }
+        cyanide.ApplyTreatment(character, Donor, Donor.AnimController.MainLimb);
+        if (!Donor.IsDead) Donor.Kill(CauseOfDeathType.Unknown, null);
+        character.Report($"{Donor.Name}: приговор приведён в исполнение.", identifier: $"ntcslogistics.executed.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+        report($"{character.Name}: {Donor.Name} — приговор исполнен цианидом (без Нейротравмы органы не изымаются); {Justice.Carry(character, Donor)}");
+        IsCompleted = true;
+    }
+
     public override Identifier Identifier { get; set; } = "ntcs logistics harvest".ToIdentifier();
     internal override string About => $"донор: {Donor.Name}";
     internal override Character Target => Donor;
@@ -646,14 +672,21 @@ internal sealed class HarvestObjective : MedicChore
                         character.SelectCharacter(Donor);
                     return;
                 }
+                if (medbay == Brig.Room()) Brig.Expect(medbay);
                 TryAddSubObjective(ref gotoObjective,
-                    constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager),
+                    constructor: () => new AIObjectiveGoTo(medbay == Brig.Room() ? Brig.Spot(medbay) : medbay, character, objectiveManager) { CloseEnough = 120 },
                     onCompleted: () => RemoveSubObjective(ref gotoObjective),
                     onAbandon: () => Fail("не могу донести до медотсека"));
                 return;
 
             case Phase.Harvest:
                 if (!Reach(Donor, () => character.CanInteractWith(Donor), $"не могу подойти к {Donor.Name}")) return;
+                // Vanilla: no organs to take (the parts are Neurotrauma's) — the sentence is carried out with cyanide.
+                if (!AfflictionPrefab.Prefabs.ContainsKey("brainremoved".ToIdentifier()))
+                {
+                    Execute();
+                    return;
+                }
                 character.Report($"{Donor.Name}… Медицина этого не забудет.", identifier: $"ntcslogistics.harvested.{Donor.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
                 report($"{character.Name}: {Justice.Carry(character, Donor)}");
                 IsCompleted = true;
