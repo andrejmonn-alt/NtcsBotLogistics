@@ -49,7 +49,11 @@ internal static class Airlocks
             }
             if (now - w.Since < StuckSeconds) continue;
             waiting.Remove(c.ID);
-            if (!outerDoors.Any(d => d != door && !d.Item.OrderedToBeIgnored && !marked.Contains(d) && !stuckMarked.ContainsKey(d))) continue;
+            // Another way out that is a real airlock — never a hatch straight into the sea from a dry room (the morgue's floor).
+            bool Airlock(Door d) => d.LinkedGap.linkedTo.OfType<Hull>().Any(h => (h.RoomName ?? "").ToLowerInvariant() is var n
+                && (n.Contains("шлюз") || n.Contains("airlock")));
+            var others = outerDoors.Where(d => d != door && !d.Item.OrderedToBeIgnored && !marked.Contains(d) && !stuckMarked.ContainsKey(d) && !Brig.IsDisposal(d)).ToList();
+            if (!(outerDoors.Any(Airlock) ? others.Any(Airlock) : others.Count > 0)) continue;
             door.Item.OrderedToBeIgnored = true;
             stuckMarked[door] = now + GiveUpSeconds;
             (ai.SteeringManager as IndoorsSteeringManager)?.ResetPath();

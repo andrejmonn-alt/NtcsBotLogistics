@@ -86,6 +86,8 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             onRoundEnded = _ => Safe("round end", () =>
             {
                 Airlocks.Reset();
+                Brig.Reset();
+            Brig.Reset();
                 if (Logistics.RunsAi) Rkkf.OnRoundEnded();
                 if (Logistics.RunsAi) Payroll.OnRoundEnded();
                 if (Logistics.RunsAi && Ledger.OnRoundEnded() is { } line) Print(line, Color.LightGreen);
@@ -148,6 +150,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             if (onRoundStarted is not null) hooks?.DeregisterHook(onRoundStarted);
             if (onPostUpdate is not null) hooks?.DeregisterHook(onPostUpdate);
             Airlocks.Reset();
+            Brig.Reset();
             if (onRoundEnded is not null) hooks?.DeregisterHook(onRoundEnded);
             if (onCampaignSave is not null) hooks?.DeregisterHook(onCampaignSave);
             if (onCampaignLoad is not null) hooks?.DeregisterHook(onCampaignLoad);

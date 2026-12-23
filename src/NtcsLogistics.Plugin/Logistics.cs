@@ -75,6 +75,7 @@ internal sealed class Logistics
         Sobering.Reset();
         Brig.Reset();
         Guard.Reset();
+        Sleep.Reset();
         Outfit.Reset();
         Leisure.Reset();
         Executions.Reset();
@@ -125,7 +126,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); Storm.Update(deltaTime, print); Perf.Stop("штурм", t); }
         { var t = Perf.Start(); Sickbay.Update(deltaTime); Perf.Stop("раненые", t); }
         { var t = Perf.Start(); Sobering.Update(deltaTime, print); Perf.Stop("вытрезвитель", t); }
-        { var t = Perf.Start(); Brig.Update(deltaTime, print); Perf.Stop("гауптвахта", t); }
+        { var t = Perf.Start(); Brig.Update(deltaTime, print); Sleep.Update(deltaTime); Perf.Stop("гауптвахта", t); }
         { var t = Perf.Start(); Guard.Update(deltaTime, print); Perf.Stop("строй", t); }
         { var t = Perf.Start(); Inspection.Update(deltaTime, print); Perf.Stop("досмотр", t); }
         { var t = Perf.Start(); Staffing.Update(deltaTime, print); Perf.Stop("штат", t); }

@@ -27,6 +27,8 @@ internal static class Brig
 
     internal static void Reset()
     {
+        foreach (var d in disposal) if (!d.Item.Removed) d.Item.OrderedToBeIgnored = false;
+        disposal.Clear();
         held.Clear();
         cached = null;
         cachedSub = null;
@@ -75,6 +77,26 @@ internal static class Brig
     }
 
     private static double openUntil;
+    private static readonly HashSet<Barotrauma.Items.Components.Door> disposal = new();
+
+    /// <summary>
+    /// The room's hatch straight into the sea (the Legat's morgue has one in its floor, for the bodies): never a way out for the bots.
+    /// Someone took it as an exit and the morgue flooded — the sleeping prisoner and the officer died of the pressure (15:08).
+    /// </summary>
+    internal static bool IsDisposal(Barotrauma.Items.Components.Door d) => disposal.Contains(d);
+
+    private static void MarkDisposalHatches()
+    {
+        if (Room() is not { } room) return;
+        foreach (var door in Item.ItemList.Where(i => i.Submarine == room.Submarine).Select(i => i.GetComponent<Barotrauma.Items.Components.Door>())
+                     .Where(d => d?.LinkedGap is { IsRoomToRoom: false } g && g.linkedTo.Contains(room)))
+        {
+            if (!disposal.Add(door!)) continue;
+            door!.Item.OrderedToBeIgnored = true;
+            if (door.IsOpen) door.TrySetState(false, isNetworkMessage: false, sendNetworkMessage: true);
+            Rkkf.Log($"гауптвахта: люк «{door.Item.Name}» из «{room.DisplayName}» прямо в море — ботам как выход запрещён", null);
+        }
+    }
 
     /// <summary>Someone is bringing a prisoner or a body in: the hatch opens and stays open a little while.</summary>
     internal static void Expect(Hull room)
@@ -131,6 +153,7 @@ internal static class Brig
         if (timer > 0) return;
         timer = 5;
         Watch();
+        MarkDisposalHatches();
         foreach (var (id, until) in held.ToList())
         {
             if (Entity.FindEntityByID(id) is not Character c || c.Removed || c.IsDead || Security.IsSentenced(c)) { held.Remove(id); continue; }
@@ -156,5 +179,39 @@ internal static class Brig
         if (root is null) return;
         foreach (var e in root.Elements("arrests"))
             if (int.TryParse(e.Attribute("n")?.Value, out var n)) Arrests[e.Attribute("name")?.Value ?? ""] = n;
+    }
+}
+
+/// <summary>
+/// Asleep on arrest: a stun kept up for the time (3 minutes), instead of propofol (which under Neurotrauma can kill). He cannot walk off
+/// or fight while the officer cuffs and carries him.
+/// </summary>
+internal static class Sleep
+{
+    internal const double ArrestSeconds = 180;
+    private static readonly Dictionary<ushort, double> until = new();
+    private static float timer;
+
+    internal static void Put(Character c, double seconds)
+    {
+        var end = Timing.TotalTime + seconds;
+        if (!until.TryGetValue(c.ID, out var was) || was < end) until[c.ID] = end;
+        c.SetStun(5);
+    }
+
+    internal static bool IsAsleep(Character c) => until.TryGetValue(c.ID, out var t) && Timing.TotalTime < t;
+
+    internal static void Reset() => until.Clear();
+
+    internal static void Update(float deltaTime)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = 1;
+        foreach (var (id, end) in until.ToList())
+        {
+            if (Entity.FindEntityByID(id) is not Character c || c.Removed || c.IsDead || Timing.TotalTime >= end) { until.Remove(id); continue; }
+            if (c.Stun < 3) c.SetStun(5);
+        }
     }
 }

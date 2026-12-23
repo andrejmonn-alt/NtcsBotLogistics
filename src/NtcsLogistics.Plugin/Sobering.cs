@@ -148,7 +148,7 @@ internal static class Sobering
         foreach (var officer in Security.Bots())
         {
             if (!equipped.Add(officer.ID) || officer.Inventory is not { } inv) continue;
-            if (inv.FindItem(i => i.HasTag(Tags.StunnerItem), recursive: true) is null && ItemPrefab.Prefabs.TryGet("stungun".ToIdentifier(), out var gun))
+            if (inv.FindItem(i => i.Prefab.Identifier == "stungun", recursive: true) is null && ItemPrefab.Prefabs.TryGet("stungun".ToIdentifier(), out var gun))
                 Entity.Spawner?.AddItemToSpawnQueue(gun, inv, onSpawned: g =>
                 {
                     if (!ItemPrefab.Prefabs.TryGet("stungundart".ToIdentifier(), out var dart)) return;
@@ -170,8 +170,7 @@ internal sealed class DrunkArrestObjective : AIObjective
     internal Character Target { get; }
     private readonly Action<string, Color?> log;
     private AIObjectiveGoTo? approach, carry;
-    private Item? propofol;
-    private bool spawning, warned, delivered;
+    private bool warned, delivered, asleep;
     private float elapsed;
 
     private readonly string reason;
@@ -206,22 +205,35 @@ internal sealed class DrunkArrestObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (elapsed > 300) { Abandon = true; log($"вытрезвление: {character.Name} не смог задержать {Target.Name} за 5 минут", Color.Orange); return; }
+        if (elapsed > 300) { Abandon = true; log($"гауптвахта: {character.Name} не смог задержать {Target.Name} за 5 минут", Color.Orange); return; }
         if (subObjectives.Any()) return;
 
-        if (!Target.IsHandcuffed)
+        // NTCS Bot Logistics: no fight. The game's arrest (combat in «arrest» mode) took whatever weapon scored best — with the batons
+        // put away that was the diving knife, and the officers knifed the drunks (15:05, Jeremiah Huber, Ethel Pearson). Now the officer
+        // walks up to him, puts him to sleep for three minutes (a stun kept up — no propofol, which can kill), handcuffs him and carries
+        // him to the guardhouse while he sleeps.
+        if (!asleep)
         {
             if (!warned)
             {
                 warned = true;
                 character.Report($"{Target.Name}: {reason}. Задерживаю.", identifier: $"ntcslogistics.drunk.arrest.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             }
-            if (!objectiveManager.Objectives.OfType<AIObjectiveCombat>().Any(c => c.Enemy == Target && !c.Abandon && !c.IsCompleted))
-                objectiveManager.AddObjective(new AIObjectiveCombat(character, Target, AIObjectiveCombat.CombatMode.Arrest, objectiveManager));
+            if (Vector2.Distance(character.WorldPosition, Target.WorldPosition) > 110 || !character.CanInteractWith(Target))
+            {
+                TryAddSubObjective(ref approach, constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager, repeat: true) { CloseEnough = 80 },
+                    onCompleted: () => RemoveSubObjective(ref approach), onAbandon: () => RemoveSubObjective(ref approach));
+                return;
+            }
+            Sleep.Put(Target, Sleep.ArrestSeconds);
+            Cuff();
+            asleep = true;
+            character.Report($"{Target.Name}, спать. Три минуты подумаешь.", identifier: $"ntcslogistics.brig.sleep.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            log($"гауптвахта: {character.Name} усыпил {Target.Name} на 3 мин и надел наручники ({reason})", Color.Orange);
             return;
         }
 
-        // Our own: carried in handcuffs to the guardhouse (the Legat's morgue) and left there behind the hatch.
+        // Our own: carried, asleep, to the guardhouse (the Legat's morgue) and left there behind the hatch.
         if (!delivered && Target.IsOurCrew() && Brig.Room() is { } room)
         {
             if (Target.CurrentHull == room)
@@ -233,6 +245,7 @@ internal sealed class DrunkArrestObjective : AIObjective
             else
             {
                 Brig.Expect(room);
+                Sleep.Put(Target, 20);   // asleep at least until he is brought in
                 if (character.SelectedCharacter != Target)
                 {
                     if (Vector2.Distance(character.WorldPosition, Target.WorldPosition) > 120 || !character.CanInteractWith(Target))
@@ -255,26 +268,19 @@ internal sealed class DrunkArrestObjective : AIObjective
                 return;
             }
         }
+        Done(sedate ? "в наручниках, спит до вытрезвления" : "задержан, в наручниках");
+    }
 
-        if (!sedate) { Done("задержан, в наручниках до разбора"); return; }
-        if (propofol is null || propofol.Removed)
-        {
-            if (spawning) return;
-            if (!ItemPrefab.Prefabs.TryGet("propofol".ToIdentifier(), out var prefab)) { Done("пропофола в игре нет — оставлен в наручниках"); return; }
-            spawning = true;
-            Entity.Spawner?.AddItemToSpawnQueue(prefab, character.Inventory, onSpawned: i => { propofol = i; spawning = false; });
-            return;
-        }
-        if (Vector2.Distance(character.WorldPosition, Target.WorldPosition) > 120 || !character.CanInteractWith(Target))
-        {
-            TryAddSubObjective(ref approach, constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { CloseEnough = 80 },
-                onCompleted: () => RemoveSubObjective(ref approach), onAbandon: () => { RemoveSubObjective(ref approach); Abandon = true; });
-            return;
-        }
-        character.SelectCharacter(Target);
-        propofol.ApplyTreatment(character, Target, Target.AnimController.GetLimb(LimbType.Torso));
-        character.DeselectCharacter();
-        Done("в наручниках, усыплён до вытрезвления");
+    /// <summary>Handcuffs on him: the officer's own pair, or a new one; what he held drops.</summary>
+    private void Cuff()
+    {
+        if (Target.IsHandcuffed || Target.Inventory is not { } inv) return;
+        foreach (var held in Target.HeldItems.ToList()) held.Drop(Target);
+        var cuffs = character.Inventory?.FindItem(i => i.HasTag(Tags.HandLockerItem), recursive: true);
+        var hands = new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand };
+        if (cuffs is not null && inv.TryPutItem(cuffs, character, hands)) return;
+        if (ItemPrefab.Prefabs.TryGet("handcuffs".ToIdentifier(), out var prefab))
+            Entity.Spawner?.AddItemToSpawnQueue(prefab, inv, onSpawned: c => { if (!Target.Removed) inv.TryPutItem(c, null, hands); });
     }
 
     private void Done(string what)
@@ -292,8 +298,10 @@ internal sealed class DrunkArrestObjective : AIObjective
         if (character.SelectedCharacter == Target) character.DeselectCharacter();
         character.Report($"{Target.Name} {what}.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         log($"вытрезвление: {Target.Name} {what} ({character.Name})", Color.LightGreen);
-        // Every arrest of ours goes on the record: the first two — the guardhouse, the third — the medical inventory.
-        if (Brig.Record(Target, character, reason, log) < Brig.Limit) Brig.Hold(Target);
+        // Every arrest of ours goes on the record: the first two — the guardhouse, the third — the medical inventory. One already
+        // sentenced (still fighting) just waits there, asleep, for the medic.
+        if (Security.IsSentenced(Target)) Sleep.Put(Target, Sleep.ArrestSeconds);
+        else if (Brig.Record(Target, character, reason, log) < Brig.Limit) Brig.Hold(Target);
         IsCompleted = true;
     }
 

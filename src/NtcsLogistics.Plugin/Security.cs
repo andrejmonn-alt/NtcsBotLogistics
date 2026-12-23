@@ -41,8 +41,10 @@ internal static class Security
     /// <summary>An outsider arrested for an attack on our crew: sentenced like our own (organs; his share to the bank).</summary>
     internal static void Convict(Character c) => sentenced.Add(c);
 
+    /// <summary>Officers fit for duty: not drunk (a drunk officer sent to arrest drunks started a knife fight), not under arrest themselves.</summary>
     internal static List<Character> Bots() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic)
+        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic
+            && !c.IsHandcuffed && !Brig.IsHeld(c) && !Sleep.IsAsleep(c) && Sobering.Drunk(c) < 20)
         .OrderBy(c => c.ID).ToList();
 
     internal static void Reset()
@@ -129,8 +131,8 @@ internal static class Security
         foreach (var bot in Bots().Where(b => b.Submarine == attacker.Submarine))
         {
             if (bot.AIController is not HumanAIController { ObjectiveManager: var manager }) continue;
-            if (manager.Objectives.OfType<AIObjectiveCombat>().Any(c => c.Enemy == attacker)) continue;
-            manager.AddObjective(new AIObjectiveCombat(bot, attacker, AIObjectiveCombat.CombatMode.Arrest, manager));
+            if (manager.Objectives.OfType<DrunkArrestObjective>().Any(c => c.Target == attacker)) continue;
+            manager.AddObjective(new DrunkArrestObjective(bot, manager, attacker, log, "осуждён и продолжает нападать", sedate: false));
             bot.Report($"{attacker.Name}, бросай оружие! Задержание по ст. 6 Устава!", identifier: $"ntcslogistics.restrain.{attacker.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             sent++;
         }
@@ -270,8 +272,10 @@ internal static class Security
                          .ToList())
             {
                 manager.Objectives.Remove(combat);
-                manager.AddObjective(new AIObjectiveCombat(bot, combat.Enemy, AIObjectiveCombat.CombatMode.Arrest, manager));
-                log($"СБ: {bot.Name} не стреляет в {combat.Enemy.Name} — арест", Color.Orange);
+                if (combat.Enemy.IsHandcuffed || Sleep.IsAsleep(combat.Enemy) || Sobering.BeingArrested(combat.Enemy)) continue;
+                // Not the game's arrest (it fights with whatever it holds — the diving knife): ours — up close, asleep, cuffed.
+                manager.AddObjective(new DrunkArrestObjective(bot, manager, combat.Enemy, log, "нападение на экипаж", sedate: false));
+                log($"СБ: {bot.Name} не стреляет в {combat.Enemy.Name} — задержание", Color.Orange);
             }
         }
     }
