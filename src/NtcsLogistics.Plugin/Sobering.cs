@@ -93,7 +93,7 @@ internal static class Sobering
             var victim = c;
             Character.OnAttackedHandler handler = (attacker, result) =>
             {
-                if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman) return;
+                if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman || victim.IsDead) return;
                 if (attacker.TeamID != CharacterTeamType.FriendlyNPC || attacker.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
                 // An arrest under warrant (outpost guards, an inspection, the patrol): not our security's business.
                 if (Wanted.LawfulArrest(attacker)) return;

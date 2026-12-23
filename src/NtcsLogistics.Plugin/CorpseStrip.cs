@@ -1,3 +1,4 @@
+using NtcsLogistics.Core;
 using Barotrauma;
 using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
@@ -6,9 +7,9 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// At an outpost stop: a free security officer takes a stranger's body aboard (an executed convict, a dead pirate, an outposter who
-/// attacked us), drags it to our deconstructor and puts everything the body carries into it — clothes, weapons, tools, cards — and
-/// starts the machine; the materials go to the crew. The body itself stays: the medic takes its organs and carries it off. Only at
-/// the stop, never under way (there security has the guns and the hatches), and never one of our own dead.
+/// attacked us), drags it to our deconstructor, first puts everything the body carries into it — clothes, weapons, tools, cards — and
+/// then the body itself (whatever organs and limbs are still on it go in as parts), and starts the machine; the materials go to the
+/// crew. Only at the stop, never under way (there security has the guns and the hatches), and never one of our own dead.
 /// </summary>
 internal static class CorpseStrip
 {
@@ -27,7 +28,7 @@ internal static class CorpseStrip
         var taken = bots.SelectMany(b => b.AIController is HumanAIController ai ? ai.ObjectiveManager.Objectives.OfType<StripObjective>().Select(o => o.Corpse) : [])
             .ToHashSet();
         var corpse = Character.CharacterList.FirstOrDefault(c => c.IsDead && c.IsHuman && !c.Removed && !c.IsOurCrew() && c.Submarine == sub
-            && c.SelectedBy is null && !taken.Contains(c) && !done.Contains(c.ID) && Loot(c).Count > 0);
+            && c.SelectedBy is null && !taken.Contains(c) && !done.Contains(c.ID));
         if (corpse is null) return;
         var officer = bots.Where(b => b.Submarine == sub && !busy(b) && b.AIController is HumanAIController a
                 && a.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle or AIObjectiveGoTo
@@ -36,7 +37,7 @@ internal static class CorpseStrip
         if (officer?.AIController is not HumanAIController ai) return;
         done.Add(corpse.ID);
         ai.ObjectiveManager.AddObjective(new StripObjective(officer, ai.ObjectiveManager, corpse, print));
-        print($"СБ: {officer.Name} несёт тело {corpse.Name} к деконструктору — вещи на разборку", Color.LightBlue);
+        print($"СБ: {officer.Name} несёт тело {corpse.Name} к деконструктору — вещи и тело на разборку", Color.LightBlue);
     }
 
     internal static Deconstructor? Deconstructor(Submarine sub) => Item.ItemList
@@ -54,6 +55,7 @@ internal sealed class StripObjective : AIObjective
     private AIObjectiveGoTo? walk;
     private float elapsed, waitTimer;
     private int moved;
+    private float bodyWait;
 
     internal StripObjective(Character character, AIObjectiveManager manager, Character corpse, Action<string, Color?> print)
         : base(character, manager, priorityModifier: 1)
@@ -128,7 +130,15 @@ internal sealed class StripObjective : AIObjective
         var loot = CorpseStrip.Loot(Corpse);
         if (loot.Count == 0)
         {
-            if (!machine.IsActive && machine.InputContainer.Inventory.AllItems.Any()) machine.SetActive(active: true, user: character, createNetworkEvent: true);
+            // 3. The body itself: what is left of it goes in as parts, the body is gone.
+            // A full machine is let run first (20 s at most); what still does not fit goes on the floor by it.
+            if (machine.InputContainer.Inventory.AllItems.Count() >= machine.InputContainer.Capacity && (bodyWait += 0.5f) < 20)
+            {
+                if (!machine.IsActive) machine.SetActive(active: true, user: character, createNetworkEvent: true);
+                return;
+            }
+            Body(machine);
+            if (!machine.IsActive) machine.SetActive(active: true, user: character, createNetworkEvent: true);
             Finish(true);
             return;
         }
@@ -139,8 +149,42 @@ internal sealed class StripObjective : AIObjective
             return;
         }
         if (!machine.IsActive) machine.SetActive(active: true, user: character, createNetworkEvent: true);
-        // Full and running: wait. Something the machine will not take at all: leave it on the body.
-        if (next is null && !machine.InputContainer.Inventory.AllItems.Any()) Finish(true);
+        // Full and running: wait. Something the machine will not take at all goes on the floor with the body's leftovers.
+        if (next is null && !machine.InputContainer.Inventory.AllItems.Any()) { Body(machine); Finish(true); }
+    }
+
+    /// <summary>The organs and limbs still on the body (as the medic takes them, Neurotrauma's afflictions) into the machine; the rest next to it.</summary>
+    private void Body(Deconstructor machine)
+    {
+        var parts = 0;
+        foreach (var part in Harvest.Parts)
+        {
+            if (!ItemPrefab.Prefabs.TryGet(part.ItemId.ToIdentifier(), out var prefab)) continue;
+            float damage;
+            if (part.RemovedAffliction is { } removed)
+            {
+                if (Blood.Strength(Corpse, removed) > 0) continue;
+                damage = part.DamageAffliction is { } d ? Blood.Strength(Corpse, d) : 0;
+                Blood.AddAffliction(Corpse, removed, 100, character);
+            }
+            else if (part.Limb is { } limbName && Enum.TryParse<LimbType>(limbName, out var limbType)
+                     && Corpse.AnimController.GetLimb(limbType) is { } limb
+                     && Corpse.CharacterHealth.GetAffliction("amputation_nt".ToIdentifier(), limb) is null)
+                damage = 0;
+            else continue;
+            for (var k = 0; k < part.Count; k++)
+            {
+                parts++;
+                var condition = Math.Clamp(100 - damage, 1, 100);
+                if (machine.InputContainer.Inventory.CanProbablyBePut(prefab)) Entity.Spawner?.AddItemToSpawnQueue(prefab, machine.InputContainer.Inventory, condition);
+                else Entity.Spawner?.AddItemToSpawnQueue(prefab, machine.Item.WorldPosition, condition);
+            }
+        }
+        // Whatever the machine would not take (and did not fit) stays on the floor by it, not inside the vanishing body.
+        foreach (var item in Corpse.Inventory?.AllItems.ToList() ?? []) item.Drop(character);
+        Entity.Spawner?.AddEntityToRemoveQueue(Corpse);
+        character.Report($"Тело {Corpse.Name} — в деконструктор.", identifier: "ntcslogistics.stripbody".ToIdentifier(), minDurationBetweenSimilar: 10);
+        print($"СБ: {character.Name} отправил тело {Corpse.Name} в деконструктор ({parts} частей)", Color.LightBlue);
     }
 
     public override void Reset()

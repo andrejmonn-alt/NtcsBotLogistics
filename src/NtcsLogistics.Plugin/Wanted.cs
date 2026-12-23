@@ -94,6 +94,8 @@ internal static class Wanted
             // The game calls this for every blow and checks inside that the victim is an outpost's (or visitor's) person: so must we.
             // Our own crew (our bots, our security) is never a faction's people — the ship's own justice handles that.
             if (npc.IsOurCrew() || npc.TeamID != CharacterTeamType.FriendlyNPC) return true;
+            // A blow to a body (stripping it, carrying it, a stray shot into it) is not violence: no offence to the faction, not even the game's own reputation loss.
+            if (npc.IsDead) return false;
             var faction = FactionOf(npc);
             if (faction is null) return true;
             Ideology.Offended(attacker, faction, $"ранил {npc.Name}");

@@ -47,10 +47,14 @@ internal sealed class FabricateObjective : AIObjective
     private AIObjectiveMoveItem? moveObjective;
     private AIObjectiveGoTo? gotoObjective;
 
+    /// <summary>Where the products go (null: a medicine cabinet) — the engineer's oxygen tanks to a refill shelf, suits to a locker.</summary>
+    private readonly Func<Item, Character, ItemContainer?>? destination;
+
     internal FabricateObjective(Character character, AIObjectiveManager manager, CraftJob job, Fabricator fabricator,
-        FabricationRecipe gameRecipe, Action<string> report)
+        FabricationRecipe gameRecipe, Action<string> report, Func<Item, Character, ItemContainer?>? destination = null)
         : base(character, manager, priorityModifier: 1)
     {
+        this.destination = destination;
         Job = job;
         this.fabricator = fabricator;
         this.gameRecipe = gameRecipe;
@@ -169,14 +173,14 @@ internal sealed class FabricateObjective : AIObjective
     {
         var product = fabricator.OutputContainer.Inventory.AllItems
             .FirstOrDefault(i => i.Prefab.Identifier.Value.Equals(Job.Recipe.OutputId, StringComparison.OrdinalIgnoreCase));
-        var cabinet = product is null ? null : Census.FindCabinet(product, character);
+        var cabinet = product is null ? null : (destination ?? Census.FindCabinet)(product, character);
         if (product is not null && cabinet is not null)
         {
             TryAddSubObjective(ref moveObjective,
                 constructor: () => new AIObjectiveMoveItem(character, product, objectiveManager,
                     sourceContainer: fabricator.OutputContainer, targetContainer: cabinet) { Equip = false },
                 onCompleted: () => RemoveSubObjective(ref moveObjective),
-                onAbandon: () => Fail("не смог отнести в медшкаф"));
+                onAbandon: () => Fail(destination is null ? "не смог отнести в медшкаф" : "не смог отнести на место"));
             return;
         }
 

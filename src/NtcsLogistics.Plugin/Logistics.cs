@@ -81,6 +81,9 @@ internal sealed class Logistics
         Readiness.Reset();
         ReactorGuard.Reset();
         Ladders.Reset();
+        Hydrophone.Reset();
+        SteamPipes.Reset();
+        EngineerGear.Reset();
         Rkkf.OnRoundStarted();
         Treasury.Reset();
         Staffing.Reset();
@@ -123,7 +126,7 @@ internal sealed class Logistics
         AutoPulse.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
-        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Ladders.Update(deltaTime, print); Perf.Stop("реактор, трапы", t); }
+        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Ladders.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
         {
             var t = Perf.Start();
             for (int i = 0; i < PeriodicSlots; i++) slotDt[i] += deltaTime;
@@ -151,8 +154,8 @@ internal sealed class Logistics
             }
             Perf.Stop("периодика", t);
         }
-        { var t = Perf.Start(); Navigator.Update(deltaTime, print); Perf.Stop("штурман", t); }
-        { var t = Perf.Start(); Captain.Update(deltaTime, print); Perf.Stop("капитан", t); }
+        { var t = Perf.Start(); Navigator.Update(deltaTime, print); Hydrophone.Update(deltaTime, print); Perf.Stop("штурман, гидроакустик", t); }
+        { var t = Perf.Start(); Captain.Update(deltaTime, print); Cabin.Update(deltaTime, print); Perf.Stop("капитан", t); }
         { var t = Perf.Start(); Wanted.Update(deltaTime, print); Perf.Stop("розыск", t); }
         { var t = Perf.Start(); Rkkf.Update(deltaTime, print); Perf.Stop("РККФ", t); }
         { var t = Perf.Start(); Storm.Update(deltaTime, print); Perf.Stop("штурм", t); }
@@ -389,7 +392,7 @@ internal sealed class Logistics
                     && c.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where))
                     && CorpseObjective.NeedsCare(c, medbay, bagAvailable)
                     // At the stop, a stranger's things go to the deconstructor first — security's job; the medic takes the body after.
-                    && !(Outpost.Docked() && !c.IsOurCrew() && CorpseStrip.Loot(c).Count > 0 && Security.Bots().Count > 0))
+                    && !(Outpost.Docked() && !c.IsOurCrew() && Security.Bots().Count > 0))
                 .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, medic.WorldPosition))
                 .FirstOrDefault();
             if (corpse is not null)
@@ -680,7 +683,7 @@ internal sealed class Logistics
     }
 
     /// <summary>The nearest free, powered fabricator of the recipe's kind on the crew's own subs.</summary>
-    private static Fabricator? FindFabricator(Recipe recipe, Character character)
+    internal static Fabricator? FindFabricator(Recipe recipe, Character character)
     {
         var id = recipe.Station == Station.MedicalFabricator ? "medicalfabricator" : "fabricator";
         var sub = Submarine.MainSub;
@@ -696,7 +699,7 @@ internal sealed class Logistics
     }
 
     /// <summary>The game's recipe object behind our recipe: same product, made in this fabricator, same ingredients.</summary>
-    private static FabricationRecipe? FindGameRecipe(Recipe recipe, Fabricator fabricator)
+    internal static FabricationRecipe? FindGameRecipe(Recipe recipe, Fabricator fabricator)
     {
         if (!ItemPrefab.Prefabs.TryGet(recipe.OutputId.ToIdentifier(), out var prefab)) return null;
         return prefab.FabricationRecipes.Values.FirstOrDefault(r =>

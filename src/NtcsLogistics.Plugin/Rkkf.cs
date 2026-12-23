@@ -96,6 +96,8 @@ internal static class Rkkf
     /// <summary>One of our crew hurt one of theirs: relations drop a step (at most once a minute — a fight is one offence).</summary>
     internal static void Offend(Character attacker, Character victim, Action<string, Color?> print)
     {
+        // A blow to a body is not an attack on a man.
+        if (victim.IsDead) return;
         var now = Timing.TotalTime;
         if (now - lastOffence < 60) return;
         lastOffence = now;

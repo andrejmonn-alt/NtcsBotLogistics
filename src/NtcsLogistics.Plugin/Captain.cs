@@ -327,8 +327,19 @@ internal static class Captain
             foreach (var l in Need(what, have, want, p => p.Identifier == id, urgent: have == 0 && id == "antibloodloss1")) yield return l;
         }
 
+        // Oxygen and suits are the engineers' requisition (the captain's bank pays): the engineer files it on his channel.
+        var engineer = Engineer.Bots().OrderBy(e => e.ID).FirstOrDefault();
+        IEnumerable<string> EngineerNeed(string what, int have, int want, Func<ItemPrefab, bool> match, bool urgent)
+        {
+            foreach (var l in Need(what, have, want, match, urgent))
+            {
+                if (engineer is not null && l.Contains(" мк ("))
+                    engineer.Report($"Заявка: {what} — {want - have}. Проведена.", identifier: $"ntcslogistics.gearbuy.{what}".ToIdentifier(), minDurationBetweenSimilar: 30);
+                yield return engineer is null ? l : l.Replace("капитан, снабжение:", $"инженер {engineer.Name}, снабжение:");
+            }
+        }
         var oxygen = aboard.Count(i => i.Prefab.Identifier == "oxygentank");
-        foreach (var l in Need("кислородные баллоны", oxygen, 2 * divers, p => p.Identifier == "oxygentank", urgent: oxygen == 0)) yield return l;
+        foreach (var l in EngineerNeed("кислородные баллоны", oxygen, 2 * divers, p => p.Identifier == "oxygentank", urgent: oxygen == 0)) yield return l;
         var welding = aboard.Count(i => i.Prefab.Identifier == "weldingfueltank");
         foreach (var l in Need("топливо для сварки", welding, Math.Max(3, 2 * Mechanic.Bots().Count()), p => p.Identifier == "weldingfueltank", urgent: false)) yield return l;
         if (Item.ItemList.FirstOrDefault(i => Shop.Aboard(i, sub) && i.Prefab.Identifier == MiningObjective.Cutter)?.GetComponent<ItemContainer>() is { } cutter)
@@ -342,7 +353,7 @@ internal static class Captain
         if (depth > 0)
         {
             var suits = aboard.Count(i => (i.GetComponent<Wearable>()?.PressureProtection ?? 0) >= depth);
-            foreach (var l in Need($"скафандры на {depth:0} м", suits, divers, p => Rating(p) >= depth, urgent: false)) yield return l;
+            foreach (var l in EngineerNeed($"скафандры на {depth:0} м", suits, divers, p => Rating(p) >= depth, urgent: false)) yield return l;
         }
     }
 

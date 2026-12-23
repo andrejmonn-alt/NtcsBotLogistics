@@ -92,6 +92,7 @@ internal static class Navigator
     internal static void Reset()
     {
         Docking.Reset();
+        maneuverPoint = null;
         mode = "";
         target = null;
         helm = 0;
@@ -126,6 +127,8 @@ internal static class Navigator
         if (nav.CurrentOrders is { } orders && orders.Any(o => o.Identifier != "dismissed" && o.Identifier != "steer")) return;
 
         var (wanted, point, label) = Decide(sub);
+        // A creature at the hull and no gun can reach it: turn the sub so that one can (a point for the autopilot, kept 20 s).
+        if (wanted != "hold" && mode != "docking" && Maneuver(nav, steering, sub, print)) return;
         // No mission points left and the outpost ahead: docking takes the helm (checked twice a second while it runs).
         if (wanted == "destination" && Docking.Update(nav, steering, sub, print))
         {
@@ -138,6 +141,103 @@ internal static class Navigator
     }
 
     private static bool bridgeAbandoned;
+
+    // ---------------------------------------------------------------- bringing a gun to bear
+
+    private static Vector2? maneuverPoint;
+    private static double maneuverSet, maneuverReported = double.MinValue;
+    private const double ManeuverHoldSeconds = 20;
+    /// <summary>60 m: a creature further off is the guns' business when it comes closer, not the helm's.</summary>
+    private const float ManeuverRange = 6000;
+
+    /// <summary>A gun that can fire now: powered and loaded (or firing without shells).</summary>
+    private static bool Ready(Turret t) => t.HasPowerToShoot() && (t.LaunchWithoutProjectile || t.GetLoadedProjectiles().Any());
+
+    private static bool Gun(Item i) => !i.Removed && i.Condition > 0
+        && !i.Prefab.Identifier.Value.Contains("hardpoint", StringComparison.OrdinalIgnoreCase)
+        && !i.Prefab.Identifier.Value.Contains("searchlight", StringComparison.OrdinalIgnoreCase);
+
+    private static bool CanHit(Turret t, Character c) => t.IsWithinAimingRadius(c.WorldPosition)
+        && Vector2.Distance(t.Item.WorldPosition, c.WorldPosition) < Math.Max(t.AIRange, 3000);
+
+    /// <summary>The middle of the gun's arc, as a direction in the world (checked against the game's own arc test).</summary>
+    private static Vector2 ArcCentre(Turret t)
+    {
+        var mid = MathHelper.ToRadians((t.RotationLimits.X + t.RotationLimits.Y) / 2);
+        var a = new Vector2(MathF.Cos(mid), -MathF.Sin(mid));
+        if (t.IsWithinAimingRadius(t.Item.WorldPosition + a * 1000)) return a;
+        var b = new Vector2(MathF.Cos(mid), MathF.Sin(mid));
+        return t.IsWithinAimingRadius(t.Item.WorldPosition + b * 1000) ? b : a;
+    }
+
+    /// <summary>
+    /// When creatures are within 60 m and not one loaded gun can reach any of them (out of every arc, or the guns that could are
+    /// empty): a point for the autopilot that puts the nearest creature in the middle of the arc of the loaded gun that needs the
+    /// least movement. The point is kept at least 20 s and moved only when the new one is 8 m off — no twitching at the helm. Once a gun
+    /// reaches, the point holds 8 s more (it would swing out again), then the usual course.
+    /// </summary>
+    private static bool Maneuver(Character nav, Steering steering, Submarine sub, Action<string, Color?> print)
+    {
+        var now = Timing.TotalTime;
+        var guns = SubCache.GetTurrets(sub).Where(t => Gun(t.Item) && Ready(t.Turret)).Select(t => t.Turret).ToList();
+        var threats = SubCache.GetHostiles().Where(c => !c.IsDead && !c.Removed && c.Submarine != sub
+                && !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase)
+                && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < ManeuverRange + sub.Borders.Width / 2f)
+            .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).ToList();
+        if (guns.Count == 0 || threats.Count == 0) return EndManeuver(print, guns.Count == 0 && threats.Count > 0 ? "стрелять нечем" : null);
+        if (threats.Any(c => guns.Any(g => CanHit(g, c))))
+        {
+            if (maneuverPoint is { } keep && now - maneuverSet < 8) { HoldAt(nav, steering, keep); return true; }
+            return EndManeuver(print, "орудие достаёт цель");
+        }
+        if (maneuverPoint is { } held && now - maneuverSet < ManeuverHoldSeconds) { HoldAt(nav, steering, held); return true; }
+
+        var target = threats[0];
+        (Turret Gun, Vector2 Point, float Shift)? best = null;
+        foreach (var g in guns)
+        {
+            var dir = ArcCentre(g);
+            var range = Math.Clamp(Vector2.Distance(g.Item.WorldPosition, target.WorldPosition) * 0.8f, 1000, Math.Max(1500, g.AIRange * 0.7f));
+            var shift = target.WorldPosition - dir * range - g.Item.WorldPosition;
+            if (shift.Length() > 2500) shift = Vector2.Normalize(shift) * 2500;
+            var point = sub.WorldPosition + shift;
+            if (!Clear(sub, point)) continue;
+            if (best is null || shift.Length() < best.Value.Shift) best = (g, point, shift.Length());
+        }
+        if (best is not { } plan) return EndManeuver(print, null);
+        if (maneuverPoint is { } old && Vector2.Distance(old, plan.Point) < 800) plan = plan with { Point = old };
+        maneuverPoint = plan.Point;
+        maneuverSet = now;
+        if (now - maneuverReported > 30)
+        {
+            maneuverReported = now;
+            var hour = Hydrophone.Hour(target.WorldPosition - sub.WorldPosition);
+            Ustav.Report(nav, $"Цель на {hour} ч. вне секторов огня — довожу корпус под «{plan.Gun.Item.Name}», {(int)(plan.Shift / 100)} м.",
+                Ustav.ChannelOf(nav), identifier: "ntcslogistics.maneuver".ToIdentifier(), minDurationBetweenSimilar: 20);
+            print($"штурман: {Ustav.ContactName(target)} вне секторов огня — сдвиг {(int)(plan.Shift / 100)} м под «{plan.Gun.Item.Name}»", Color.LightBlue);
+        }
+        HoldAt(nav, steering, plan.Point);
+        return true;
+    }
+
+    private static bool EndManeuver(Action<string, Color?> print, string? why)
+    {
+        if (maneuverPoint is null) return false;
+        maneuverPoint = null;
+        if (why is not null) print($"штурман: манёвр окончен — {why}, прежний курс", Color.LightBlue);
+        return false;
+    }
+
+    private static void HoldAt(Character nav, Steering steering, Vector2 point)
+    {
+        mode = "maneuver";
+        steering.SetMaintainPosition();
+        steering.PosToMaintain = point;
+        if (nav.CurrentOrders?.Any(o => o.Identifier == "steer" && o.Option == "maintainposition") != true
+            && OrderPrefab.Prefabs.TryGet("steer".ToIdentifier(), out var prefab))
+            nav.SetOrder(new Order(prefab, "maintainposition".ToIdentifier(), steering.Item, steering).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+                isNewOrder: true, speak: false, force: true);
+    }
 
     private static bool HelmUnsafe(Steering steering, Character nav) => steering.Item.CurrentHull is { } bridge
         && (bridge.FireSources.Count > 0 || bridge.OxygenPercentage < 25 && !nav.IsProtectedFromPressure
@@ -280,6 +380,8 @@ internal static class Navigator
     /// <summary>Monsters on the sonar within 80 m: once a minute and a half per monster.</summary>
     private static void ReportContacts(Character nav, Submarine sub)
     {
+        // With security aboard the hydrophone watch reports the creatures (Hydrophone): the navigator does not repeat it.
+        if (Security.Bots().Any(b => b.Submarine == sub)) return;
         var now = Timing.TotalTime;
         foreach (var c in Character.CharacterList.Where(c => c.IsHostile()))
         {

@@ -285,7 +285,7 @@ internal static class Security
     private static string Surname(Character c) => c.Info?.OriginalName?.Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective or StripObjective);
+        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective or StripObjective or HydrophoneObjective);
 
     /// <summary>
     /// Against their own crew — a player on a rampage, a bot in psychosis — officers arrest (stun, handcuffs) instead of the game's

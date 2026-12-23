@@ -63,6 +63,9 @@ internal static class Engineer
             if (helper is not null) helper.Speak("Стержни поднесу, товарищ инженер!", identifier: $"ntcslogistics.rodhelp.{helper.ID}".ToIdentifier(), minDurationBetweenSimilar: 300);
         }
 
+        // Air and suits: empty tanks to the refill shelves, missing tanks and suits made in the fabricator (EngineerGear).
+        EngineerGear.Update(sub, print);
+
         var taken = Bots().SelectMany(Repairing).ToHashSet();
         foreach (var engineer in Bots())
         {

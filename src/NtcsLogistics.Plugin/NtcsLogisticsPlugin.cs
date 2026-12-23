@@ -186,6 +186,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         try { PatrolVisit.ClearWalls(); } catch { /* closing */ }
         try { Sobering.Unwatch(); } catch { /* closing */ }
         try { Later.StopAll(); } catch { /* closing */ }
+        try { SteamPipes.Reset(); } catch { /* closing */ }   // no handles on Submarine Tilt's types
 #if CLIENT
         try { Monitor.StopAll(); } catch { /* closing */ }
 #endif

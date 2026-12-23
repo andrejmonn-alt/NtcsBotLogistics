@@ -98,7 +98,10 @@ internal sealed class PatrolVisit : RkkfVisit
         current = null;
     }
 
-    internal override void CrewHurt(Character attacker, Character victim) => Provoke(attacker, $"нападение на {victim.Name}");
+    internal override void CrewHurt(Character attacker, Character victim)
+    {
+        if (!victim.IsDead) Provoke(attacker, $"нападение на {victim.Name}");   // a blow to a body is not an attack
+    }
 
     /// <summary>Fired upon: off our hatch, crew hostile, guns on us.</summary>
     private void Provoke(Character attacker, string why)
@@ -311,7 +314,7 @@ internal sealed class PatrolVisit : RkkfVisit
     /// Three officers at the hatch, the nearest; the rest stay at the guns. All eight went there at 22:32 (Legat-3) while crawlers
     /// were at the hull — nobody was left at the turrets.
     /// </summary>
-    private static List<Character> HatchWatch(Hull hatch) => Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated)
+    private static List<Character> HatchWatch(Hull hatch) => Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated && !Hydrophone.IsOperator(b))
         .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, hatch.WorldPosition)).Take(3).ToList();
 
     /// <summary>Our security bots to the hatch, armed (once, when the shuttle comes over us).</summary>
