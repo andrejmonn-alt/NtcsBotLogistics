@@ -84,6 +84,7 @@ internal sealed class Logistics
         Hydrophone.Reset();
         SteamPipes.Reset();
         EngineerGear.Reset();
+        BotWipe.Reset();
         Rkkf.OnRoundStarted();
         Treasury.Reset();
         Staffing.Reset();
@@ -126,6 +127,7 @@ internal sealed class Logistics
         AutoPulse.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
+        BotWipe.Update(deltaTime, print);
         { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Ladders.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
         {
             var t = Perf.Start();

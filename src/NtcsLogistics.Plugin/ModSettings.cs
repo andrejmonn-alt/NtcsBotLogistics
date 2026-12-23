@@ -54,7 +54,23 @@ internal static class ModSettings
         });
         RegisterLife();
         RegisterMonitor();
+        Service.RegisterSetting(botWipe = new FloatSetting("ntcslog.botwipe".ToIdentifier(), 1f, "РККФ: конец раунда, если погибли все боты")
+        {
+            ToolTip = "Погибли все боты нашего экипажа (кроме случаев на аванпосте) — через 20 с раунд завершается сам, как при гибели всего экипажа: кампания возвращается к последнему сохранению. Выключено — раунд идёт дальше.",
+            Range = new Vector2(0f, 1f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.5f ? "выключено" : "включено",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
     }
+
+    private static FloatSetting? botWipe;
+
+    /// <summary>End the round by itself once every bot of our crew is dead.</summary>
+    internal static bool EndRoundOnBotWipe => (botWipe?.Value ?? 1f) >= 0.5f;
 
     private static FloatSetting? monitor;
 
@@ -125,7 +141,8 @@ internal static class ModSettings
         Scrub(rankMode);
         Scrub(swearing);
         Scrub(monitor);
-        visitChance = botMode = rankMode = swearing = monitor = null;
+        Scrub(botWipe);
+        visitChance = botMode = rankMode = swearing = monitor = botWipe = null;
         Service = null;
     }
 
