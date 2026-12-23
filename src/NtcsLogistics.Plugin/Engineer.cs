@@ -99,7 +99,8 @@ internal static class Engineer
     {
         foreach (var r in Item.ItemList.Where(i => i.Submarine == sub && !i.Removed).Select(i => i.GetComponent<Reactor>()).Where(r => r is not null))
         {
-            if (r!.AutoTemp || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == r.Item)) continue;
+            // A player who set it himself (switched the automatic off — to run it by hand, or to blow it up) is left alone.
+            if (r!.AutoTemp || r.LastUserWasPlayer || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == r.Item)) continue;
             r.AutoTemp = true;
             if (!r.PowerOn && r.AvailableFuel > 0) r.PowerOn = true;
             print($"инженер: автоматика реактора была выключена — включена (температура {r.Temperature:0}%)", Color.Orange);
