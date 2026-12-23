@@ -191,10 +191,11 @@ internal static class Security
         log($"СБ: {attacker.Name} {(killed ? "убил" : "ранил")} {victim.Name} — нарушение {count}/{Strikes}{(officer is null ? " (СБшника-бота нет)" : "")}", Color.Orange);
         // NTCS Bot Logistics: an officer at hand arrests him at once — the guardhouse, and the third arrest the medical inventory
         // (Brig). Without an officer, the old warnings and the card.
-        if (!killed && officer?.AIController is HumanAIController { ObjectiveManager: var om })
+        // An attack and a killing alike: arrest, up to three; the third ends in the medical inventory.
+        if (officer?.AIController is HumanAIController { ObjectiveManager: var om })
         {
             if (attacker.IsHandcuffed || Brig.IsHeld(attacker) || Sobering.BeingArrested(attacker)) return;
-            var why = $"нападение на {victim.Name}";
+            var why = killed ? $"убийство {victim.Name}" : $"нападение на {victim.Name}";
             om.AddObjective(new DrunkArrestObjective(officer, om, attacker, log, why, sedate: Sobering.Drunk(attacker) >= Sobering.DrunkFrom));
             var next = Brig.Count(attacker) + 1;
             var say = $"{attacker.Name}, стоять! Арест за {why} — {next} из {Brig.Limit}{(next >= Brig.Limit ? ", дальше врачебная инвентаризация" : ", на гауптвахту")}.";
@@ -202,7 +203,7 @@ internal static class Security
             Ustav.Notice(attacker, $"{from}: {say}");
             return;
         }
-        if (!killed && count < Strikes)
+        if (count < Strikes)
         {
             var text = count == Strikes - 1 ? $"{attacker.Name}, последнее предупреждение! Ещё раз — и карточка уйдёт врачу."
                                             : $"{attacker.Name}, прекратить нападение на экипаж! Предупреждение {count}.";

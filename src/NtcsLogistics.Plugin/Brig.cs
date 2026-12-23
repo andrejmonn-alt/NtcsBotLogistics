@@ -9,8 +9,9 @@ namespace NtcsLogistics;
 /// The guardhouse and the morgue. A room named «Гауптвахта» (or «Морг», «Концлагерь», «brig», «morgue»; «…над Моргом» is not it),
 /// else the room with a prison bed: arrested crewmen are carried there in handcuffs and held, the bodies (bagged) are laid there,
 /// and the medical inventory of the sentenced is done there. On the Legat it is «Концлагерь» under «СБ Арсенал над Моргом» — the
-/// hatch with the «МОРГ» sign, opened by the button in the arsenal. Every arrest counts (drunk, brawling, an attack on the crew):
-/// the first two end in the guardhouse, the third in the medical inventory (with Neurotrauma — the organs; in vanilla — cyanide).
+/// hatch with the «МОРГ» sign, opened by the button in the arsenal. An attack on the crew or a killing counts: the first two arrests
+/// end in the guardhouse, the third in the medical inventory (with Neurotrauma — the organs; in vanilla — cyanide). Drunkenness is
+/// only held till sober and does not count.
 /// The count is kept with the campaign.
 /// </summary>
 internal static class Brig

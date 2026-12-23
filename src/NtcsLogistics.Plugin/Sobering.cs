@@ -58,7 +58,7 @@ internal static class Sobering
             var officer = Security.Bots().Where(b => b != drunk && !b.IsIncapacitated && b.HasBothHands)
                 .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
             if (officer?.AIController is not HumanAIController ai) continue;
-            ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print, "пьян на службе", sedate: true));
+            ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print, "пьян на службе", sedate: true, counts: false));
             Esteem.Deed(drunk, -4, "drunk", "напился на вахте", everyone: true, cap: 8);
             if (captain.IsBot)
                 captain.Report($"{drunk.Name} пьян на службе. Гвардии — задержать и усыпить до вытрезвления.", channel: Channel.Command,
@@ -176,13 +176,18 @@ internal sealed class DrunkArrestObjective : AIObjective
     private readonly string reason;
     private readonly bool sedate;
 
-    internal DrunkArrestObjective(Character character, AIObjectiveManager manager, Character target, Action<string, Color?> log, string reason, bool sedate)
+    /// <summary>Goes on his record (an attack, a killing); drunkenness alone does not — he is only held till sober.</summary>
+    private readonly bool counts;
+
+    internal DrunkArrestObjective(Character character, AIObjectiveManager manager, Character target, Action<string, Color?> log, string reason, bool sedate,
+        bool counts = true)
         : base(character, manager, priorityModifier: 1)
     {
         Target = target;
         this.log = log;
         this.reason = reason;
         this.sedate = sedate;
+        this.counts = counts;
     }
 
     protected override float GetPriority()
@@ -301,6 +306,11 @@ internal sealed class DrunkArrestObjective : AIObjective
         // Every arrest of ours goes on the record: the first two — the guardhouse, the third — the medical inventory. One already
         // sentenced (still fighting) just waits there, asleep, for the medic.
         if (Security.IsSentenced(Target)) Sleep.Put(Target, Sleep.ArrestSeconds);
+        else if (!counts)
+        {
+            Brig.Hold(Target);
+            log($"гауптвахта: {Target.Name} — до вытрезвления ({reason}), в счёт арестов не идёт ({Brig.Count(Target)}/{Brig.Limit})", Color.Orange);
+        }
         else if (Brig.Record(Target, character, reason, log) < Brig.Limit) Brig.Hold(Target);
         IsCompleted = true;
     }
