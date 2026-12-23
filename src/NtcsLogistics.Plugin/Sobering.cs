@@ -290,9 +290,10 @@ internal sealed class DrunkArrestObjective : AIObjective
 
     private void Done(string what)
     {
-        // An outsider (outpost people, a patrol) who attacked one of ours: not freed — the medic takes his organs, as with our own
-        // convicts (his share of the body's price goes to the bank).
-        if (!sedate && !Target.IsOurCrew())
+        // An outsider (outpost people, a patrol) arrested by our officers: always (drunk or sober) to the brig and the medic takes his
+        // organs, as with our own convicts (his share of the body's price goes to the bank). Should the medic give up, the sentence
+        // is handed to him again (Security.RetrySentences).
+        if (!Target.IsOurCrew())
         {
             Security.Convict(Target);
             character.Report($"{Target.Name} задержан за нападение на экипаж. Передаю Медблоку — на органы.", identifier: $"ntcslogistics.drunk.done.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);

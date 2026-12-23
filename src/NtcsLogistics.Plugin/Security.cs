@@ -41,6 +41,29 @@ internal static class Security
     /// <summary>An outsider arrested for an attack on our crew: sentenced like our own (organs; his share to the bank).</summary>
     internal static void Convict(Character c) => sentenced.Add(c);
 
+    private static readonly Dictionary<Character, double> sentenceRetry = new();
+
+    /// <summary>
+    /// A sentenced outsider still alive and no medic at him (the medic gave up, was busy or down): the sentence goes to the medic
+    /// again, at most every 30 s per person — an arrested outsider is always taken apart.
+    /// </summary>
+    internal static void RetrySentences()
+    {
+        if (sentenced.Count == 0) return;
+        var now = Timing.TotalTime;
+        foreach (var c in sentenced)
+        {
+            // The dead stay on the list: their death is recorded as the sentence, not as a murder.
+            if (c.Removed || c.IsDead) continue;
+            if (c.IsOurCrew()) continue;
+            if (Logistics.Medics().Any(m => m.AIController is HumanAIController ai
+                    && ai.ObjectiveManager.Objectives.OfType<HarvestObjective>().Any(h => h.Target == c))) { sentenceRetry[c] = now; continue; }
+            if (now - sentenceRetry.GetValueOrDefault(c, double.MinValue) < 30) continue;
+            sentenceRetry[c] = now;
+            SentenceNow(c, "чужой под арестом — приговор передан медику снова");
+        }
+    }
+
     /// <summary>Officers fit for duty: not drunk (a drunk officer sent to arrest drunks started a knife fight), not under arrest themselves.</summary>
     internal static List<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job) && Psychosis.Strength(c) < Psychosis.Panic
@@ -49,10 +72,12 @@ internal static class Security
 
     internal static void Reset()
     {
+        lastThreatAt = double.MinValue;
         incidents.Clear();
         lastHit.Clear();
         lastIncident.Clear();
         sentenced.Clear();
+        sentenceRetry.Clear();
         toldSentenced.Clear();
         lastRestrain.Clear();
         ffLogged.Clear();
@@ -372,19 +397,19 @@ internal static class Security
     }
 
     /// <summary>
-    /// Monsters close: each free officer (no order of a player's) takes the turret that can aim at a threat and is nearest to it —
-    /// the nearest monster for the first officer, the next one for the second, and so on. When a threat comes from another side
-    /// he moves to the turret on that side, but at most once in 10 s, and not while his own turret can still aim at it.
+    /// Turret posts. At any alarm (from «Боевая готовность» up) or with monsters close, EVERY free officer (no order of a player's)
+    /// takes a post: the guns first, the searchlights only once every gun is manned (empty hardpoints never). With a threat, the
+    /// first officer takes the gun that can aim at the nearest monster and is nearest to it, the second the next monster, and so on;
+    /// without one (alarm only) each takes the free gun nearest to him. When a threat comes from another side he moves to the gun on
+    /// that side, but not while his own gun can still aim at it, and at most once in 20 s. At «Отбой» with no monster near for 30 s
+    /// the posts the mod gave out are dropped.
     /// </summary>
     private static void ManTurrets(List<Character> bots, Submarine sub)
     {
         // At an outpost: no gunnery (nor reports about it); the posts the mod gave out are dropped.
         if (Level.IsLoadedOutpost || Outpost.Docked())
         {
-            if (OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out _))
-                foreach (var b in bots.Where(b => b.CurrentOrders?.Any(o => o.Identifier == "operateweapons" && o.OrderGiver is null) == true))
-                    if (b.CurrentOrders!.First(o => o.Identifier == "operateweapons" && o.OrderGiver is null) is { } post)
-                        b.SetOrder(post.GetDismissal(), isNewOrder: true, speak: false, force: true);
+            DropPosts(bots);
             return;
         }
         // Hostiles, our crew and turrets from the shared cache (tester's fix).
@@ -396,53 +421,85 @@ internal static class Security
             if (Vector2.DistanceSquared(hostiles[i].WorldPosition, sub.WorldPosition) < rangeSq) enemies.Add(hostiles[i]);
         if (enemies.Count > 1)
             enemies.Sort((a, b) => Vector2.DistanceSquared(a.WorldPosition, sub.WorldPosition).CompareTo(Vector2.DistanceSquared(b.WorldPosition, sub.WorldPosition)));
-        if (enemies.Count == 0 || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
+        var now = Timing.TotalTime;
+        if (enemies.Count > 0) lastThreatAt = now;
+        var alarm = Readiness.Current >= Readiness.Grade.Боевая;
+        if (enemies.Count == 0 && !alarm)
+        {
+            if (now - lastThreatAt > 30) DropPosts(bots);
+            return;
+        }
+        if (!OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
 
         // Turrets a player ordered someone to (or holds himself through an order) are not ours to give out.
         var taken = SubCache.GetOurCrew()
             .SelectMany(c => (c.CurrentOrders ?? new List<Order>()).Select(o => (Who: c, Order: o)))
             .Where(x => x.Order.Identifier == "operateweapons" && x.Order.TargetItemComponent is not null && x.Order.OrderGiver is not null)
             .Select(x => x.Order.TargetItemComponent!.Item).ToHashSet();
-        var turrets = new List<Item>();
+        var guns = new List<Item>();
+        var lights = new List<Item>();
         var subTurrets = SubCache.GetTurrets(sub);
         for (int i = 0; i < subTurrets.Count; i++)
         {
             var item = subTurrets[i].Item;
-            if (!item.Removed && item.Condition > 0f && !item.IgnoreByAI(bots[0])) turrets.Add(item);
+            if (item.Removed || item.Condition <= 0f || item.IgnoreByAI(bots[0])) continue;
+            var id = item.Prefab.Identifier.Value;
+            if (id.Contains("hardpoint", StringComparison.OrdinalIgnoreCase)) continue;   // an empty mount: nothing to fire
+            if (id.Contains("searchlight", StringComparison.OrdinalIgnoreCase)) lights.Add(item);
+            else guns.Add(item);
         }
-        var now = Timing.TotalTime;
 
         var officers = bots.Where(b => !Busy(b) && !(b.CurrentOrders ?? new List<Order>())
             .Any(o => o.Identifier != "dismissed" && !(o.Identifier == "operateweapons" && o.OrderGiver is null))).ToList();
         for (var n = 0; n < officers.Count; n++)
         {
             var bot = officers[n];
-            var threat = enemies[n % enemies.Count];
+            Character? threat = enemies.Count > 0 ? enemies[n % enemies.Count] : null;
             var current = bot.CurrentOrders?.FirstOrDefault(o => o.Identifier == "operateweapons")?.TargetItemComponent?.Item;
-            var free = turrets.Where(t => !taken.Contains(t)).ToList();
-            var best = free.Where(t => t.GetComponent<Turret>()!.IsWithinAimingRadius(threat.WorldPosition))
-                           .OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, threat.WorldPosition)).FirstOrDefault()
-                       ?? free.OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, threat.WorldPosition)).FirstOrDefault();
-            if (best is null) return;
+            var freeGuns = guns.Where(t => !taken.Contains(t)).ToList();
+            var free = freeGuns.Count > 0 ? freeGuns : lights.Where(t => !taken.Contains(t)).ToList();
+            var from = threat?.WorldPosition ?? bot.WorldPosition;
+            var best = (threat is null ? null
+                           : free.Where(t => t.GetComponent<Turret>()!.IsWithinAimingRadius(threat.WorldPosition))
+                               .OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, from)).FirstOrDefault())
+                       ?? free.OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, from)).FirstOrDefault();
 
-            // Stays at his gun while it can aim at any of them, and moves at most once in 20 s: with crawlers swarming on every side
-            // the officers kept running from gun to gun («перешёл» after every name) and hardly fired.
-            var keep = current is not null && !taken.Contains(current) && !current.IgnoreByAI(bot) && (current == best
+            // Stays at his gun while it can aim at any of them (or, with no monster, at all), and moves at most once in 20 s: with
+            // crawlers swarming on every side the officers kept running from gun to gun and hardly fired. A searchlight is left for
+            // a gun that has come free.
+            var onLight = current is not null && lights.Contains(current) && freeGuns.Count > 0;
+            var keep = current is not null && !taken.Contains(current) && !current.IgnoreByAI(bot) && !onLight && (current == best
+                || threat is null
                 || enemies.Any(e => current.GetComponent<Turret>()?.IsWithinAimingRadius(e.WorldPosition) == true)
                 || now - lastSwitch.GetValueOrDefault(bot, double.MinValue) < 20);
             if (keep) { taken.Add(current!); continue; }
+            if (best is null) break;   // every post is manned
 
             taken.Add(best);
             lastSwitch[bot] = now;
             bot.SetOrder(new Order(prefab, best, best.GetComponent<Turret>()).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
                 isNewOrder: true, speak: false, force: true);
+            var head = Bots().Where(b => b.HasJob(Job)).OrderBy(b => b.ID).FirstOrDefault() ?? bot;
+            if (threat is null)
+            {
+                Ustav.Collect("posts", head, Channel.Guard, "Тревога. К орудиям: ", Surname(bot));
+                continue;
+            }
             var diff = threat.WorldPosition - sub.WorldPosition;
             var side = (Math.Abs(diff.X) > Math.Abs(diff.Y)) ? (diff.X > 0 ? "справа" : "слева") : (diff.Y > 0 ? "сверху" : "снизу");
-            // One line for the whole burst of gunners: «Цель снизу. Посты: Прожектор — Flowers; Магнитная пушка — Carroll.»
-            var head = Bots().Where(b => b.HasJob(Job)).OrderBy(b => b.ID).FirstOrDefault() ?? bot;
             // Short: «Цель справа. К орудиям: Ramos, Chiu.» — the long list of guns and names covered half the screen.
             Ustav.Collect("posts", head, Channel.Guard, $"Цель {side}. К орудиям: ", Surname(bot));
         }
+    }
+
+    private static double lastThreatAt = double.MinValue;
+
+    /// <summary>Drops the turret posts the mod gave out (a player's orders stay).</summary>
+    private static void DropPosts(List<Character> bots)
+    {
+        foreach (var b in bots)
+            if (b.CurrentOrders?.FirstOrDefault(o => o.Identifier == "operateweapons" && o.OrderGiver is null) is { } post)
+                b.SetOrder(post.GetDismissal(), isNewOrder: true, speak: false, force: true);
     }
 
     /// <summary>

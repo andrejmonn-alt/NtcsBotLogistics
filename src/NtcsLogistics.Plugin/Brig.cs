@@ -159,6 +159,7 @@ internal static class Brig
         timer = 5;
         Watch();
         MarkDisposalHatches();
+        Security.RetrySentences();
         foreach (var (id, until) in held.ToList())
         {
             if (Entity.FindEntityByID(id) is not Character c || c.Removed || c.IsDead || Security.IsSentenced(c)) { held.Remove(id); continue; }
