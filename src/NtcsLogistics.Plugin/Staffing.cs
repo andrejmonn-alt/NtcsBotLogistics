@@ -65,7 +65,8 @@ internal static class Staffing
     private static void Kit(Action<string, Color?> print)
     {
         kitted = true;
-        if (!ModSettings.LegatRoster || Submarine.MainSub is not { } sub || !ItemPrefab.Prefabs.TryGet("divingsuit".ToIdentifier(), out var suitPrefab)) return;
+        // In any mode: the sub's own suit lockers are filled up to the crew (they are its kit); the Legat's complement also by them.
+        if (Submarine.MainSub is not { } sub || !ItemPrefab.Prefabs.TryGet("divingsuit".ToIdentifier(), out var suitPrefab)) return;
         var diving = "diving".ToIdentifier();
         var crew = Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub);
         var suits = Item.ItemList.Count(i => !i.Removed && i.HasTag(diving) && i.AllowedSlots.Contains(InvSlotType.OuterClothes)
@@ -79,10 +80,11 @@ internal static class Staffing
         for (var n = 0; n < missing; n++)
         {
             if (n < lockers.Count) Entity.Spawner?.AddItemToSpawnQueue(suitPrefab, lockers[n].OwnInventory, onSpawned: WithTank);
+            else if (!ModSettings.LegatRoster) { missing = n; break; }   // outside the Legat's mode: only into the lockers there are
             else if (lockers.Count > 0) Entity.Spawner?.AddItemToSpawnQueue(suitPrefab, lockers[n % lockers.Count].WorldPosition, onSpawned: WithTank);
             else Entity.Spawner?.AddItemToSpawnQueue(suitPrefab, sub.WorldPosition, onSpawned: WithTank);
         }
-        print($"штат «Легата»: скафандров {suits} на {crew} человек — выдано недостающих {missing} (в пустые шкафчики)", Color.LightGreen);
+        if (missing > 0) print($"скафандры: было {suits} на {crew} человек — разложено по пустым шкафчикам {missing}", Color.LightGreen);
     }
 
     private static void Spawn(JobPrefab job, Submarine sub, CrewManager crewManager, Action<string, Color?> print)
