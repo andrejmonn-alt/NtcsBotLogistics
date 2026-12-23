@@ -14,7 +14,7 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class ReactorGuard
 {
-    private const float Interval = 0.25f;
+    private const float Interval = 0.1f;
     /// <summary>Fires start above the upper end of the optimal temperature (60% for an unskilled hand), meltdown above the allowed one.</summary>
     private const float SafeTemperature = 56;
     /// <summary>The heat a fresh rod may give at once: fission × fuel / 100 × 2.</summary>
@@ -38,14 +38,16 @@ internal static class ReactorGuard
         if (timer > 0) return;
         timer = Interval;
         if (Submarine.MainSub is not { } sub) return;
-        foreach (var item in Item.ItemList)
+        // The reactor from the shared cache (a scan of every item ten times a second would cost).
+        if (SubCache.GetReactorContainer(sub)?.Item is { } only)
         {
-            if (item.Removed || item.Submarine != sub || item.Condition <= 0 || item.GetComponent<Reactor>() is not { } reactor) continue;
+            var item = only;
+            if (item.Removed || item.Condition <= 0 || item.GetComponent<Reactor>() is not { } reactor) return;
             var fuel = item.OwnInventory?.AllItems.Where(i => i.Condition > 0).Sum(i => i.Condition) ?? 0;
             var before = lastFuel.TryGetValue(item, out var f) ? f : fuel;
             lastFuel[item] = fuel;
             // A player at the controls, or one who switched the automatic control off himself: his reactor.
-            if (!reactor.PowerOn || !reactor.AutoTemp || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == item)) continue;
+            if (!reactor.PowerOn || !reactor.AutoTemp || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == item)) return;
 
             var changed = false;
             if (fuel > before + 15 && fuel > 0)
@@ -61,8 +63,8 @@ internal static class ReactorGuard
             }
             if (reactor.Temperature > SafeTemperature && reactor.FissionRate > 5)
             {
-                // Faster the hotter: 2% of fission per quarter second at the edge, up to 8% near meltdown.
-                var step = MathHelper.Lerp(2, 8, MathUtils.InverseLerp(SafeTemperature, 90, reactor.Temperature));
+                // Faster the hotter: 8% of fission a second at the edge, up to 32% near meltdown.
+                var step = MathHelper.Lerp(2, 8, MathUtils.InverseLerp(SafeTemperature, 90, reactor.Temperature)) * (Interval / 0.25f);
                 reactor.FissionRate = Math.Max(5, reactor.FissionRate - step);
                 reactor.TargetFissionRate = Math.Min(reactor.TargetFissionRate, reactor.FissionRate);
                 changed = true;
@@ -70,6 +72,17 @@ internal static class ReactorGuard
             }
             if (changed) Sync(item, reactor);
         }
+    }
+
+    /// <summary>Called as the engineer carries a fresh rod in: the fission set for the fuel there will be once it is in.</summary>
+    internal static void BeforeRefuel(Item item, Reactor reactor, float fuelAfter)
+    {
+        if (fuelAfter <= 0 || !reactor.AutoTemp || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == item)) return;
+        var safe = MathHelper.Clamp(HeatAfterRefuel * 100 / (fuelAfter * 2), 5, 100);
+        if (reactor.FissionRate <= safe) return;
+        reactor.FissionRate = Math.Min(reactor.FissionRate, Math.Max(safe, reactor.FissionRate * 0.6f));
+        reactor.TargetFissionRate = Math.Min(reactor.TargetFissionRate, reactor.FissionRate);
+        Sync(item, reactor);
     }
 
     private static void Report(Item item, Action<string, Color?> print, string line)

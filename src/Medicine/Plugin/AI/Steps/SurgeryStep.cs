@@ -147,11 +147,16 @@ internal sealed class SurgeryStep : IStepHandler
     private static StepResult? ToTable(StepContext ctx, SurgeryState state)
     {
         var patient = ctx.Patient;
+        // NTCS Bot Logistics: an operating table first; all taken — a bed of the surgery; then a bed of any medical room (the reanimation,
+        // the trauma room): a busy table does not leave the patient on the floor.
+        var surgeryRoom = MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round);
+        int Rank(Item i) => i.HasTag("operatingtable".ToIdentifier()) ? 0 : i.CurrentHull == surgeryRoom ? 1 : 2;
         var table = patient.Submarine is not { } sub ? null : Item.ItemList
             .Where(i => i.Submarine == sub && (i.HasTag("operatingtable".ToIdentifier())
-                    || NtcsLogistics.Beds.IsBed(i) && i.CurrentHull == MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round)) && i.Condition > 0
+                    || NtcsLogistics.Beds.IsBed(i) && (i.CurrentHull == surgeryRoom || MedicTeam.IsMedicalRoom(i.CurrentHull))) && i.Condition > 0
                 && i.GetComponent<Barotrauma.Items.Components.Controller>() is { } c && (c.User is null || c.User == patient))
-            .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
+            .OrderBy(i => i.GetComponent<Barotrauma.Items.Components.Controller>()!.User == patient ? -1 : Rank(i))
+            .ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
         // NTCS Bot Logistics: with no operating table, the surgeon carries the patient to the surgery (the medbay where there is none).
         var room = table is null ? MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round) : null;
         string? settled =

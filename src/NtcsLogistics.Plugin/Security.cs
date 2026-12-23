@@ -73,6 +73,7 @@ internal static class Security
     internal static void Reset()
     {
         CorpseStrip.Reset();
+        forbidden.Clear();
         lastThreatAt = double.MinValue;
         incidents.Clear();
         lastHit.Clear();
@@ -447,6 +448,7 @@ internal static class Security
             if (item.Removed || item.Condition <= 0f || item.IgnoreByAI(bots[0])) continue;
             var id = item.Prefab.Identifier.Value;
             if (id.Contains("hardpoint", StringComparison.OrdinalIgnoreCase)) continue;   // an empty mount: nothing to fire
+            if (ForbiddenPost(item)) continue;
             if (id.Contains("searchlight", StringComparison.OrdinalIgnoreCase)) lights.Add(item);
             else guns.Add(item);
         }
@@ -470,12 +472,18 @@ internal static class Security
             // crawlers swarming on every side the officers kept running from gun to gun and hardly fired. A searchlight is left for
             // a gun that has come free.
             var onLight = current is not null && lights.Contains(current) && freeGuns.Count > 0;
-            var keep = current is not null && !taken.Contains(current) && !current.IgnoreByAI(bot) && !onLight && (current == best
+            var keep = current is not null && !taken.Contains(current) && !current.IgnoreByAI(bot) && !onLight && !ForbiddenPost(current) && (current == best
                 || threat is null
                 || enemies.Any(e => current.GetComponent<Turret>()?.IsWithinAimingRadius(e.WorldPosition) == true)
                 || now - lastSwitch.GetValueOrDefault(bot, double.MinValue) < 20);
             if (keep) { taken.Add(current!); continue; }
-            if (best is null) break;   // every post is manned
+            if (best is null)
+            {
+                // At a forbidden periscope with no other gun free: off it.
+                if (current is not null && ForbiddenPost(current) && bot.CurrentOrders?.FirstOrDefault(o => o.Identifier == "operateweapons" && o.OrderGiver is null) is { } bad)
+                    bot.SetOrder(bad.GetDismissal(), isNewOrder: true, speak: false, force: true);
+                break;   // every post is manned
+            }
 
             taken.Add(best);
             lastSwitch[bot] = now;
@@ -495,6 +503,35 @@ internal static class Security
     }
 
     private static double lastThreatAt = double.MinValue;
+
+    private static readonly Dictionary<Item, bool> forbidden = new();
+
+    /// <summary>
+    /// A gun whose periscope stands in the surgery, the reanimation, the trauma room or at the helm: not a post for security — an
+    /// officer at the periscope of the Legat's surgery stood in the surgeons' way, two more crowded the navigator's room.
+    /// </summary>
+    internal static bool ForbiddenPost(Item turret)
+    {
+        if (forbidden.TryGetValue(turret, out var known)) return known;
+        var result = false;
+        try
+        {
+            foreach (var controller in turret.GetConnectedComponents<Controller>(recursive: true))
+            {
+                var hull = controller.Item.CurrentHull;
+                if (hull is null) continue;
+                if (NtcsBotAi.MedicTeam.IsMedicalRoom(hull)
+                    || (hull.RoomName ?? "").Contains("навиг", StringComparison.OrdinalIgnoreCase)
+                    || (hull.RoomName ?? "").Contains("Command", StringComparison.OrdinalIgnoreCase)
+                    || Item.ItemList.Any(i => i.CurrentHull == hull && i.GetComponent<Steering>() is not null))
+                { result = true; break; }
+            }
+        }
+        catch { /* wiring we cannot read: allowed */ }
+        if (forbidden.Count > 500) forbidden.Clear();
+        forbidden[turret] = result;
+        return result;
+    }
 
     /// <summary>Drops the turret posts the mod gave out (a player's orders stay).</summary>
     private static void DropPosts(List<Character> bots)

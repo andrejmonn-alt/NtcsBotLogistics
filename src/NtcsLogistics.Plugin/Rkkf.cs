@@ -413,6 +413,7 @@ internal static class Rkkf
         tick = 0;
         PrepareRoute(deltaTime);
         Practice.Update(deltaTime);
+        if (Level.Loaded is { Type: LevelData.LevelType.LocationConnection }) KeepWaitingAlive(deltaTime);
         // A campaign, or the co-op mission mode (it gets its visit added when the mode is created).
         if (GameMain.GameSession is not { } gs || (gs.Campaign is null && !CoOp(gs.GameMode)) || Submarine.MainSub is null
             || Level.Loaded is not { Type: LevelData.LevelType.LocationConnection })
@@ -539,6 +540,30 @@ internal static class Rkkf
         .Where(m => IsVisit(m.Prefab) && m.MissionSub is not null)
         // Hidden ones first; one the game itself already put into the level (not hidden) can still be taken over.
         .OrderBy(m => Hidden(m.MissionSub!) ? 0 : 1);
+
+    private static float airTimer;
+
+    /// <summary>
+    /// A visiting sub waits parked above the level, often with its power off (saved so in the editor): the oxygen ran out and the
+    /// separatists of the Kapsul-56B suffocated there, complaining on the radio before they ever came out — dead 25 s after (01:03).
+    /// Until it is brought in, its rooms are kept full of air and dry.
+    /// </summary>
+    private static void KeepWaitingAlive(float deltaTime)
+    {
+        airTimer -= deltaTime;
+        if (airTimer > 0) return;
+        airTimer = 3;
+        foreach (var m in Waiting())
+        {
+            if (m.MissionSub is not { } s || !Hidden(s) || active?.Sub == s) continue;
+            foreach (var h in Hull.HullList)
+            {
+                if (h.Submarine != s) continue;
+                h.OxygenPercentage = 100;
+                if (h.WaterVolume > 0) h.WaterVolume = 0;
+            }
+        }
+    }
 
     /// <summary>Hidden = parked above the level, where the game keeps encounter subs that start hidden.</summary>
     internal static bool Hidden(Submarine sub) => Level.Loaded is { } level && sub.WorldPosition.Y > level.Size.Y;

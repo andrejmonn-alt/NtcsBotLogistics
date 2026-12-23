@@ -296,6 +296,10 @@ internal sealed class RefuelObjective : AIObjective
         if (!planned) Plan();
         if (moves.Count == 0) { Finish(); return; }
         var (rod, from, to) = moves.Peek();
+        // A fresh rod going in: the fission comes down first, to what the new fuel needs (ReactorGuard also catches it after).
+        if (to == reactor && reactor.Item.GetComponent<Reactor>() is { } core && character.HeldItems.Contains(rod)
+            && Vector2.Distance(character.WorldPosition, reactor.Item.WorldPosition) < 250)
+            ReactorGuard.BeforeRefuel(reactor.Item, core, reactor.Inventory.AllItems.Where(i => i.Condition > 0).Sum(i => i.Condition) + rod.Condition);
         TryAddSubObjective(ref move,
             constructor: () => new AIObjectiveMoveItem(character, rod, objectiveManager, sourceContainer: from, targetContainer: to) { Equip = false },
             onCompleted: () => { RemoveSubObjective(ref move); moves.Dequeue(); },

@@ -18,13 +18,13 @@ internal static class Hydrophone
     private const float CloseRange = 20000;
 
     private static float timer;
-    private static double lastSurvey = double.MinValue;
+    private static double lastSurvey = double.MinValue, lastClose = double.MinValue;
     private static readonly Dictionary<Character, double> called = new();
     private static ushort operatorId;
 
     internal static void Reset()
     {
-        lastSurvey = double.MinValue;
+        lastSurvey = lastClose = double.MinValue;
         called.Clear();
         operatorId = 0;
     }
@@ -60,7 +60,9 @@ internal static class Hydrophone
         var close = hostiles.Where(c => Vector2.Distance(c.WorldPosition, sub.WorldPosition) < CloseRange + sub.Borders.Width / 2f
                 && (!called.TryGetValue(c, out var at) || now - at > SurveySeconds))
             .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).ToList();
+        if (close.Count > 0 && now - lastClose < 20) close.Clear();
         foreach (var c in close) called[c] = now;
+        if (close.Count > 0) lastClose = now;
         if (close.Count > 0)
         {
             var line = string.Join("; ", Group(close, sub).Take(3));

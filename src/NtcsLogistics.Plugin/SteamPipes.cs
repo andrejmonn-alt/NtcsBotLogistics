@@ -28,6 +28,7 @@ internal static class SteamPipes
         networksField = nodesField = stateField = progressField = localPosField = hullField = subField = null;
         worldPos = null;
         reported.Clear();
+        sentAway.Clear();
     }
 
     private static bool Find()
@@ -98,6 +99,30 @@ internal static class SteamPipes
         catch { return 0; }
     }
 
+    private static readonly Dictionary<ushort, double> sentAway = new();
+
+    /// <summary>Whoever is not welding gets out of the jet's room: the steam burned the navigation room's people (01:06–01:07).</summary>
+    private static void Clear(List<Burst> bursts, Submarine sub, Action<string, Color?> print)
+    {
+        var now = Timing.TotalTime;
+        foreach (var c in Character.CharacterList)
+        {
+            if (!c.IsBot || c.IsDead || c.IsIncapacitated || !c.IsOurCrew() || c.Submarine != sub || c.AIController is not HumanAIController ai) continue;
+            if (ai.ObjectiveManager.Objectives.Any(o => o is SteamWeldObjective)) continue;
+            var burst = bursts.FirstOrDefault(b => b.Hull is not null && c.CurrentHull == b.Hull && Vector2.Distance(c.WorldPosition, b.WorldPos) < 500);
+            if (burst?.Hull is not { } hull || sentAway.TryGetValue(c.ID, out var at) && now - at < 15) continue;
+            var refuge = hull.GetConnectedHulls(includingThis: false, searchDepth: 2)
+                .Where(h => !h.IsWetRoom && h.WaterPercentage < 30 && h.FireSources.Count == 0 && bursts.All(b => b.Hull != h))
+                .OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, c.WorldPosition)).FirstOrDefault();
+            if (refuge is null) continue;
+            sentAway[c.ID] = now;
+            if (c.SelectedItem is not null) c.SelectedItem = null;
+            ai.ObjectiveManager.AddObjective(new LeaveRoomObjective(c, ai.ObjectiveManager, refuge));
+        }
+    }
+
+    internal static bool Bursting(Hull? hull) => hull?.Submarine is { } s && Bursts(s).Any(b => b.Hull == hull);
+
     internal static Item? Torch(Character c) => c.Inventory?.FindItem(i => i.Prefab.Identifier.Value.Contains("weldingtool", StringComparison.OrdinalIgnoreCase)
         && i.OwnInventory?.AllItems.Any(f => f.Condition > 0) == true, recursive: true);
 
@@ -109,6 +134,7 @@ internal static class SteamPipes
         if (Submarine.MainSub is not { } sub) return;
         var bursts = Bursts(sub);
         if (bursts.Count == 0) return;
+        Clear(bursts, sub, print);
         var busy = Character.CharacterList.Where(c => c.AIController is HumanAIController a)
             .SelectMany(c => ((HumanAIController)c.AIController).ObjectiveManager.Objectives.OfType<SteamWeldObjective>()).Select(o => o.Node).ToHashSet();
         foreach (var burst in bursts.Where(b => !busy.Contains(b.Node)))
@@ -163,25 +189,44 @@ internal sealed class SteamWeldObjective : AIObjective
     {
         if (SteamPipes.Sealed(burst.Node))
         {
-            if (!IsCompleted) print($"пар: {character.Name} заварил трубу в «{burst.Hull?.DisplayName.Value ?? "?"}»", Color.LightGreen);
+            if (!IsCompleted) print($"пар: {character.Name} заварил трубу в «{burst.Hull?.DisplayName.Value ?? "?"}» за {welding:0} с сварки", Color.LightGreen);
             IsCompleted = true;
         }
-        else if (elapsed > 120) Abandon = true;
+        else if (elapsed > 150) Quit($"не заварил за 150 с (сварка {welding:0} с, прогресс {SteamPipes.Progress(burst.Node):0.##})");
         return IsCompleted;
     }
+
+    private void Quit(string why)
+    {
+        if (Abandon) return;
+        Abandon = true;
+        print($"пар: {character.Name} бросил трубу в «{burst.Hull?.DisplayName.Value ?? "?"}» — {why}", Color.Orange);
+    }
+
+    private AIObjectiveFindDivingGear? suitUp;
+    private bool suitTried;
+    private float logTimer;
 
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (SteamPipes.Torch(character) is not { } torch) { Abandon = true; return; }
+        if (subObjectives.Any()) return;
+        if (SteamPipes.Torch(character) is not { } torch) { Quit("нет сварочного аппарата с топливом"); return; }
+        // Into the steam only in a suit (the jet burns through a uniform: Winston Banks, 01:07): one is fetched first if there is one.
+        if (!suitTried && character.Inventory.FindEquippedItemByTag(Tags.HeavyDivingGear) is null)
+        {
+            suitTried = true;
+            TryAddSubObjective(ref suitUp, constructor: () => new AIObjectiveFindDivingGear(character, needsDivingSuit: true, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref suitUp), onAbandon: () => RemoveSubObjective(ref suitUp));
+            return;
+        }
         var toJet = burst.WorldPos - character.WorldPosition;
         if (toJet.Length() > 160)
         {
-            if (subObjectives.Any()) return;
             if (burst.Hull is { } hull && character.CurrentHull != hull)
             {
                 TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager) { CloseEnough = 100 },
-                    onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
+                    onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); Quit("не дошёл до отсека"); });
                 return;
             }
             var dir = toJet;
@@ -192,7 +237,14 @@ internal sealed class SteamWeldObjective : AIObjective
         character.AIController.SteeringManager.Reset();
         if (!character.HeldItems.Contains(torch))
         {
-            character.Inventory.TryPutItem(torch, character, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand });
+            // Hands free first (the wrench he was repairing with stayed in them, and he "welded" with it: 01:06).
+            foreach (var held in character.HeldItems.Where(i => i != torch).ToList())
+                character.Inventory.TryPutItem(held, character, CharacterInventory.AnySlot);
+            if (!character.Inventory.TryPutItem(torch, character, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand })
+                && !character.Inventory.TryPutItem(torch, character, new List<InvSlotType> { InvSlotType.RightHand }))
+            {
+                if ((logTimer -= deltaTime) <= 0) { logTimer = 10; print($"пар: {character.Name} не может взять сварку в руки", Color.Orange); }
+            }
             return;
         }
         // Aim at the jet and hold the trigger, as the game's own bots weld a breach.
@@ -201,6 +253,50 @@ internal sealed class SteamWeldObjective : AIObjective
         character.SetInput(InputType.Aim, false, true);
         character.SetInput(InputType.Shoot, false, true);
         welding += deltaTime;
+        if ((logTimer -= deltaTime) <= 0)
+        {
+            logTimer = 10;
+            print($"пар: {character.Name} варит трубу — {welding:0} с, прогресс {SteamPipes.Progress(burst.Node):0.##}", null);
+        }
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        walk = null;
+    }
+}
+
+/// <summary>Out of a room (a steam jet in it): to the given one, above the routine and the guns, below flight from fire.</summary>
+internal sealed class LeaveRoomObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics leave room".ToIdentifier();
+    public override bool ForceRun => true;
+    private readonly Hull refuge;
+    private AIObjectiveGoTo? walk;
+    private float elapsed;
+
+    internal LeaveRoomObjective(Character character, AIObjectiveManager manager, Hull refuge) : base(character, manager, priorityModifier: 1) => this.refuge = refuge;
+
+    protected override float GetPriority()
+    {
+        if (!IsAllowed) { HandleDisallowed(); return Priority; }
+        Priority = Abandon || IsCompleted ? 0 : 82;
+        return Priority;
+    }
+
+    protected override bool CheckObjectiveState()
+    {
+        if (character.CurrentHull == refuge || elapsed > 30) IsCompleted = true;
+        return IsCompleted;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (subObjectives.Any()) return;
+        TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(refuge, character, objectiveManager) { CloseEnough = 100 },
+            onCompleted: () => { RemoveSubObjective(ref walk); IsCompleted = true; }, onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
     }
 
     public override void Reset()

@@ -240,7 +240,7 @@ internal static class Navigator
     }
 
     private static bool HelmUnsafe(Steering steering, Character nav) => steering.Item.CurrentHull is { } bridge
-        && (bridge.FireSources.Count > 0 || bridge.OxygenPercentage < 25 && !nav.IsProtectedFromPressure
+        && (bridge.FireSources.Count > 0 || SteamPipes.Bursting(bridge) || bridge.OxygenPercentage < 25 && !nav.IsProtectedFromPressure
             || bridge.WaterPercentage > 60 && nav.Inventory?.FindEquippedItemByTag(Tags.HeavyDivingGear) is null);
 
     private static void LeaveHelm(Character nav, Steering steering, Action<string, Color?> print)
@@ -253,7 +253,7 @@ internal static class Navigator
         }
         if (bridgeAbandoned) return;
         bridgeAbandoned = true;
-        var why = steering.Item.CurrentHull is { FireSources.Count: > 0 } ? "пожар" : steering.Item.CurrentHull is { WaterPercentage: > 60 } ? "вода" : "нет воздуха";
+        var why = steering.Item.CurrentHull is { FireSources.Count: > 0 } ? "пожар" : SteamPipes.Bursting(steering.Item.CurrentHull) ? "пар из трубы" : steering.Item.CurrentHull is { WaterPercentage: > 60 } ? "вода" : "нет воздуха";
         Ustav.Report(nav, $"В навигационной {why} — оставляю штурвал, автопилот держит курс. Потушить и доложить!", Channel.Emergency,
             identifier: "ntcslogistics.helmleft".ToIdentifier(), minDurationBetweenSimilar: 30);
         print($"штурман: в навигационной {why} — у штурвала никого, автопилот держит курс", Color.Orange);
@@ -275,7 +275,8 @@ internal static class Navigator
         if (points.Count == 0) return ("destination", null, "");
 
         // Holding at a point: stay while a label is still there.
-        if (mode == "point-hold" && target is { } held && points.Any(p => Vector2.Distance(p.Pos, held) < 1500)) return ("point-hold", held, targetLabel);
+        // (Not for a monster to kill: there the creatures, not the marker, decide — below.)
+        if (mode == "point-hold" && target is { } held && points.Any(p => !p.Standoff && Vector2.Distance(p.Pos, held) < 1500)) return ("point-hold", held, targetLabel);
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
         // Closing in: keep to the point chosen (with several labels — mines — the nearest kept changing, and he re-announced it every 4 s).
@@ -283,8 +284,26 @@ internal static class Navigator
             next = same;
         var dist = Vector2.Distance(next.Pos, sub.WorldPosition);
         stuckSeconds = sub.Velocity.Length() < 0.3f ? stuckSeconds + Interval : 0;
-        // A monster to kill (mines too): never close in — stop 35 m off and let the guns work.
-        if (next.Standoff && dist < 3500) return ("point-hold", next.Pos, next.Label);
+        // A monster to kill: not the mission's marker but the creatures themselves. Within 45 m of the nearest one — hold and let the
+        // guns work (the maneuver turns the hull for them); further — close in on it slowly. Holding 35 m from the marker, the Legat
+        // stood 20 minutes while the barracudas it was sent for circled 130 m away out of every gun's reach (Legat-3, 01:08–01:28).
+        if (next.Standoff)
+        {
+            var prey = SubCache.GetHostiles().Where(c => !c.IsDead && !c.Removed && c.Submarine is null
+                    && !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase)
+                    && Vector2.Distance(c.WorldPosition, next.Pos) < 30000)
+                .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).FirstOrDefault();
+            if (prey is not null)
+            {
+                var away = Vector2.Distance(prey.WorldPosition, sub.WorldPosition) - sub.Borders.Width / 2f;
+                if (away < 4500 || !Clear(sub, prey.WorldPosition))
+                    return ("point-hold", mode == "point-hold" && target is { } here ? here : sub.WorldPosition, next.Label);
+                // The prey moves: the point follows it only when it has gone 15 m from the last one (no re-announcing every tick).
+                var chase = target is { } last && mode == "point-close" && Vector2.Distance(last, prey.WorldPosition) < 1500 ? last : prey.WorldPosition;
+                return ("point-close", chase, next.Label);
+            }
+            if (dist < 3500) return ("point-hold", next.Pos, next.Label);
+        }
         // Just hit the rocks closing in, or rock between us and the point: hold here, the divers swim the rest.
         if ((mode == "point-close" || dist < 8000) && Timing.TotalTime < noCloseUntil) return ("point-hold", next.Pos, next.Label);
         if (mode == "point-close" && !Clear(sub, next.Pos))

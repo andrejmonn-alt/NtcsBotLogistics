@@ -35,7 +35,10 @@ public sealed class OperationalPack : IProtocolPack
         // (+0.3/s) and ointment (+0.12/s) speed it up several times. From 100 it no longer heals at all: the surgeon's (crush_injury).
         new("blunt_trauma", Tier.O, Limbs, [NtIds.BluntTrauma, NtIds.Iced, NtIds.Ointmented], (ctx, site) =>
             ctx.Patient.Get(NtIds.BluntTrauma, site) is >= 50 and < 100 ? 0.35f : 0),
-        new("burn", Tier.O, Limbs, [NtIds.Burn], (ctx, site) => ctx.Patient.Get(NtIds.Burn, site) is >= 1 and <= 50 ? 0.3f : 0),
+        // NTCS Bot Logistics: a severe burn (above 50) is treated as well, and sooner — Neurotrauma has no operation for burns: the
+        // ointment is all there is. Above 50 nobody treated it (it was "for the surgeon", who had nothing to do): the steam-burned
+        // mechanics of Legat-3 lay 20 minutes with burns untreated (01:06–01:28).
+        new("burn", Tier.O, Limbs, [NtIds.Burn], (ctx, site) => ctx.Patient.Get(NtIds.Burn, site) switch { > 50 => 0.5f, >= 1 => 0.3f, _ => 0 }),
         new("foreign_body", Tier.O, Limbs, [NtIds.ForeignBody, NtIds.GunshotWound, NtIds.ExplosionDamage], (ctx, site) =>
             ctx.Patient.Get(NtIds.ForeignBody, site) >= 8 && OpenWound(ctx.Patient, site) ? 0.2f : 0),
     ];

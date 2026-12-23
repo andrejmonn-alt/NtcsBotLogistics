@@ -63,7 +63,8 @@ public sealed class MaintenancePack : IProtocolPack
     /// Triggers from 03 §10 that do not yet have a procedure in the <c>surgery</c> pack: gangrene below amputation level and a burn above 50
     /// (the ointment only works up to 50, and NT calls for surgery).
     /// </summary>
-    private static bool NeedsSurgery(PatientSnapshot p) => p.Max(NtIds.Gangrene) >= 15 || p.Max(NtIds.Burn) > SevereBurn;
+    // NTCS Bot Logistics: gangrene only — a burn has no operation in Neurotrauma (the ointment treats it, OperationalPack «burn»).
+    private static bool NeedsSurgery(PatientSnapshot p) => p.Max(NtIds.Gangrene) >= 15;
 
     private const float SevereBurn = 50;
 }

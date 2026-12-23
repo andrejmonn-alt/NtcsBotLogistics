@@ -1,5 +1,6 @@
 using Barotrauma;
 using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
 
 namespace NtcsLogistics;
 
@@ -87,6 +88,15 @@ internal static class Beds
         patient.SelectedItem = null;
         prepared.Remove(bedItem);
         timer = Math.Min(timer, 3);
+        // Down on the floor beside the bed, towards the middle of the room: let go where he lay, the body stayed on the bed's frame
+        // half off it, folded and twisted (Sherry Pearson in the reanimation, 01:10 — and every CPR started "on the floor" so).
+        if (GameMain.NetworkMember is not { IsClient: true } && bedItem.CurrentHull is { } room && (patient.IsDead || patient.IsIncapacitated))
+        {
+            var side = bedItem.WorldPosition.X < room.WorldRect.Center.X ? 1 : -1;
+            var x = MathHelper.Clamp(bedItem.WorldPosition.X + side * (bedItem.Rect.Width / 2f + 50), room.WorldRect.X + 40, room.WorldRect.Right - 40);
+            var y = room.WorldRect.Y - room.WorldRect.Height + 60;
+            patient.TeleportTo(new Vector2(x, y));
+        }
     }
 
     internal static void Reset()
