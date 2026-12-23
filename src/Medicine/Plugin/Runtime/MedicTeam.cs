@@ -17,9 +17,10 @@ internal enum MedicRole { None = 0, Resus = 1, Surgeon = 2, Trauma = 4, All = Re
 /// <item>three — surgeon (the most skilled), reanimator, traumatologist; a fourth and fifth — traumatologist, then reanimator.</item>
 /// </list>
 /// The reanimator keeps the heart, the breath and the blood (CPR, defibrillator, adrenaline, BVM, transfusion, needle); the surgeon
-/// operates; the traumatologist takes everything else (bleeding, wounds, fractures, burns, pain). Dispatch gives a patient to the medic
-/// whose trade he needs; the others of the team join him on the same patient for their part (<see cref="RoundCoordinator"/>'s assists),
-/// so the surgeon is not torn from the table by every stop of the heart. Each trade has its room where the sub has one (a hull named
+/// operates; the traumatologist takes everything else (bleeding, wounds, fractures, burns, pain). Dispatch spreads the medics over the
+/// patients first — each to the one whose trade he holds; only a medic left with nobody of his own joins another for his part, and only
+/// at a patient in danger (<see cref="RoundCoordinator"/>'s assists), so the surgeon is not torn from the table by every stop of the
+/// heart. A patient as bad or worse with nobody takes that spare hand away at once. Each trade has its room where the sub has one (a hull named
 /// «реанимация», «хирургия», «травматология»), otherwise everything is done in the medbay.
 /// </summary>
 internal static class MedicTeam

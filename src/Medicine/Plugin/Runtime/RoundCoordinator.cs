@@ -144,6 +144,15 @@ internal sealed class RoundCoordinator
         return covered;
     }
 
+    /// <summary>0 — immediate, 1 — urgent, 2 — delayed, 3 — minor or nothing.</summary>
+    private static int Severity(TriageCategory? c) => c switch
+    {
+        TriageCategory.Immediate => 0,
+        TriageCategory.Urgent => 1,
+        TriageCategory.Delayed => 2,
+        _ => 3,
+    };
+
     private float TradePenalty(int medicId, int patientId)
     {
         if (Entity.FindEntityByID((ushort)medicId) is not Character medic || medicId == patientId || !DutyReader.IsMedicByJob(medic)) return 0;
@@ -163,6 +172,8 @@ internal sealed class RoundCoordinator
         foreach (var (patientId, owner) in next.OrderByDescending(p => AssessmentOf(p.Key)?.MaxThreat ?? 0))
         {
             if (owner == patientId || AssessmentOf(patientId) is not { } assessment) continue;
+            // Only for one in danger: a light case is one medic's work, the others stay free for whoever comes next.
+            if (assessment.Category is not (TriageCategory.Immediate or TriageCategory.Urgent)) continue;
             if (Entity.FindEntityByID((ushort)patientId) is not Character { IsDead: false } patient) continue;
             var ownerRole = Entity.FindEntityByID((ushort)owner) is Character o && DutyReader.IsMedicByJob(o) ? MedicTeam.Of(owner) : MedicRole.All;
             foreach (var trade in new[] { MedicRole.Resus, MedicRole.Trauma })
@@ -434,9 +445,12 @@ internal sealed class RoundCoordinator
                 owner, applying, working, prognosis.Expectant, prognosis.SecondsToDeath, handsOff, operating, CareTeam(patient), player, seen.OptionalOnly));
         }
 
-        // NTCS Bot Logistics: a medic assisting at a patient in danger stays there — dispatch does not send him to a lighter one.
-        var assisting = assists.Where(p => AssessmentOf(p.Key)?.Category is TriageCategory.Immediate or TriageCategory.Urgent)
-            .SelectMany(p => p.Value).Select(a => a.Medic).Where(m => AssessmentOf(m)?.Category != TriageCategory.Immediate).ToHashSet();
+        // NTCS Bot Logistics: an assistant is a spare hand, not a post. A patient as bad or worse with nobody of his own takes him away at
+        // once; a lighter one does not (the CPR is not dropped for a bruise).
+        var assistingAt = new Dictionary<int, int>();
+        foreach (var (patientId, list) in assists)
+            foreach (var (medic, _) in list)
+                assistingAt[medic] = Severity(AssessmentOf(patientId)?.Category);
         var helpers = new List<HelperSlot>();
         foreach (var character in Character.CharacterList)
         {
@@ -446,7 +460,7 @@ internal sealed class RoundCoordinator
             var busy = ai.ObjectiveManager.CurrentObjective is AIObjectiveFindSafety or AIObjectiveCombat;
             if (mandate != Mandate.None)
                 helpers.Add(new HelperSlot(character.ID, character.WorldPosition.X, character.WorldPosition.Y, DutyReader.MedicalSkillOf(character), mandate,
-                    SteadyCanAct(character.ID) && !SteadyBusy(character.ID, busy) && !assisting.Contains(character.ID), CareTeam(character)));
+                    SteadyCanAct(character.ID) && !SteadyBusy(character.ID, busy), CareTeam(character)));
         }
 
         var skills = helpers.ToDictionary(h => h.MedicId, h => h.MedicalSkill);
@@ -458,7 +472,8 @@ internal sealed class RoundCoordinator
             (medic, patient) => Failures.Has(FailureMemory.Unreachable(medic, patient), now) || Failures.Has(FailureMemory.NothingActionable(medic, patient), now)
                 || Unactionable.Excludes(patient, skills[medic], now, item => Carries(medic, item))
                 || !Runtime.Options.SelfCare && medic == patient
-                || medic != patient && sentenced.Contains(patient),
+                || medic != patient && sentenced.Contains(patient)
+                || medic != patient && assistingAt.TryGetValue(medic, out var at) && Severity(AssessmentOf(patient)?.Category) > at,
             (medic, patient) => (Failures.Has(FailureMemory.Expired(medic, patient), now) ? Dispatcher.ExpiredPenaltyUnits : 0) + TradePenalty(medic, patient), unserved);
         unservedTeams = unserved;
 
