@@ -69,7 +69,7 @@ internal static class Hydrophone
         }
 
         // The Legat: the survey of the whole level every two minutes, from the post only.
-        if (watcher is null || !watcher.IsAnySelectedItem(station!) && Vector2.Distance(watcher.WorldPosition, station!.WorldPosition) > 150) return;
+        if (watcher is null || station is null || !watcher.IsAnySelectedItem(station) && Vector2.Distance(watcher.WorldPosition, station.WorldPosition) > 150) return;
         if (now - lastSurvey < SurveySeconds) return;
         lastSurvey = now;
         if (station.GetComponent<Powered>() is { } power && power.Voltage < 0.5f)
