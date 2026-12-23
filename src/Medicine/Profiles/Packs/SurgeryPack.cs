@@ -109,6 +109,10 @@ public sealed class SurgeryPack : IProtocolPack
         }),
         // NTCS Bot Logistics: a lost arm or leg (torn off, or amputated) — replaced with a donor limb or a prosthesis once the patient is stable.
         new("severed_limb", Tier.O, Extremities, [NtIds.SawedBones], (ctx, site) => Severed(ctx.Patient, site) ? RibFracture : 0),
+        // NTCS Bot Logistics — third-degree burn (above 50 on a site): Neurotrauma does not heal it on its own nor with the ointment; it
+        // infects and brings sepsis fast. Antibiotic glue takes it down 15 at a time (HemorrhagePack); in surgery the elastic bandage
+        // (plastiseal) on the retracted skin replaces the skin and removes the whole burn — the steam-scalded mechanics of Legat-3 died untreated.
+        new("third_degree_burn", Tier.O, Limbs, [NtIds.Burn], (ctx, site) => ThirdDegree(ctx.Patient, site) ? Necrosis : 0),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
             Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),
@@ -202,6 +206,13 @@ public sealed class SurgeryPack : IProtocolPack
 
     private static readonly ProcedureStep[] Opening = [Incise, Clamp, Retract];
 
+    // The skin replacement: the elastic bandage (plastiseal) on a site with the skin retracted 99+ takes the whole burn away (NT, up to 200).
+    private static readonly ProcedureStep Graft = new()
+    {
+        Id = "skin_graft", Action = StepAction.Item, Tools = [NtIds.AntiBleeding2], RequiredSkill = 22, FailureHarm = 0.05f,
+        Done = (p, s) => !ThirdDegree(p, s), Ready = Retracted, ShockSeconds = ConsumableShock,
+    };
+
     // Limb replacement (Семинар: "после пилы, до швов, можно присоединить новую конечность: донорскую или бионическую"). NT reattaches
     // only on bone sawn to 99+ and with that hand or foot slot free, and then clears the saw; the new limb ends the "severed" reading.
     private static readonly ProcedureStep SawStump = Saw with { Id = "saw_stump", Done = (p, s) => !Severed(p, s) || p.Get(NtIds.SawedBones, s) >= Sawn };
@@ -261,6 +272,11 @@ public sealed class SurgeryPack : IProtocolPack
         },
         new()
         {
+            Id = "skin_graft", Treats = ["third_degree_burn"], Site = f => f.Site, LifeSaving = true, Indicated = ThirdDegree, Open = Opened,
+            Steps = [.. Opening, Graft, Suture], RequiredAfflictionIds = [NtIds.Burn, .. Stages],
+        },
+        new()
+        {
             Id = "amputation", Treats = ["necrosis"], Site = f => f.Site, Irreversible = true, Indicated = Necrotic, Open = Opened,
             Steps = [.. Opening, Saw, Suture], RequiredAfflictionIds = [NtIds.Gangrene, .. Stages],
         },
@@ -286,6 +302,9 @@ public sealed class SurgeryPack : IProtocolPack
     private static bool Retracted(PatientSnapshot p, BodySite s) => p.Get(NtIds.RetractedSkin, s) >= Mature;
 
     private static bool Crushed(PatientSnapshot p, BodySite s) => p.Get(NtIds.BluntTrauma, s) >= CrushIndication;
+
+    /// <summary>A third-degree burn: above 50 on the site (Neurotrauma's own threshold, burnmanager).</summary>
+    private static bool ThirdDegree(PatientSnapshot p, BodySite s) => p.Get(NtIds.Burn, s) > 50;
 
     private static bool Necrotic(PatientSnapshot p, BodySite s) => s.IsExtremity() && p.Get(NtIds.Gangrene, s) >= NecroticGangrene;
     private static bool ArteryCut(PatientSnapshot p, BodySite s) => p.Get(NtIds.ArterialCut, s) >= Present;

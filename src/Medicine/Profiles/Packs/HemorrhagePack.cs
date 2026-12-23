@@ -64,7 +64,9 @@ public sealed class HemorrhagePack : IProtocolPack
         new()
         {
             // XML only in NT: no mod handler; the failure is infarction (high damage).
-            Id = "antibiotic_glue", Treats = ["limb_bleeding"], ItemIds = [NtIds.AntiBleeding3],
+            // NTCS Bot Logistics: also the fastest treatment of a third-degree burn (NT: «Антибиотический клей — самое быстрое лечение»;
+            // its XML takes 15 burn an application at any degree, where the ointment works only up to 50).
+            Id = "antibiotic_glue", Treats = ["limb_bleeding", "third_degree_burn"], ItemIds = [NtIds.AntiBleeding3],
             Formula = SkillFormula.VanillaXml, RequiredSkill = 55, Benefit = 0.75f, FailureHarm = 0.9f, ApplySeconds = 2, RedoseSeconds = RedoseSeconds,
             RequiredAfflictionIds = [],
             Evidence = e => e.ItemConsumed ? ExecutionSignal.Triggered : ExecutionSignal.None,
