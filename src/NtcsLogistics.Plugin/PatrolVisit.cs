@@ -22,7 +22,8 @@ internal sealed class PatrolVisit : RkkfVisit
     private DockingPort? theirs, ours;
     private readonly List<InspectObjective> search = new();
     private readonly List<AbductObjective> raids = new();
-    private static readonly HashSet<Structure> watchedWalls = new();
+    /// <summary>The patrol's walls watched for our fire, with the handler on each (taken off at round end and unload).</summary>
+    private static readonly Dictionary<Structure, Structure.OnHealthChangedHandler> watchedWalls = new();
     private static PatrolVisit? current;
 
     /// <summary>Whose patrol: the Coalition's (its patrol sub) or the separatists' (the Kapsul-56B), from the mission's faction.</summary>
@@ -70,15 +71,31 @@ internal sealed class PatrolVisit : RkkfVisit
         current = this;
         CrewOrdersOff();
         // Its hull hit by one of ours (a turret, a gun, a charge): that is an attack too.
-        foreach (var wall in Structure.WallList.Where(w => w.Submarine == Sub && watchedWalls.Add(w)))
-            wall.OnHealthChanged += (attacker, damage) =>
+        foreach (var wall in Structure.WallList.Where(w => w.Submarine == Sub && !w.Removed && !watchedWalls.ContainsKey(w)).ToList())
+        {
+            Structure.OnHealthChangedHandler handler = (attacker, damage) =>
             {
                 if (damage > 0 && attacker is not null && attacker.IsOurCrew() && current?.Sub == wall.Submarine) current.Provoke(attacker, "обстрел патруля");
             };
+            watchedWalls[wall] = handler;
+            wall.OnHealthChanged += handler;
+        }
         Go(Phase.Approach);
         Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition));
         Print($"{Side}: патруль «{Name}» вышел на главный проход в {(int)(Vector2.Distance(spot, us.WorldPosition) / 100)} м от нас", Color.LightBlue);
         return true;
+    }
+
+    /// <summary>Takes the fire handlers off the patrol's walls (round end and unload: a handler left on a wall keeps the plugin in memory).</summary>
+    internal static void ClearWalls()
+    {
+        foreach (var (wall, handler) in watchedWalls)
+        {
+            try { wall.OnHealthChanged -= handler; }
+            catch { /* closing */ }
+        }
+        watchedWalls.Clear();
+        current = null;
     }
 
     internal override void CrewHurt(Character attacker, Character victim) => Provoke(attacker, $"нападение на {victim.Name}");

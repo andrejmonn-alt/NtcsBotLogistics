@@ -87,7 +87,7 @@ internal static class Ustav
             if (lastSaid.TryGetValue(key, out var at) && Timing.TotalTime - at < minDurationBetweenSimilar) return false;
             lastSaid[key] = Timing.TotalTime;
         }
-        if (delay > 0) CoroutineManager.Invoke(() => Enqueue(speaker, text, channel), delay);
+        if (delay > 0) Later.Invoke(() => Enqueue(speaker, text, channel), delay);
         else Enqueue(speaker, text, channel);
         return true;
     }

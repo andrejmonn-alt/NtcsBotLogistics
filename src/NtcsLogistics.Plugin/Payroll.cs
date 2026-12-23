@@ -37,7 +37,8 @@ internal static class Payroll
     internal static int ImpactCostPaid;
 
     private static readonly Dictionary<Item, float> lastCondition = new();
-    private static readonly HashSet<Structure> watchedWalls = new();
+    /// <summary>Our sub's walls watched for rock impacts, with the handler on each (taken off at round end and unload).</summary>
+    private static readonly Dictionary<Structure, Structure.OnHealthChangedHandler> watchedWalls = new();
     private static float timer, blackoutCharged;
     private static double impactUntil;
     private static string? impactHelm;
@@ -111,8 +112,9 @@ internal static class Payroll
 
     private static void WatchWalls(Submarine sub)
     {
-        foreach (var wall in Structure.WallList.Where(w => w.Submarine == sub && watchedWalls.Add(w)))
-            wall.OnHealthChanged += (attacker, damage) =>
+        foreach (var wall in Structure.WallList.Where(w => w.Submarine == sub && !w.Removed && !watchedWalls.ContainsKey(w)).ToList())
+        {
+            Structure.OnHealthChangedHandler handler = (attacker, damage) =>
             {
                 if (attacker is not null || damage <= 0 || !Wallets || Submarine.MainSub is not { } us || wall.Submarine != us || !AtSea) return;
                 // A blow from the rock: no attacker, no enemy near, the sub under way.
@@ -122,7 +124,25 @@ internal static class Payroll
                 impactUntil = Timing.TotalTime + 2;
                 impactDamage += damage;
             };
-        watchedWalls.RemoveWhere(w => w.Removed);
+            watchedWalls[wall] = handler;
+            wall.OnHealthChanged += handler;
+        }
+        foreach (var gone in watchedWalls.Keys.Where(w => w.Removed).ToList())
+        {
+            try { gone.OnHealthChanged -= watchedWalls[gone]; } catch { /* removed */ }
+            watchedWalls.Remove(gone);
+        }
+    }
+
+    /// <summary>Takes the impact handlers off the walls (round end and unload: a handler left on a wall keeps the plugin in memory).</summary>
+    internal static void ClearWalls()
+    {
+        foreach (var (wall, handler) in watchedWalls)
+        {
+            try { wall.OnHealthChanged -= handler; }
+            catch { /* closing */ }
+        }
+        watchedWalls.Clear();
     }
 
     /// <summary>Damage from one impact gathered for 2 s, then charged to whoever was at the helm.</summary>
@@ -144,6 +164,7 @@ internal static class Payroll
     /// <summary>At the end of a crossing: how many of its missions were taken and done.</summary>
     internal static void OnRoundEnded()
     {
+        ClearWalls();
         Esteem.OnRoundEnded();
         if (GameMain.GameSession is not { Campaign: not null } session || Level.Loaded?.Type == LevelData.LevelType.Outpost) return;
         var missions = session.Missions.Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();

@@ -24,7 +24,8 @@ internal static class Sobering
 
     /// <summary>Attackers of our own people or of the outpost's, waiting for an officer (attacker → victim's name).</summary>
     private static readonly Dictionary<ushort, string> assaults = new();
-    private static readonly HashSet<ushort> watched = new();
+    /// <summary>Our crew watched for attacks, with the handler put on each (kept so it can be taken off: round start and unload).</summary>
+    private static readonly Dictionary<Character, Character.OnAttackedHandler> watched = new();
 
     /// <summary>Arrested for an attack: held at least this long, then freed once sober.</summary>
     private const double MinHoldSeconds = 120;
@@ -34,6 +35,20 @@ internal static class Sobering
         held.Clear();
         equipped.Clear();
         assaults.Clear();
+        Unwatch();
+    }
+
+    /// <summary>
+    /// Takes the attack handlers off the characters (also removed ones: a handler left on a character the game still holds keeps the
+    /// mod's code in memory and the plugin cannot unload).
+    /// </summary>
+    internal static void Unwatch()
+    {
+        foreach (var (c, handler) in watched)
+        {
+            try { c.OnAttacked -= handler; }
+            catch { /* closing */ }
+        }
         watched.Clear();
     }
 
@@ -74,9 +89,9 @@ internal static class Sobering
     {
         foreach (var c in Character.CharacterList)
         {
-            if (c.IsDead || !c.IsHuman || !c.IsOurCrew() || !watched.Add(c.ID)) continue;
+            if (c.IsDead || !c.IsHuman || !c.IsOurCrew() || watched.ContainsKey(c)) continue;
             var victim = c;
-            c.OnAttacked += (attacker, result) =>
+            Character.OnAttackedHandler handler = (attacker, result) =>
             {
                 if (!Logistics.RunsAi || attacker is null || attacker == victim || attacker.IsDead || !attacker.IsHuman) return;
                 if (attacker.TeamID != CharacterTeamType.FriendlyNPC || attacker.IsHandcuffed || held.ContainsKey(attacker.ID)) return;
@@ -85,6 +100,8 @@ internal static class Sobering
                 if (!Ustav.Hurt(attacker, result)) return;
                 assaults.TryAdd(attacker.ID, victim.Name);
             };
+            watched[c] = handler;
+            c.OnAttacked += handler;
         }
     }
 

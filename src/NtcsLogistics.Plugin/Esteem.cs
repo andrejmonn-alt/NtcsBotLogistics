@@ -599,7 +599,7 @@ internal static class Esteem
         fought = true;
         // A respected officer of the guard near: one shout and it stops.
         if (Trade("securityofficer").FirstOrDefault(s => s != a && s != b && !s.IsIncapacitated && Respected(s) && Vector2.Distance(s.WorldPosition, a.WorldPosition) < 1500) is { } sec)
-            CoroutineManager.Invoke(() =>
+            Later.Invoke(() =>
             {
                 if (a.IsDead || a.Removed) return;
                 ai.ObjectiveManager.Objectives.RemoveAll(o => o is AIObjectiveCombat c && c.Enemy == b);

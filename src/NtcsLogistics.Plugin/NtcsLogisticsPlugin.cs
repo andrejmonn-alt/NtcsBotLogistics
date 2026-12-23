@@ -101,6 +101,9 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
                 Brig.Reset();
                 Guard.Reset();
                 Wanted.ClearHullWatches();
+                Payroll.ClearWalls();
+                PatrolVisit.ClearWalls();
+                Sobering.Unwatch();
                 SubCache.Clear();
                 NtcsBotAi.ItemFinder.Clear();
                 if (Logistics.RunsAi) Rkkf.OnRoundEnded();
@@ -169,6 +172,11 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         try { Esteem.Shutdown(); } catch { /* closing */ }
         try { Ledger.Shutdown(); } catch { /* closing */ }
         try { RkkfVisit.Shutdown(); } catch { /* closing */ }
+        // Handlers on the game's walls and characters, and delayed actions in the game's coroutines: each would hold the plugin in memory.
+        try { Payroll.ClearWalls(); } catch { /* closing */ }
+        try { PatrolVisit.ClearWalls(); } catch { /* closing */ }
+        try { Sobering.Unwatch(); } catch { /* closing */ }
+        try { Later.StopAll(); } catch { /* closing */ }
         try
         {
             SubCache.Clear();
@@ -177,6 +185,8 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         }
         catch { /* closing */ }
         try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }
+        // The bots' objectives from this mod (arrests, salvage, posts…): also when the medical engine did not start.
+        try { NtcsBotAi.Unloader.RemoveOurObjectives(); } catch { /* closing */ }
         ModSettings.Detach();
         medicine = null;
         Safe("unload", () =>

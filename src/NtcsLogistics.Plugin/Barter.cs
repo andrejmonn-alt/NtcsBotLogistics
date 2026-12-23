@@ -360,7 +360,7 @@ internal static class Barter
         smacks[(bot.ID, target.ID)] = Timing.TotalTime;
         var fight = new AIObjectiveCombat(bot, target, AIObjectiveCombat.CombatMode.Offensive, ai.ObjectiveManager);
         ai.ObjectiveManager.AddObjective(fight);
-        CoroutineManager.Invoke(() =>
+        Later.Invoke(() =>
         {
             ai.ObjectiveManager.Objectives.Remove(fight);
             if (!bot.IsDead) Say(bot, P(AfterBlow, target.Name));

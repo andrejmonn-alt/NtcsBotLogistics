@@ -59,6 +59,7 @@ internal static class Settings
 
     internal static void Detach()
     {
+        foreach (var s in new[] { enabled, nonMedic, selfCare, conserve, speech, debug }) NtcsLogistics.ModSettings.Scrub(s);
         enabled = nonMedic = selfCare = conserve = speech = debug = null;
         options = new();
     }

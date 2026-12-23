@@ -100,7 +100,33 @@ internal static class ModSettings
 
     internal static void Detach()
     {
+        Scrub(visitChance);
+        Scrub(botMode);
+        Scrub(rankMode);
+        Scrub(swearing);
         visitChance = botMode = rankMode = swearing = null;
         Service = null;
+    }
+
+    private static SettingIsAllowedToSetDelegate? gameAllowed;
+
+    /// <summary>
+    /// On unload: puts the game's own functions back into a setting in place of the mod's (the label and the permission check). The
+    /// game's settings menu can keep a setting after the mod is gone, and a function of the mod inside it holds the mod in memory.
+    /// </summary>
+    internal static void Scrub(ISetting? setting)
+    {
+        if (setting is null) return;
+        try
+        {
+            gameAllowed ??= new BooleanSetting("ntcslog.scrub".ToIdentifier(), false, "").IsAllowedToSet;
+            if (setting is FloatSetting f)
+            {
+                f.LabelFunc = Convert.ToString;
+                f.IsAllowedToSet = gameAllowed;
+            }
+            else if (setting is BooleanSetting b) b.IsAllowedToSet = gameAllowed;
+        }
+        catch { /* closing */ }
     }
 }
