@@ -454,6 +454,7 @@ internal sealed class SurgeryStep : IStepHandler
     {
         if (state.Acted) Speech.SurgeryDone(ctx.Medic, ctx.Patient);
         if (state.Acted) NtcsLogistics.MedTalk.SurgeryDone(ctx.Medic);
+        if (state.Acted) MedicTeam.OperatedOn(ctx.Patient);
         return Finish(ctx, $"surgery completed: {state.ProcedureId}");
     }
 

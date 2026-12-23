@@ -47,6 +47,8 @@ internal sealed class CprStep : IStepHandler
                 return StepResult.Advance(SessionStep.Acquire, selection.Chosen is { } other ? $"better than CPR: {other.Intervention.Id}" : "CPR is no longer needed");
             }
         }
+        // NTCS Bot Logistics: CPR is done on the floor — off the bed first (he is laid back once the heart goes).
+        if (NtcsLogistics.Beds.InBed(ctx.Patient)) NtcsLogistics.Beds.Release(ctx.Patient);
         if (ctx.Medic.SelectedCharacter != ctx.Patient) ctx.Medic.SelectCharacter(ctx.Patient);
         ctx.Medic.AnimController.Anim = AnimController.Animation.CPR;
         NtcsLogistics.MedTalk.Treated(ctx.Medic, "cpr");

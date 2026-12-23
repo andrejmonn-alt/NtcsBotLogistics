@@ -143,7 +143,7 @@ internal sealed class SecureStep : IStepHandler
 
     private static bool ToMedbay(Character medic, Character patient) =>
         patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < ArrestFrom
-        && Medbay(medic, patient) is { } medbay && patient.CurrentHull is { } here && here != medbay;
+        && Medbay(medic, patient) is { } medbay && patient.CurrentHull is not null && MedicTeam.ShouldCarry(patient, medbay);
 
     private static void GiveUpMedbay(Character patient) => medbayGiveUp[patient.ID] = RoundCoordinator.Now + MedbayGiveUpSeconds;
 
@@ -201,6 +201,11 @@ internal sealed class SecureStep : IStepHandler
         // someone who is unconscious.
         if (Incapacitated(ctx.Patient) && (HullUnsafe(ctx.Medic, ctx.Patient) || ToMedbay(ctx.Medic, ctx.Patient))
             && session.SafeHullId != ctx.Patient.CurrentHull?.ID) return Drag(ctx);
+
+        // NTCS Bot Logistics: already in his room but on the floor (brought in, or taken off the bed for CPR and the heart going again):
+        // onto a free bed here.
+        if (Incapacitated(ctx.Patient) && !HullUnsafe(ctx.Medic, ctx.Patient) && ctx.Patient.CurrentHull is { } here
+            && here == Medbay(ctx.Medic, ctx.Patient) && MedicTeam.ShouldCarry(ctx.Patient, here) && LayOnBed(ctx, here) is { } laying) return laying;
 
         if (suit is not null)
         {

@@ -167,11 +167,32 @@ internal static class MedicTeam
         return NeedsCarrying(patient, clinical) ? MedicRole.Trauma : clinical;
     }
 
-    /// <summary>Unconscious, heart going, not on a bed, not yet in the room of the trade he needs (where the sub has such a room).</summary>
+    /// <summary>Unconscious, heart going, and not yet lying where he should (<see cref="ShouldCarry"/>).</summary>
     private static bool NeedsCarrying(Character patient, MedicRole clinical) =>
-        patient.IsIncapacitated && patient.Submarine is { } sub && sub == Submarine.MainSub && !NtcsLogistics.Beds.InBed(patient)
-        && patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < 0.1f
-        && RoomOf(sub, clinical, patient) is { } room && patient.CurrentHull != room;
+        patient.Submarine is { } sub && sub == Submarine.MainSub && ShouldCarry(patient, TargetRoom(sub, patient, clinical));
+
+    /// <summary>Operated on this round and still unconscious: after the surgery he goes to the reanimation, to be watched.</summary>
+    private static readonly HashSet<int> postOp = new();
+
+    internal static void OperatedOn(Character patient) => postOp.Add(patient.ID);
+
+    /// <summary>Where he should lie: after an operation — the reanimation; otherwise the room of what he needs.</summary>
+    private static Hull? TargetRoom(Submarine sub, Character patient, MedicRole clinical) =>
+        postOp.Contains(patient.ID) && clinical != MedicRole.Surgeon && Named(sub, ResusRoom) is { } resus ? resus : RoomOf(sub, clinical, patient);
+
+    /// <summary>
+    /// Whether to carry him (or lay him down): unconscious, his heart going (a stopped heart is pumped where he lies — in the surgery too,
+    /// the reanimator comes to him), and either not in that room yet, or there on the floor with a free bed. Once on a bed he stays — only
+    /// the operated is taken on to the reanimation — so a reading wavering between two trades does not carry him back and forth.
+    /// </summary>
+    internal static bool ShouldCarry(Character patient, Hull? room)
+    {
+        if (!patient.IsIncapacitated) { postOp.Remove(patient.ID); return false; }
+        if (room is null || patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) >= 0.1f) return false;
+        if (NtcsLogistics.Beds.InBed(patient))
+            return postOp.Contains(patient.ID) && patient.CurrentHull != room && patient.Submarine is { } sub && room == Named(sub, ResusRoom);
+        return patient.CurrentHull != room || NtcsLogistics.Beds.FreeIn(room) is not null;
+    }
 
     private static Hull? RoomOf(Submarine sub, MedicRole need, Character anyone) => (need switch
     {
@@ -252,10 +273,10 @@ internal static class MedicTeam
     internal static Hull? RoomFor(Character medic, Character patient, bool surgery, RoundCoordinator? round)
     {
         if (Submarine.MainSub is not { } sub) return null;
-        // By what the patient needs, whoever carries him: the traumatologist brings the stopped heart to the reanimation.
+        // By what the patient needs, whoever carries him; after an operation, the reanimation.
         var need = surgery ? MedicRole.Surgeon
             : round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
-        return RoomOf(sub, need, medic);
+        return TargetRoom(sub, patient, need);
     }
 
     /// <summary>For a helper dragging someone without a medic: the reanimation for one with a stopped heart or no breath, else the trauma room, else the medbay.</summary>
@@ -264,11 +285,12 @@ internal static class MedicTeam
         if (Submarine.MainSub is not { } sub) return null;
         var round = Runtime.Round;
         var need = round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
-        return RoomOf(sub, need, patient);
+        return TargetRoom(sub, patient, need);
     }
 
     internal static void Reset()
     {
+        postOp.Clear();
         roles.Clear();
         signatures.Clear();
         catalogs.Clear();
