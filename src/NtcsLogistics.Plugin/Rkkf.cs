@@ -24,6 +24,17 @@ internal static class Rkkf
     internal const float SpawnInterval = 600;
     /// <summary>Chance that a crossing gets the Coalition patrol instead of an RKKF sub.</summary>
     internal const double PatrolChance = 0.5;
+    /// <summary>Chance that a crossing gets the lone U-Boat Shuttle instead of any other sub (only with its Workshop package enabled).</summary>
+    internal const double UBoatChance = 0.5;
+    private const string UBoatPackage = "3465125744";
+
+    /// <summary>
+    /// The U-Boat Shuttle's visit — only when its Workshop package (another author's sub, not copied into this mod) is enabled: in
+    /// multiplayer the server's enabled packages are the ones every player downloads, so nobody joins without the sub file.
+    /// </summary>
+    internal static MissionPrefab? UBoat() =>
+        ContentPackageManager.EnabledPackages.All.Any(p => p.UgcId.TryUnwrap(out var id) && id.StringRepresentation == UBoatPackage)
+            ? MissionPrefab.Prefabs.FirstOrDefault(m => m.Identifier == "rkkfuboat") : null;
     /// <summary>Has the patrol ever come out in this campaign (kept with the campaign)? The first crossing gets it for sure.</summary>
     internal static bool PatrolSeen;
     /// <summary>When the patrol comes out on this level (2–6 minutes in).</summary>
@@ -174,11 +185,13 @@ internal static class Rkkf
         var biome = BiomeIndex(route.Biome?.Identifier, route.Difficulty);
         var patrol = PatrolOf(patrols, holder, biome);
         var patrolFaction = patrol is null ? "coalition" : FactionOf(patrol);
-        if (prefabs.Count == 0 && patrol is null) return;
-        if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || patrols.Contains(drawn)))
+        var uboat = UBoat();
+        if (prefabs.Count == 0 && patrol is null && uboat is null) return;
+        if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || patrols.Contains(drawn) || drawn == uboat))
         {
             drawnFor = (here, next);
-            drawn = Draw(prefabs, patrols, patrol, patrolFaction, biome);
+            drawn = Draw(prefabs, patrols, patrol, patrolFaction, biome, uboat);
+            if (drawn is null) return;
         }
         foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
         {
@@ -265,7 +278,8 @@ internal static class Rkkf
     /// the separatists' Kapsul-56B or the RKKF's Komarik. After that: the route holder's patrol on half the crossings (always when
     /// someone it hunts is aboard), else an RKKF sub by the biome's weights (the Komarik for sure when the Profsoyuz called it).
     /// </summary>
-    private static MissionPrefab? Draw(List<MissionPrefab> prefabs, List<MissionPrefab> patrols, MissionPrefab? patrol, string patrolFaction, int biome)
+    private static MissionPrefab? Draw(List<MissionPrefab> prefabs, List<MissionPrefab> patrols, MissionPrefab? patrol, string patrolFaction, int biome,
+        MissionPrefab? uboat = null)
     {
         var komarik = prefabs.FirstOrDefault(p => p.Identifier == "rkkfkomarik");
         if (!PatrolSeen)
@@ -281,6 +295,8 @@ internal static class Rkkf
         }
         var hunted = Wanted.AnyWanted(patrolFaction, Wanted.Hunted);
         if (UnionCalled && komarik is not null && !hunted) return komarik;
+        // The lone U-Boat on half the crossings, instead of anyone else (not when the route's patrol is hunting one of us).
+        if (uboat is not null && !hunted && random.NextDouble() < UBoatChance) return uboat;
         var takePatrol = patrol is not null && (prefabs.Count == 0 || hunted || random.NextDouble() < PatrolChance);
         return takePatrol ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
     }
@@ -369,7 +385,9 @@ internal static class Rkkf
             var biome = BiomeIndex(null, difficulty);
             var holder = random.Next(2) == 0 ? "separatists" : "coalition";
             var patrol = PatrolOf(patrols, holder, biome);
-            var pick = patrol is not null && random.NextDouble() < PatrolChance ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
+            var uboat = UBoat();
+            var pick = uboat is not null && random.NextDouble() < UBoatChance ? uboat
+                : patrol is not null && random.NextDouble() < PatrolChance ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
             if (pick is null) return;
             Add(mode, pick);
             Log($"режим миссий: на уровень добавлена подлодка ({pick.Identifier}), биом {biome + 1}", Color.LightBlue);
@@ -550,6 +568,7 @@ internal static class Rkkf
             "rkkfseimanus" => new SeimanusVisit(mission, print),
             "rkkflegat" => new LegatVisit(mission, print),
             "rkkfprofsoyuz" => new ProfsoyuzVisit(mission, print),
+            "rkkfuboat" => new UBoatVisit(mission, print),
             _ => null,
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
@@ -1487,6 +1506,82 @@ internal sealed class ZhucharaVisit : RkkfVisit
             cmd.Report($"«{Name}», код {Ustav.Code(Sub)} подтверждаю. Проход разрешаю.", delay: 5,
                 identifier: "ntcslogistics.rkkfpass".ToIdentifier(), minDurationBetweenSimilar: 30);
         Print($"РККФ: «{Name}» вышел на связь — {State}", Color.LightBlue);
+    }
+}
+
+/// <summary>
+/// U-Boat Shuttle: one man aboard, passing through. Out by the start outpost, along the main passage and away past the far end; no
+/// docking, no business, no guns. He greets us on the radio as he comes within 80 m and again every 75 s while we are close (four
+/// greetings, in turn), and says goodbye when he leaves us behind. Attacked at war — he answers as the others do.
+/// </summary>
+internal sealed class UBoatVisit : RkkfVisit
+{
+    private bool war, farewell;
+    private int hails;
+    private double lastHail = double.MinValue, started;
+    private const float GreetRange = 8000;
+
+    internal UBoatVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
+
+    internal override string State => war ? "атакует" : "идёт транзитом через уровень";
+    internal override bool HoldsUs => false;
+    internal override string Who => $"челнок РККФ «{Name}»";
+
+    protected override bool Place()
+    {
+        if (Submarine.MainSub is null) return false;
+        var start = Rkkf.StartPoint();
+        Sub.SetPosition(start);
+        CrewOrdersOff();
+        started = Timing.TotalTime;
+        if (StartWar()) { war = true; return true; }
+        Travel(Rkkf.Road(start, Rkkf.OnPath(Rkkf.EndOfLevel())));
+        return true;
+    }
+
+    internal override void OnOffended()
+    {
+        if (Rkkf.Current != Rkkf.Stance.War || war) return;
+        Say("attacked");
+        TurnHostile();
+        war = true;
+    }
+
+    internal override void Update(float deltaTime)
+    {
+        if (Submarine.MainSub is not { } us) { Hide(); return; }
+        if (Crew.All(c => c.IsDead || c.Removed)) { AutoBeacon(); Done = true; return; }
+        if (war) { War(us); return; }
+        CrewOrdersOff();
+        Greet(us);
+        if (Emergency(us)) return;
+        if (Travel() || Timing.TotalTime - started > 1200) Depart();
+    }
+
+    private void Greet(Submarine us)
+    {
+        var near = Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < GreetRange + us.Borders.Width / 2f;
+        var now = Timing.TotalTime;
+        if (near && now - lastHail > 75)
+        {
+            lastHail = now;
+            Say($"uboat_hail_{hails % 4}", Ustav.CallSign(us), Name);
+            if (hails == 0)
+            {
+                if (OurCommander is { } cmd)
+                    cmd.Report($"«{Name}», слышу вас. Проход разрешаю, счастливого пути.", delay: 5,
+                        identifier: "ntcslogistics.uboatpass".ToIdentifier(), minDurationBetweenSimilar: 30);
+                Print($"РККФ: «{Name}» вышел на связь — {State}", Color.LightBlue);
+            }
+            hails++;
+            return;
+        }
+        // Left us behind after greeting: goodbye, once.
+        if (!near && hails > 0 && !farewell && Vector2.Distance(Sub.WorldPosition, us.WorldPosition) > GreetRange * 1.6f)
+        {
+            farewell = true;
+            Say("uboat_bye", Ustav.CallSign(us));
+        }
     }
 }
 

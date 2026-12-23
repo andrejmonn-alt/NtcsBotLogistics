@@ -461,4 +461,48 @@
     <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
+  <!--
+    U-Boat Shuttle — одиночный челнок РККФ (сама подлодка — из мода Мастерской «U-Boat Shuttle», 3465125744: в мод не копируется,
+    берётся оттуда, мод должен быть включён). Один человек на борту; проходит через весь уровень по главному проходу и уходит за
+    дальний край, по пути часто здоровается по рации. Ни стыковки, ни дел. Половина переходов — он вместо любой другой подлодки.
+    Not tagged rkkfencounter: the plugin draws it on its own (Rkkf.UBoatChance), only when that package is enabled.
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="rkkfuboat"
+    tags="rkkf,rkkfsub,rkkfuboat"
+    faction="rkkf"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Transport"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir:3465125744%/U-Boat Shuttle.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="rkkfcaptain" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="rkkfcaptain">
+        <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="200,30,30"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
 </Missions>

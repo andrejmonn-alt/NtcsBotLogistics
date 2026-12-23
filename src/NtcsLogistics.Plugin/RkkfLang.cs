@@ -232,6 +232,36 @@ internal static class RkkfLang
             "Badanie zakończone. Płyniemy dalej.",
             "Даследаванне завершана. Працягваем рух.",
             "Untersuchung abgeschlossen. Wir setzen die Fahrt fort."],
+        ["uboat_hail_0"] = [
+            "Подлодка «{0}», говорит челнок РККФ «{1}». Иду один, транзитом через ваш участок. Привет экипажу!",
+            "Povandeninis laive „{0}“, kalba RKKF šaudyklė „{1}“. Plaukiu vienas, tranzitu per jūsų ruožą. Linkėjimai įgulai!",
+            "Okręt „{0}”, mówi wahadłowiec RKKF „{1}”. Płynę sam, tranzytem przez wasz odcinek. Pozdrowienia dla załogi!",
+            "Падлодка «{0}», гаворыць чоўн РККФ «{1}». Іду адзін, транзітам праз ваш участак. Прывітанне экіпажу!",
+            "U-Boot „{0}“, hier Pendelboot der RKKF „{1}“. Ich fahre allein, im Transit durch euren Abschnitt. Grüße an die Besatzung!"],
+        ["uboat_hail_1"] = [
+            "«{0}», это снова «{1}». Вижу вас на сонаре — красиво идёте. Держитесь там!",
+            "„{0}“, vėl „{1}“. Matau jus sonare — gražiai plaukiate. Laikykitės!",
+            "„{0}”, znowu „{1}”. Widzę was na sonarze — ładnie płyniecie. Trzymajcie się!",
+            "«{0}», гэта зноў «{1}». Бачу вас на сонары — прыгожа ідзяце. Трымайцеся!",
+            "„{0}“, hier wieder „{1}“. Ich sehe euch auf dem Sonar — schön unterwegs. Haltet durch!"],
+        ["uboat_hail_2"] = [
+            "«{0}», «{1}» на связи. Одному тут тихо, хоть с вами поговорю. Как у вас — всё живы?",
+            "„{0}“, „{1}“ ryšyje. Vienam čia tylu, bent su jumis pasikalbėsiu. Kaip jūs — visi gyvi?",
+            "„{0}”, „{1}” na łączności. Samemu tu cicho, choć z wami pogadam. Jak u was — wszyscy cali?",
+            "«{0}», «{1}» на сувязі. Аднаму тут ціха, хоць з вамі пагавару. Як у вас — усе жывыя?",
+            "„{0}“, „{1}“ auf Empfang. Allein ist es still hier, ich rede wenigstens mit euch. Wie steht's — alle am Leben?"],
+        ["uboat_hail_3"] = [
+            "«{0}», от «{1}» — салют! Тварей по курсу не видел, но вы смотрите в оба.",
+            "„{0}“, nuo „{1}“ — saliutas! Padarų kurse nemačiau, bet jūs žiūrėkite atidžiai.",
+            "„{0}”, od „{1}” — salut! Potworów na kursie nie widziałem, ale miejcie oczy szeroko otwarte.",
+            "«{0}», ад «{1}» — салют! Пачвар па курсе не бачыў, але вы глядзіце ў абодва.",
+            "„{0}“, von „{1}“ — Gruß! Keine Kreaturen auf Kurs gesehen, aber haltet die Augen offen."],
+        ["uboat_bye"] = [
+            "«{0}», ухожу дальше. Попутной воды, товарищи!",
+            "„{0}“, plaukiu toliau. Geros kelionės, draugai!",
+            "„{0}”, płynę dalej. Pomyślnej wody, towarzysze!",
+            "«{0}», іду далей. Спадарожнай вады, таварышы!",
+            "„{0}“, ich fahre weiter. Gute Fahrt, Genossen!"],
         ["hail_research"] = [
             "Подлодка «{0}», я исследовательская подлодка РККФ «{1}», код {2}. Следуем по исследовательскому заданию. Стыковка не требуется.",
             "Povandeninis laive „{0}“, čia RKKF tyrimų povandeninis laivas „{1}“, kodas {2}. Vykdome tyrimų užduotį. Švartuotis nereikia.",
