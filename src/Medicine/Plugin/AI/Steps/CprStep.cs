@@ -49,6 +49,7 @@ internal sealed class CprStep : IStepHandler
         }
         if (ctx.Medic.SelectedCharacter != ctx.Patient) ctx.Medic.SelectCharacter(ctx.Patient);
         ctx.Medic.AnimController.Anim = AnimController.Animation.CPR;
+        NtcsLogistics.MedTalk.Treated(ctx.Medic, "cpr");
         return StepResult.Running();
     }
 

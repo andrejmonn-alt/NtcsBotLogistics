@@ -127,6 +127,9 @@ internal sealed class RoundCoordinator
     /// <summary>Patient → his assistants and the trade each came for (the reanimator, the traumatologist), beside the owner.</summary>
     private Dictionary<int, List<(int Medic, MedicRole Trade)>> assists = new();
 
+    /// <summary>Patients on the board (assessed this round).</summary>
+    internal IEnumerable<int> BoardIds => board.Keys;
+
     internal bool IsAssistant(int medicId, int patientId) => assists.TryGetValue(patientId, out var list) && list.Any(a => a.Medic == medicId);
 
     internal MedicRole AssistTrade(int medicId, int patientId) =>
@@ -157,8 +160,11 @@ internal sealed class RoundCoordinator
     {
         if (Entity.FindEntityByID((ushort)medicId) is not Character medic || medicId == patientId || !DutyReader.IsMedicByJob(medic)) return 0;
         var role = MedicTeam.Of(medicId);
-        if (role == MedicRole.All || AssessmentOf(patientId) is not { } a) return 0;
-        return (role & MedicTeam.NeedOf(a, ActiveCatalog)) != 0 ? 0 : WrongTradePenalty;
+        if (role == MedicRole.All || AssessmentOf(patientId) is not { } a || Entity.FindEntityByID((ushort)patientId) is not Character patient) return 0;
+        var need = MedicTeam.DispatchNeed(patient, a, ActiveCatalog);
+        if ((role & need) != 0) return 0;
+        // The reanimator runs to a light case when the traumatologist is busy; the surgeon only when nobody else is free.
+        return role.HasFlag(MedicRole.Resus) || role.HasFlag(MedicRole.Trauma) ? WrongTradePenalty : WrongTradePenalty + 1000;
     }
 
     /// <summary>

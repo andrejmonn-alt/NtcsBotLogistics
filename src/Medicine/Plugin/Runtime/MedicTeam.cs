@@ -16,8 +16,10 @@ internal enum MedicRole { None = 0, Resus = 1, Surgeon = 2, Trauma = 4, All = Re
 /// <item>two — the more skilled is surgeon and traumatologist, the other reanimator and traumatologist;</item>
 /// <item>three — surgeon (the most skilled), reanimator, traumatologist; a fourth and fifth — traumatologist, then reanimator.</item>
 /// </list>
-/// The reanimator keeps the heart, the breath and the blood (CPR, defibrillator, adrenaline, BVM, transfusion, needle); the surgeon
-/// operates; the traumatologist takes everything else (bleeding, wounds, fractures, burns, pain). Dispatch spreads the medics over the
+/// The reanimator keeps the heart, the breath and the blood (CPR, defibrillator, adrenaline, BVM, transfusion, needle) and runs to a light
+/// case when the traumatologist is busy; the surgeon operates, and takes other work only when nobody else is free — dropping it the moment
+/// an operation waits; the traumatologist carries everyone to the room he needs and takes everything else (bleeding, wounds, fractures,
+/// burns, pain). A patient of another trade is handed over to a free medic of it (<c>AcquireStep.Handover</c>). Dispatch spreads the medics over the
 /// patients first — each to the one whose trade he holds; only a medic left with nobody of his own joins another for his part, and only
 /// at a patient in danger (<see cref="RoundCoordinator"/>'s assists), so the surgeon is not torn from the table by every stop of the
 /// heart. A patient as bad or worse with nobody takes that spare hand away at once. Each trade has its room where the sub has one (a hull named
@@ -153,6 +155,66 @@ internal static class MedicTeam
         return MedicRole.Trauma;
     }
 
+    /// <summary>
+    /// The trade dispatch calls for: the heart stopped — the reanimator; an operation — the surgeon; lying unconscious outside the room he
+    /// needs — the traumatologist, who carries everyone; then what the injuries call for.
+    /// </summary>
+    internal static MedicRole DispatchNeed(Character patient, Assessment assessment, Catalog catalog)
+    {
+        var clinical = NeedOf(assessment, catalog);
+        if (clinical == MedicRole.Surgeon) return clinical;
+        if (clinical == MedicRole.Resus && assessment.Findings.Any(f => f.Threat >= TreatmentSelector.ImmediateThreat && ResusConditions.Contains(f.ConditionId))) return clinical;
+        return NeedsCarrying(patient, clinical) ? MedicRole.Trauma : clinical;
+    }
+
+    /// <summary>Unconscious, heart going, not on a bed, not yet in the room of the trade he needs (where the sub has such a room).</summary>
+    private static bool NeedsCarrying(Character patient, MedicRole clinical) =>
+        patient.IsIncapacitated && patient.Submarine is { } sub && sub == Submarine.MainSub && !NtcsLogistics.Beds.InBed(patient)
+        && patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < 0.1f
+        && RoomOf(sub, clinical, patient) is { } room && patient.CurrentHull != room;
+
+    private static Hull? RoomOf(Submarine sub, MedicRole need, Character anyone) => (need switch
+    {
+        MedicRole.Surgeon => Named(sub, SurgeryRoom),
+        MedicRole.Resus => Named(sub, ResusRoom),
+        _ => Named(sub, TraumaRoom),
+    }) ?? NtcsLogistics.Logistics.FindMedbay(anyone);
+
+    /// <summary>A medic of this trade, on duty, with no patient of his own, who could take this one.</summary>
+    internal static Character? FreeOf(MedicRole trade, Character medic, Character patient, RoundCoordinator round)
+    {
+        var team = RoundCoordinator.CareTeam(medic);
+        var owners = round.Assignments.Where(a => a.Key != a.Value).Select(a => a.Value).ToHashSet();
+        return Character.CharacterList.FirstOrDefault(c => c != medic && c != patient && !c.IsDead && !c.Removed && !c.IsIncapacitated && c.IsBot
+            && DutyReader.IsMedicByJob(c) && RoundCoordinator.CareTeam(c) == team && Has(c.ID, trade) && Of(c.ID) != MedicRole.All
+            && !owners.Contains(c.ID) && round.AssessmentOf(c.ID)?.Category is not TriageCategory.Immediate
+            && !round.Failures.Has(FailureMemory.Unreachable(c.ID, patient.ID), RoundCoordinator.Now)
+            && !round.Failures.Has(FailureMemory.Expired(c.ID, patient.ID), RoundCoordinator.Now));
+    }
+
+    /// <summary>
+    /// A patient elsewhere waiting for this medic's own trade with nobody of it beside him: an operation nobody performs (for a surgeon),
+    /// a stopped heart nobody of the reanimation keeps (for a reanimator).
+    /// </summary>
+    internal static Character? PrimaryWaiting(Character medic, RoundCoordinator round)
+    {
+        var role = Of(medic.ID);
+        var team = RoundCoordinator.CareTeam(medic);
+        foreach (var id in round.BoardIds.ToList())
+        {
+            if (Entity.FindEntityByID((ushort)id) is not Character p || p.IsDead || p == medic || RoundCoordinator.CareTeam(p) != team) continue;
+            if (round.AssessmentOf(id) is not { } a || a.Category == TriageCategory.None) continue;
+            var owner = round.AssignedMedic(id);
+            if (owner == medic.ID) continue;
+            var need = DispatchNeed(p, a, round.ActiveCatalog);
+            var ownerHolds = owner is { } o && o != id && Has(o, need);
+            if (need == MedicRole.Surgeon && role.HasFlag(MedicRole.Surgeon) && !ownerHolds && !(owner is { } op && round.Operating(op))) return p;
+            if (need == MedicRole.Resus && role.HasFlag(MedicRole.Resus) && a.Category == TriageCategory.Immediate && !ownerHolds
+                && (round.AssistedAt(p) & MedicRole.Resus) == 0) return p;
+        }
+        return null;
+    }
+
     /// <summary>Whether the patient has work of this trade (for an assistant): the reanimator for a real threat, the traumatologist for any of his.</summary>
     internal static bool HasWork(Assessment assessment, Catalog catalog, MedicRole trade) => trade switch
     {
@@ -190,17 +252,10 @@ internal static class MedicTeam
     internal static Hull? RoomFor(Character medic, Character patient, bool surgery, RoundCoordinator? round)
     {
         if (Submarine.MainSub is not { } sub) return null;
-        var role = Of(medic.ID);
+        // By what the patient needs, whoever carries him: the traumatologist brings the stopped heart to the reanimation.
         var need = surgery ? MedicRole.Surgeon
             : round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
-        if ((role & need) == 0) need = role.HasFlag(MedicRole.Surgeon) && surgery ? MedicRole.Surgeon : role.HasFlag(MedicRole.Resus) ? MedicRole.Resus : MedicRole.Trauma;
-        var room = need switch
-        {
-            MedicRole.Surgeon => Named(sub, SurgeryRoom),
-            MedicRole.Resus => Named(sub, ResusRoom),
-            _ => Named(sub, TraumaRoom),
-        };
-        return room ?? NtcsLogistics.Logistics.FindMedbay(medic);
+        return RoomOf(sub, need, medic);
     }
 
     /// <summary>For a helper dragging someone without a medic: the reanimation for one with a stopped heart or no breath, else the trauma room, else the medbay.</summary>
@@ -209,8 +264,7 @@ internal static class MedicTeam
         if (Submarine.MainSub is not { } sub) return null;
         var round = Runtime.Round;
         var need = round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
-        return (need == MedicRole.Resus ? Named(sub, ResusRoom) : need == MedicRole.Surgeon ? Named(sub, SurgeryRoom) : Named(sub, TraumaRoom))
-            ?? NtcsLogistics.Logistics.FindMedbay(patient);
+        return RoomOf(sub, need, patient);
     }
 
     internal static void Reset()

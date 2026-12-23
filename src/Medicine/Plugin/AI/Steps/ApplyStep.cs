@@ -55,6 +55,7 @@ internal sealed class ApplyStep : IStepHandler
         item!.ApplyTreatment(ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, chosen.Site));
         ctx.Round.ExpectEvidence(new PendingEvidence(session.AttemptId.Value, session.Key, chosen, before, ctx.Now, chargeBefore));
         ctx.Round.RequestRefresh(ctx.Patient.ID);
+        NtcsLogistics.MedTalk.Treated(ctx.Medic, chosen.Intervention.Id);
         return StepResult.Advance(SessionStep.Verify, $"applied {chosen.Intervention.Id} on {chosen.Site}");
     }
 

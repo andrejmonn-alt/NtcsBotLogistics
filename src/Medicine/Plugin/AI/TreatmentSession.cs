@@ -65,6 +65,9 @@ internal sealed class TreatmentSession(AssignmentKey key)
 
     internal int CprPumps;
 
+    /// <summary>NTCS Bot Logistics: next look at whether the patient belongs to another medic's trade.</summary>
+    internal double NextHandoverCheck;
+
     /// <summary>Surgery in progress; survives mid-surgery trips to first aid (the lock persists).</summary>
     internal SurgeryState? Surgery;
 

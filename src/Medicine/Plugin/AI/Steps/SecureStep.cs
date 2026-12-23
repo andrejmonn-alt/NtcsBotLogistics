@@ -288,6 +288,8 @@ internal sealed class SecureStep : IStepHandler
     {
         // Far from the players the rescuer is in simplified physics and cannot drag: full physics until leaving the step.
         FullPhysics.Hold(ctx.Medic);
+        // NTCS Bot Logistics: lying on a bed that holds him — off the bed first, or he cannot be carried.
+        if (NtcsLogistics.Beds.InBed(ctx.Patient)) NtcsLogistics.Beds.Release(ctx.Patient);
         var session = ctx.Session;
         // Before starting, the medic enters the patient's hull: "go to the safe hull" finishes as soon as the medic is
         // inside, and from outside the door the drag ended immediately, without moving the patient.
@@ -343,11 +345,35 @@ internal sealed class SecureStep : IStepHandler
         }
         if (drag != ChildState.Running)
         {
+            // NTCS Bot Logistics: brought into the room unconscious — onto a free bed there, so he does not lie on the floor.
+            if (safeHull == ctx.Patient.CurrentHull && LayOnBed(ctx, safeHull) is { } laying) return laying;
             // Arrived but the patient did not come along: no more carrying to the medbay for a while, treat him here.
             if (safeHull != ctx.Patient.CurrentHull && safeHull == MedicTeam.RoomFor(ctx.Medic, ctx.Patient, false, ctx.Round)) GiveUpMedbay(ctx.Patient);
             session.SafeHullId = ctx.Patient.CurrentHull?.ID;
         }
         return StepResult.Running();
+    }
+
+    /// <summary>
+    /// NTCS Bot Logistics: lays an unconscious patient on a free bed (or operating table) of the room: walks there still dragging him and
+    /// selects the bed, which takes him in (<see cref="NtcsLogistics.Beds"/>). <c>null</c> when done or when there is no bed.
+    /// </summary>
+    private static StepResult? LayOnBed(StepContext ctx, Hull room)
+    {
+        var patient = ctx.Patient;
+        if (!Incapacitated(patient) || NtcsLogistics.Beds.InBed(patient) || NtcsLogistics.Beds.FreeIn(room) is not { } bed) return null;
+        if (ctx.Medic.SelectedCharacter != patient)
+        {
+            if (!ctx.Medic.CanInteractWith(patient)) return null;
+            ctx.Medic.SelectCharacter(patient);
+        }
+        var walk = ctx.RunChild($"goto-bed:{bed.ID}", () => new AIObjectiveGoTo(bed, ctx.Medic, ctx.Manager, repeat: false,
+            getDivingGearIfNeeded: false, ctx.PriorityModifier, minimumCloseEnoughDistance: 100));
+        if (walk == ChildState.Running) return StepResult.Running();
+        if (walk == ChildState.Completed) bed.GetComponent<Barotrauma.Items.Components.Controller>()?.Select(ctx.Medic);
+        ctx.Medic.DeselectCharacter();
+        ctx.Round.Trace.Add(ctx.Medic.ID, patient.ID, NtcsLogistics.Beds.InBed(patient) ? $"laid on {bed.Name} in {room.DisplayName}" : $"could not lay on {bed.Name}");
+        return null;
     }
 
     /// <summary>Air to breathe without a suit: no lethal pressure, no fire, oxygen at 30% or above (the base game's cutoff) and head out of the water.</summary>

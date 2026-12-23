@@ -35,6 +35,7 @@ internal sealed class AcquireStep : IStepHandler
     public StepResult Tick(StepContext ctx)
     {
         var session = ctx.Session;
+        if (session.Current is null && Handover(ctx) is { } handover) return handover;
         // Checked every cycle, not only on arrival: the patient may pass out or the hull may worsen during treatment.
         // The site is checked again every 15 s (water may rise); the suit, whenever the tank runs out (e.g. during a long CPR).
         if (!ctx.Assist && SecureStep.Due(ctx)) return StepResult.Advance(SessionStep.Secure, "secure the patient");
@@ -79,6 +80,46 @@ internal sealed class AcquireStep : IStepHandler
         ctx.Round.LastSelection[ctx.Patient.ID] = selection;
         return selection;
     }
+
+    /// <summary>
+    /// NTCS Bot Logistics, the medical team: a patient of another trade goes to a free medic of it (the traumatologist carries, the
+    /// reanimator resuscitates, the surgeon operates); and a medic doing someone else's work drops it when work of his own trade waits
+    /// elsewhere with nobody of it there. Never with a threat to life in hand: first that, then the handing over.
+    /// </summary>
+    private static StepResult? Handover(StepContext ctx)
+    {
+        if (ctx.Assist || ctx.Patient == ctx.Medic || !DutyReader.IsMedicByJob(ctx.Medic) || ctx.Now < ctx.Session.NextHandoverCheck) return null;
+        ctx.Session.NextHandoverCheck = ctx.Now + 2;
+        var role = MedicTeam.Of(ctx.Medic.ID);
+        if (role == MedicRole.All || ctx.Round.AssessmentOf(ctx.Patient.ID) is not { } assessment || ctx.Session.Surgery is not null) return null;
+        if (assessment.Findings.Any(f => f.Threat >= TreatmentSelector.ImmediateThreat)) return null;
+        var need = MedicTeam.DispatchNeed(ctx.Patient, assessment, ctx.Round.ActiveCatalog);
+        if ((role & need) != 0) return null;
+        if (MedicTeam.FreeOf(need, ctx.Medic, ctx.Patient, ctx.Round) is { } other)
+        {
+            ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 45);
+            NtcsLogistics.Ustav.Report(ctx.Medic, $"{Ranks(other)}, {ctx.Patient.Name} — {Job(need)}. Принимай.", NtcsLogistics.Channel.Medic,
+                identifier: $"ntcslogistics.handover2.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            return StepResult.Fail($"handed over to {other.Name} ({MedicTeam.Name(need)})");
+        }
+        if (MedicTeam.PrimaryWaiting(ctx.Medic, ctx.Round) is { } waiting)
+        {
+            ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 30);
+            NtcsLogistics.Ustav.Report(ctx.Medic, $"ухожу к {waiting.Name} — это моя работа. {ctx.Patient.Name}, держись, подойдут.", NtcsLogistics.Channel.Medic,
+                identifier: $"ntcslogistics.primary.{ctx.Medic.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            return StepResult.Fail($"left for his own trade: {waiting.Name}");
+        }
+        return null;
+    }
+
+    private static string Ranks(Character c) => c.Name;
+
+    private static string Job(MedicRole need) => need switch
+    {
+        MedicRole.Resus => "реанимация",
+        MedicRole.Surgeon => "на стол",
+        _ => "перенести и перевязать",
+    };
 
     /// <summary>Warns that the patient needs surgery when this bot will not operate (at most once every 120 s).</summary>
     private static void Escalate(StepContext ctx, Selection selection)
@@ -142,6 +183,7 @@ internal sealed class AcquireStep : IStepHandler
             // Whoever arrived cannot continue the open surgery: only closes (design §7.3).
             Closing = choice.CloseOnly ? "emergency closing" : null,
         };
+        if (!choice.CloseOnly) NtcsLogistics.MedTalk.SurgeryBegun(ctx.Medic, choice.Procedure.Id);
         ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery chosen: {choice.Procedure.Id} on {choice.Site} for {choice.Finding.ConditionId}"
             + (choice.CloseOnly ? ", close only" : choice.NeedsPropofol ? ", with propofol" : choice.NeedsAnalgesia ? ", with analgesia" : ""));
         return StepResult.Advance(SessionStep.Surgery, $"operate: {choice.Procedure.Id}");

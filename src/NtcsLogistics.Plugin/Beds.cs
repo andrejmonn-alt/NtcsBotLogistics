@@ -1,0 +1,61 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// Hospital beds as patients' beds. The outpost hospital bed (opdeco_hospitalbed) the game gives only to someone lying down by himself: an
+/// unconscious man put there is thrown off at once. On our sub its beds take a patient carried in — like Neurotrauma's operating table —
+/// and keep him while he is down (a conscious man gets up as before). Runs on the server and on every client alike, so both see him lying.
+/// Medics lay the unconscious they carried into their room on a free bed there (<see cref="NtcsBotAi.SecureStep"/>), and the surgeon
+/// uses a bed of the surgery as a table where there is no operating table.
+/// </summary>
+internal static class Beds
+{
+    private static float timer;
+    private static readonly HashSet<Item> prepared = new();
+
+    internal static bool IsBed(Item i) => i.Prefab.Identifier == "opdeco_hospitalbed" || i.HasTag("operatingtable".ToIdentifier());
+
+    internal static void Update(float deltaTime)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = 5;
+        prepared.RemoveWhere(i => i.Removed);
+        if (Submarine.MainSub is not { } sub) return;
+        foreach (var item in Item.ItemList)
+        {
+            if (item.Submarine != sub || item.Prefab.Identifier != "opdeco_hospitalbed" || prepared.Contains(item)) continue;
+            if (item.GetComponent<Controller>() is not { } bed) continue;
+            bed.AllowPuttingInOtherCharacters = true;
+            bed.ForceUserToStayAttached = true;
+            prepared.Add(item);
+        }
+    }
+
+    /// <summary>A free bed (or operating table) in this room: nobody lying in it.</summary>
+    internal static Item? FreeIn(Hull? hull) => hull is null ? null : Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == hull && IsBed(i)
+        && i.Condition > 0 && i.GetComponent<Controller>() is { User: null, AllowPuttingInOtherCharacters: true });
+
+    internal static bool InBed(Character c) => c.SelectedItem is { } i && IsBed(i);
+
+    /// <summary>
+    /// Takes a patient off his bed to carry him elsewhere (a fire, the surgery): the bed lets go for a moment — it stops holding him and he
+    /// is no longer on it — and takes patients again a few seconds later.
+    /// </summary>
+    internal static void Release(Character patient)
+    {
+        if (patient.SelectedItem is not { } bedItem || !IsBed(bedItem) || bedItem.GetComponent<Controller>() is not { } bed) return;
+        bed.ForceUserToStayAttached = false;
+        patient.SelectedItem = null;
+        prepared.Remove(bedItem);
+        timer = Math.Min(timer, 3);
+    }
+
+    internal static void Reset()
+    {
+        prepared.Clear();
+        timer = 0;
+    }
+}

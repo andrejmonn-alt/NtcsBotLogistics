@@ -46,6 +46,7 @@ internal sealed class Logistics
     /// <summary>Trading and blood donation happen once per stop at an outpost (= once per round).</summary>
     internal void OnRoundStarted()
     {
+        Beds.Reset();
         if (RunsAi) Barter.NewRound();
         if (RunsAi && Ledger.CheckCampaign())
             print(GameMain.GameSession?.Campaign is null ? "режим миссий — экипаж новый, память чистая" : "новая кампания — память экипажа о прошлой кампании стёрта", Color.LightGreen);
@@ -95,6 +96,7 @@ internal sealed class Logistics
 #if CLIENT
         Ustav.Alarm.Update();
 #endif
+        Beds.Update(deltaTime);
         if (!RunsAi) return;
         clock += deltaTime;
         { var t = Perf.Start(); Ustav.Pump(); Perf.Stop("устав", t); }

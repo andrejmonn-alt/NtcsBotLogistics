@@ -107,6 +107,7 @@ internal sealed class SurgeryStep : IStepHandler
             if (AcquireStep.Select(ctx).Chosen is { } urgent && urgent.Finding.Threat >= TreatmentSelector.ImmediateThreat)
             {
                 Deselect(ctx);
+                NtcsLogistics.MedTalk.SurgeryInterrupted(ctx.Medic);
                 return StepResult.Advance(SessionStep.Acquire, $"immediate threat during surgery: {urgent.Intervention.Id}");
             }
         }
@@ -147,7 +148,8 @@ internal sealed class SurgeryStep : IStepHandler
     {
         var patient = ctx.Patient;
         var table = patient.Submarine is not { } sub ? null : Item.ItemList
-            .Where(i => i.Submarine == sub && i.HasTag("operatingtable".ToIdentifier()) && i.Condition > 0
+            .Where(i => i.Submarine == sub && (i.HasTag("operatingtable".ToIdentifier())
+                    || NtcsLogistics.Beds.IsBed(i) && i.CurrentHull == MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round)) && i.Condition > 0
                 && i.GetComponent<Barotrauma.Items.Components.Controller>() is { } c && (c.User is null || c.User == patient))
             .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
         // NTCS Bot Logistics: with no operating table, the surgeon carries the patient to the surgery (the medbay where there is none).
@@ -163,6 +165,7 @@ internal sealed class SurgeryStep : IStepHandler
 
         state.TableSince ??= ctx.Now;
         FullPhysics.Hold(ctx.Medic);
+        if (NtcsLogistics.Beds.InBed(patient) && patient.SelectedItem != table) NtcsLogistics.Beds.Release(patient);
         if (ctx.Medic.SelectedCharacter != patient)
         {
             if (Approach(ctx) is { } moving) return moving;
@@ -328,6 +331,7 @@ internal sealed class SurgeryStep : IStepHandler
         state.ActedAt = ctx.Now;
         ctx.Round.RequestRefresh(ctx.Patient.ID);
         ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery: {step.Id} on {state.Site}");
+        NtcsLogistics.MedTalk.SurgeryStep(ctx.Medic, state.ProcedureId, step.Id);
         return StepResult.Running();
     }
 
@@ -449,6 +453,7 @@ internal sealed class SurgeryStep : IStepHandler
     private static StepResult Complete(StepContext ctx, SurgeryState state)
     {
         if (state.Acted) Speech.SurgeryDone(ctx.Medic, ctx.Patient);
+        if (state.Acted) NtcsLogistics.MedTalk.SurgeryDone(ctx.Medic);
         return Finish(ctx, $"surgery completed: {state.ProcedureId}");
     }
 
