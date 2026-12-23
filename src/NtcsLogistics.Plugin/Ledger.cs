@@ -65,9 +65,37 @@ internal static class Ledger
     internal static Action<string>? RequestHeard;
 
     private static Dictionary<Item, (Character Holder, Character? Patient)> held = new();
+    // Tester's fix: a second dictionary swapped with «held» each pass instead of a new one every time.
+    private static Dictionary<Item, (Character Holder, Character? Patient)> nextHeld = new();
     private static readonly Dictionary<string, float> heardAt = new();
-    private static readonly HashSet<Character> watched = new();
-    private static float timer;
+    // Tester's fix: the handler is kept so it can be taken off again (it stayed on every character: a leak on unload).
+    private static readonly Dictionary<Character, Character.OnAttackedHandler> watched = new();
+    private static float timer = 0.35f;
+    private static double nextLinePoll;
+
+    /// <summary>Takes the attack handlers off every character and forgets the round's tracking (round end and unload; tester's fix).</summary>
+    internal static void Shutdown()
+    {
+        foreach (var (character, handler) in watched)
+        {
+            try
+            {
+                if (character != null && !character.Removed) character.OnAttacked -= handler;
+            }
+            catch { /* closing */ }
+        }
+        watched.Clear();
+        countedDead.Clear();
+        collapse.Clear();
+        held.Clear();
+        nextHeld.Clear();
+        heardAt.Clear();
+        attackTrace.Clear();
+        idleTrace.Clear();
+        damageSeen.Clear();
+        ToStash.Clear();
+        nextLinePoll = 0.0;
+    }
 
     /// <summary>Clears the trip's records after the fines are counted at an outpost.</summary>
     internal static void NewTrip()
@@ -82,7 +110,10 @@ internal static class Ledger
         clock += deltaTime;
         timer -= deltaTime;
         if (timer > 0) return;
-        timer = 0.25f;
+        timer = 0.5f;
+        // The bots' recent lines (read by reflection) are polled every 2 s only (tester's fix).
+        var pollLines = clock >= nextLinePoll;
+        if (pollLines) nextLinePoll = clock + 2.0;
 
         // Medicines used up: in someone's inventory a moment ago, removed now.
         foreach (var (item, (holder, patientThen)) in held)
@@ -95,12 +126,20 @@ internal static class Ledger
             if (price > 0) TreatmentCost[patient.Name] = TreatmentCost.GetValueOrDefault(patient.Name) + price;
         }
 
-        var now = new Dictionary<Item, (Character Holder, Character? Patient)>();
-        foreach (var character in Character.CharacterList)
+        nextHeld.Clear();
+        var list = Character.CharacterList;
+        for (int i = 0; i < list.Count; i++)
         {
-            if (!character.IsHuman || !character.IsOurCrew() || character.Removed) continue;
+            var character = list[i];
+            if (character == null || !character.IsHuman || !character.IsOurCrew() || character.Removed) continue;
 
-            if (watched.Add(character)) character.OnAttacked += (attacker, result) => OnAttacked(character, attacker, result);
+            if (!watched.ContainsKey(character))
+            {
+                var captured = character;
+                Character.OnAttackedHandler handler = (attacker, result) => OnAttacked(captured, attacker, result);
+                watched[character] = handler;
+                character.OnAttacked += handler;
+            }
             TrackCollapse(character);
             PollAttackers(character);
             if (character.IsDead && countedDead.Add(character) && OnBoard(character))
@@ -115,7 +154,7 @@ internal static class Ledger
             }
             if (!character.IsDead && Blood.Strength(character, "drunk") > 10) Drunk.Add(character.Name);
 
-            if (character.IsBot && RecentLines?.GetValue(character) is Dictionary<Identifier, float> said)
+            if (pollLines && character.IsBot && RecentLines?.GetValue(character) is Dictionary<Identifier, float> said)
             {
                 // The game keeps each line with the time it was said: a request counts once per time it is said.
                 foreach (var (line, at) in said)
@@ -133,7 +172,7 @@ internal static class Ledger
             if (character.Inventory is null) continue;
             foreach (var item in character.Inventory.AllItems)
             {
-                now[item] = (character, character.SelectedCharacter is { IsHuman: true } patient ? patient : null);
+                nextHeld[item] = (character, character.SelectedCharacter is { IsHuman: true } patient ? patient : null);
                 // In a player's hands a moment ago, in a medic bot's inventory now: handed over.
                 // Only a real handover counts: the player had the medic selected (his inventory open). A bot taking an item from a
                 // patient during treatment is not a sale.
@@ -148,8 +187,16 @@ internal static class Ledger
                 }
             }
         }
-        held = now;
-        watched.RemoveWhere(c => c.Removed);
+        (held, nextHeld) = (nextHeld, held);
+        nextHeld.Clear();
+        if (watched.Count > 0)
+        {
+            List<Character>? gone = null;
+            foreach (var c in watched.Keys)
+                if (c.Removed) (gone ??= new List<Character>()).Add(c);
+            if (gone != null)
+                for (int k = 0; k < gone.Count; k++) watched.Remove(gone[k]);
+        }
         countedDead.RemoveWhere(c => c.Removed);
     }
 

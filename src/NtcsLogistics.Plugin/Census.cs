@@ -69,7 +69,29 @@ internal static class Census
             .FirstOrDefault();
     }
 
-    private static bool IsOwnStock(Item item, Submarine sub) => SkipReason(item, sub) is null;
+    /// <summary>
+    /// Same answer as <see cref="SkipReason"/> being null, with the cheap checks first and no strings built (tester's fix: this runs
+    /// for every item in the world).
+    /// </summary>
+    private static bool IsOwnStock(Item item, Submarine sub)
+    {
+        if (item.Removed || item.Condition <= 0f) return false;
+        var where = item.Submarine;
+        if (where == null) return false;
+        if (where.Info is not { IsPlayer: true }) return false;
+        if (where != sub && !sub.IsConnectedTo(where)) return false;
+        if (item.GetRootInventoryOwner() is Character) return false;
+        if (item.Container is { } box)
+        {
+            if (box.GetComponent<Fabricator>() is { } fabricator && item.ParentInventory == fabricator.InputContainer?.Inventory) return false;
+            if (box.GetComponent<Deconstructor>() is { } deconstructor && item.ParentInventory == deconstructor.InputContainer?.Inventory) return false;
+        }
+        var missionIds = MissionItemIds();
+        if (missionIds.Count > 0 && missionIds.Contains(item.Prefab.Identifier.Value)) return false;
+        return true;
+    }
+
+    private static System.Reflection.PropertyInfo? spawnedResourcesProp;
 
     /// <summary>
     /// The crew's own mark ("inventory number"), saved with the item: put on everything the census has counted as stock and on
@@ -92,15 +114,29 @@ internal static class Census
     internal static IReadOnlySet<string> MissionItemIds()
     {
         var now = Environment.TickCount64;
-        if (now - missionItemsReadAt < 1000) return missionItemIds;
+        if (now - missionItemsReadAt < 5000) return missionItemIds;
         missionItemsReadAt = now;
-        // MineralMission is internal to the game, so its SpawnedResources is read by reflection.
-        missionItemIds = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
-            .Where(m => m.GetType().Name == "MineralMission")
-            .SelectMany(m => m.GetType().GetProperty("SpawnedResources")?.GetValue(m) as IEnumerable<List<Item>> ?? Enumerable.Empty<List<Item>>())
-            .SelectMany(list => list)
-            .Select(i => i.Prefab.Identifier.Value)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // MineralMission is internal to the game, so its SpawnedResources is read by reflection (the property looked up once).
+        var missions = GameMain.GameSession?.Missions;
+        if (missions == null)
+        {
+            missionItemIds.Clear();
+            return missionItemIds;
+        }
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in missions)
+        {
+            if (m.GetType().Name != "MineralMission") continue;
+            spawnedResourcesProp ??= m.GetType().GetProperty("SpawnedResources");
+            if (spawnedResourcesProp?.GetValue(m) is not IEnumerable<List<Item>> groups) continue;
+            foreach (var list in groups)
+            {
+                if (list == null) continue;
+                foreach (var i in list)
+                    if (i?.Prefab != null) ids.Add(i.Prefab.Identifier.Value);
+            }
+        }
+        missionItemIds = ids;
         return missionItemIds;
     }
 

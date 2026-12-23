@@ -47,8 +47,7 @@ internal static class Engineer
         Airlocks.Update(sub, print);
 
         // Refuelling first (one engineer does it): no fuel, no power for anything else.
-        var reactor = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Reactor>() is not null)
-            .Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null);
+        var reactor = SubCache.GetReactorContainer(sub);   // shared cache (tester's fix)
         AutoControl(sub, print);
         // A respected engineer: a free assistant or mechanic carries the rods for him (he stays at his repairs).
         var helper = Character.CharacterList.Any(e => e.HasJob("engineer") && e.IsOurCrew() && Esteem.Respected(e))

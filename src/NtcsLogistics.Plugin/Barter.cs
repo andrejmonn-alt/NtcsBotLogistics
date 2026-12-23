@@ -55,22 +55,39 @@ internal static class Barter
     internal static void Update(Action<string, Color?> print)
     {
         log = print;
-        Detentions();
-        if (proposals.Count > 0)
-        foreach (var (key, p) in proposals.ToList())
+        var now = Timing.TotalTime;
+        // Tester's fix: detentions are checked twice a second, and only while someone is detained; no list copies every frame.
+        if (detained.Count > 0 && now >= nextDetentionCheck)
         {
-            if (Timing.TotalTime < p.Until) continue;
-            proposals.Remove(key);
-            if (!p.Bot.IsDead) Say(p.Bot, P(NoDeal, p.Player.Name));
+            nextDetentionCheck = now + 0.5;
+            Detentions();
         }
-        if (pending.Count > 0)
-        foreach (var offer in pending.Where(p => Timing.TotalTime - p.At > 2).ToList())
+        if (proposals.Count > 0)
         {
-            pending.Remove(offer);
+            List<(ushort, ushort)>? due = null;
+            foreach (var (key, p) in proposals)
+                if (now >= p.Until) (due ??= new List<(ushort, ushort)>()).Add(key);
+            if (due != null)
+                for (int i = 0; i < due.Count; i++)
+                {
+                    var key = due[i];
+                    var p = proposals[key];
+                    proposals.Remove(key);
+                    if (!p.Bot.IsDead) Say(p.Bot, P(NoDeal, p.Player.Name));
+                }
+        }
+        if (pending.Count <= 0) return;
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            var offer = pending[i];
+            if (now - offer.At <= 2.0) continue;
+            pending.RemoveAt(i);
             try { Resolve(offer); }
             catch (Exception ex) { log($"мена: ошибка — {ex.GetType().Name}: {ex.Message}", Color.Red); }
         }
     }
+
+    private static double nextDetentionCheck;
 
     private static int Price(Item i)
     {

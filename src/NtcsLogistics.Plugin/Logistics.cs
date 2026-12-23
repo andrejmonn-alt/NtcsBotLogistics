@@ -12,8 +12,15 @@ namespace NtcsLogistics;
 /// </summary>
 internal sealed class Logistics
 {
-    private const float Interval = 5;
+    private const float Interval = 8;
     private const string MedicJob = "medicaldoctor";
+
+    // Tester's fixes: the stock policy is built once a round; the twelve heavy periodic systems take turns, two per frame, each
+    // getting the time that passed since its own last turn (instead of all of them every frame).
+    private StockPolicy? cachedPolicy;
+    private int rrCursor;
+    private const int PeriodicSlots = 12;
+    private readonly float[] slotDt = new float[PeriodicSlots];
 
     private readonly Action<string, Color?> print;
     private float timer = Interval;
@@ -61,7 +68,11 @@ internal sealed class Logistics
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();
         MedicChore.Bagged.RemoveWhere(c => c.Removed);
-        timer = Interval;
+        timer = 8.3f;
+        cachedPolicy = null;
+        SubCache.Invalidate();
+        Array.Clear(slotDt, 0, slotDt.Length);
+        rrCursor = 0;
         Visit.OnRoundStarted();
         Navigator.Reset();
         Security.Reset();
@@ -110,32 +121,39 @@ internal sealed class Logistics
         AutoPulse.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
-        { var t = Perf.Start(); Mechanic.Update(deltaTime, print); Perf.Stop("механики", t); }
-        { var t = Perf.Start(); Engineer.Update(deltaTime, print); Perf.Stop("инженеры", t); }
+        {
+            var t = Perf.Start();
+            for (int i = 0; i < PeriodicSlots; i++) slotDt[i] += deltaTime;
+            for (int j = 0; j < 2; j++)
+            {
+                var slot = rrCursor;
+                rrCursor = (rrCursor + 1) % PeriodicSlots;
+                var dt = slotDt[slot];
+                slotDt[slot] = 0f;
+                switch (slot)
+                {
+                    case 0: Mechanic.Update(dt, print); break;
+                    case 1: Engineer.Update(dt, print); break;
+                    case 2: Security.Update(dt, print); break;
+                    case 3: Guard.Update(dt, print); break;
+                    case 4: Esteem.Update(dt, print); break;
+                    case 5: Morale.Update(dt, print); break;
+                    case 6: Brig.Update(dt, print); Sleep.Update(dt); break;
+                    case 7: Suits.Update(dt, print); Outfit.Update(dt); break;
+                    case 8: Sickbay.Update(dt); Sobering.Update(dt, print); break;
+                    case 9: Readiness.Update(dt, print); Psychosis.Update(dt, print); break;
+                    case 10: Payroll.Update(dt, print); Treasury.Update(dt, print); Staffing.Update(dt, print); break;
+                    case 11: Music.Update(dt); Leisure.Update(dt, print); Shore.Update(dt, print); Tales.Update(dt, print); break;
+                }
+            }
+            Perf.Stop("периодика", t);
+        }
         { var t = Perf.Start(); Navigator.Update(deltaTime, print); Perf.Stop("штурман", t); }
-        { var t = Perf.Start(); Security.Update(deltaTime, print); Perf.Stop("СБ", t); }
         { var t = Perf.Start(); Captain.Update(deltaTime, print); Perf.Stop("капитан", t); }
-        { var t = Perf.Start(); Psychosis.Update(deltaTime, print); Perf.Stop("психоз", t); }
-        { var t = Perf.Start(); Readiness.Update(deltaTime, print); Perf.Stop("готовность", t); }
-        { var t = Perf.Start(); Suits.Update(deltaTime, print); Perf.Stop("скафандры", t); }
-        { var t = Perf.Start(); Payroll.Update(deltaTime, print); Perf.Stop("жалованье", t); }
-        { var t = Perf.Start(); Outfit.Update(deltaTime); Perf.Stop("форма", t); }
         { var t = Perf.Start(); Wanted.Update(deltaTime, print); Perf.Stop("розыск", t); }
         { var t = Perf.Start(); Rkkf.Update(deltaTime, print); Perf.Stop("РККФ", t); }
-        { var t = Perf.Start(); Treasury.Update(deltaTime, print); Perf.Stop("казна", t); }
         { var t = Perf.Start(); Storm.Update(deltaTime, print); Perf.Stop("штурм", t); }
-        { var t = Perf.Start(); Sickbay.Update(deltaTime); Perf.Stop("раненые", t); }
-        { var t = Perf.Start(); Sobering.Update(deltaTime, print); Perf.Stop("вытрезвитель", t); }
-        { var t = Perf.Start(); Brig.Update(deltaTime, print); Sleep.Update(deltaTime); Perf.Stop("гауптвахта", t); }
-        { var t = Perf.Start(); Guard.Update(deltaTime, print); Perf.Stop("строй", t); }
         { var t = Perf.Start(); Inspection.Update(deltaTime, print); Perf.Stop("досмотр", t); }
-        { var t = Perf.Start(); Staffing.Update(deltaTime, print); Perf.Stop("штат", t); }
-        { var t = Perf.Start(); Music.Update(deltaTime); Perf.Stop("музыка", t); }
-        { var t = Perf.Start(); Leisure.Update(deltaTime, print); Perf.Stop("досуг", t); }
-        { var t = Perf.Start(); Shore.Update(deltaTime, print); Perf.Stop("берег", t); }
-        { var t = Perf.Start(); Tales.Update(deltaTime, print); Perf.Stop("байки", t); }
-        { var t = Perf.Start(); Morale.Update(deltaTime, print); Perf.Stop("мораль", t); }
-        { var t = Perf.Start(); Esteem.Update(deltaTime, print); Perf.Stop("репутация", t); }
         { var t = Perf.Start(); Visit.Update(deltaTime, VisitContext); Perf.Stop("стоянка", t); }
         { var t = Perf.Start(); Duty(deltaTime); Perf.Stop("дежурство", t); }
 
@@ -159,7 +177,7 @@ internal sealed class Logistics
         if (stock is null) return (false, "нет подлодки");
         var recipes = GameRecipes.Load();
         var allSalvage = GameSalvage.Load();
-        var policy = GamePolicy.Load(recipes, allSalvage);
+        var policy = cachedPolicy ??= GamePolicy.Load(recipes, allSalvage);
         // What failed this round is left alone until the next one.
         var salvage = new SalvageBook(allSalvage.Sources.Where(src => !SalvageObjective.FailedInputs.Contains(src.InputId)));
         var spare = policy.Spare(stock);

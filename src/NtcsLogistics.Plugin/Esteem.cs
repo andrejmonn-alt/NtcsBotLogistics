@@ -217,6 +217,23 @@ internal static class Esteem
         }
     }
 
+    /// <summary>Unsubscribes from the medic engine and forgets what it tracked (unload; tester's leak fix).</summary>
+    internal static void Shutdown()
+    {
+        NtcsBotAi.RoundCoordinator.Ended -= OnTreated;
+        broken.Clear();
+        burning.Clear();
+        leaking.Clear();
+        ill.Clear();
+        playing.Clear();
+        carried.Clear();
+        pulledOut.Clear();
+        blows.Clear();
+        deathsSeen.Clear();
+        kills.Clear();
+        reactedAt.Clear();
+    }
+
     internal static void Reset()
     {
         roundCap.Clear();
@@ -243,7 +260,7 @@ internal static class Esteem
         if (!Logistics.RunsAi || Submarine.MainSub is not { } sub) return;
         timer -= deltaTime;
         if (timer > 0) return;
-        timer = 2;
+        timer = 3;   // every 3 s (tester's fix; was 2)
         Watch(sub);
         var nowDocked = Outpost.Docked();
         if (nowDocked && !docked) Stop(sub, print);
@@ -293,30 +310,41 @@ internal static class Esteem
             }
             Blame(dead, sub);
         }
+        // Tester's fix: the crew, hulls, outer gaps, musicians and repairables come from the shared cache (SubCache) instead of a
+        // scan of the whole world each, and nothing below is quadratic any more.
+        var ourCrew = SubCache.GetOurCrew();
         // Fires put out: whoever is in that room with an extinguisher in hand (or right there).
-        foreach (var hull in Hull.HullList.Where(h => h.Submarine == sub))
+        foreach (var hull in SubCache.GetHulls(sub))
         {
             if (hull.FireSources.Count > 0) { burning.Add(hull); continue; }
             if (!burning.Remove(hull)) continue;
-            var hero = Character.CharacterList.Where(c => !c.IsDead && c.IsOurCrew() && (c.CurrentHull == hull || Vector2.Distance(c.WorldPosition, hull.WorldPosition) < 400))
+            var hero = ourCrew.Where(c => c.CurrentHull == hull || Vector2.Distance(c.WorldPosition, hull.WorldPosition) < 400)
                 .OrderByDescending(c => c.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("extinguisher"))).FirstOrDefault();
             if (hero is not null) Deed(hero, 2, "fire", $"потушил пожар в «{hull.DisplayName.Value}»", hull.WorldPosition, cap: 8);
         }
         // Hull breaches welded shut: whoever is at the spot with a welding tool.
-        foreach (var gap in Gap.GapList.Where(g => g.Submarine == sub && !g.IsRoomToRoom))
+        foreach (var gap in SubCache.GetOuterGaps(sub))
         {
             if (gap.Open > 0.01f) { leaking.Add(gap); continue; }
             if (!leaking.Remove(gap)) continue;
-            var welder = Character.CharacterList.Where(c => !c.IsDead && c.IsOurCrew() && Vector2.Distance(c.WorldPosition, gap.WorldPosition) < 300
+            var welder = ourCrew.Where(c => Vector2.Distance(c.WorldPosition, gap.WorldPosition) < 300
                     && c.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("weld")))
                 .OrderBy(c => Vector2.Distance(c.WorldPosition, gap.WorldPosition)).FirstOrDefault();
             if (welder is not null) Deed(welder, 2, "leak", "заварил пробоину", gap.WorldPosition, cap: 10);
         }
         // Brought back to health: the last one who tended him while he was in a bad way.
-        foreach (var c in Character.CharacterList.Where(c => !c.IsDead && c.IsHuman && c.IsOurCrew()))
+        Dictionary<Character, Character>? carers = null;
+        for (int i = 0; i < ourCrew.Count; i++)
         {
+            var m = ourCrew[i];
+            if (m.SelectedCharacter != null && m.SelectedCharacter != m) (carers ??= new Dictionary<Character, Character>())[m.SelectedCharacter] = m;
+        }
+        for (int i = 0; i < ourCrew.Count; i++)
+        {
+            var c = ourCrew[i];
             var bad = c.Vitality < c.MaxVitality * 0.5f;
-            var carer = Character.CharacterList.FirstOrDefault(m => m != c && !m.IsDead && m.IsOurCrew() && m.SelectedCharacter == c);
+            Character? carer = null;
+            carers?.TryGetValue(c, out carer);
             if (bad)
             {
                 var prev = ill.GetValueOrDefault(c.ID, (null, Timing.TotalTime));
@@ -326,16 +354,26 @@ internal static class Esteem
                 Deed(healer, 3, "heal", $"поставил на ноги {c.Name}", c.WorldPosition, cap: 15, about: c.Name);
         }
         // Music for the crew: anyone playing an instrument with somebody near (players count too).
-        foreach (var c in Character.CharacterList.Where(c => !c.IsBot && !c.IsDead && c.IsOurCrew() && c.HeldItems.Any(i => i.HasTag("instrument".ToIdentifier()))))
+        var musicians = SubCache.GetMusicians();
+        for (int i = 0; i < musicians.Count; i++)
         {
-            if (!Character.CharacterList.Any(o => o != c && !o.IsDead && o.IsBot && o.IsOurCrew() && Vector2.Distance(o.WorldPosition, c.WorldPosition) < 700)) continue;
-            playing[c.ID] = playing.GetValueOrDefault(c.ID) + 2;
-            if (playing[c.ID] >= 60) { playing[c.ID] = 0; Deed(c, 1, "music", "играет для экипажа", cap: 3); }
+            var c = musicians[i];
+            if (c.IsBot) continue;
+            for (int j = 0; j < ourCrew.Count; j++)
+            {
+                var o = ourCrew[j];
+                if (o == c || !o.IsBot || Vector2.DistanceSquared(o.WorldPosition, c.WorldPosition) >= 700 * 700) continue;
+                playing[c.ID] = playing.GetValueOrDefault(c.ID) + 3;
+                if (playing[c.ID] >= 60) { playing[c.ID] = 0; Deed(c, 1, "music", "играет для экипажа", cap: 3); }
+                break;
+            }
         }
         // Repairs to full.
-        foreach (var item in Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Repairable>() is not null))
+        var repairables = SubCache.GetRepairables(sub);
+        for (int i = 0; i < repairables.Count; i++)
         {
-            var rep = item.GetComponent<Repairable>()!;
+            var (item, rep) = repairables[i];
+            if (item.Removed || item.Submarine != sub) continue;
             if (rep.IsBelowRepairThreshold) { broken[item] = rep.CurrentFixer ?? broken.GetValueOrDefault(item); continue; }
             if (rep.CurrentFixer is { } fixer && broken.ContainsKey(item)) broken[item] = fixer;
             if (broken.TryGetValue(item, out var who) && item.ConditionPercentage >= 90)

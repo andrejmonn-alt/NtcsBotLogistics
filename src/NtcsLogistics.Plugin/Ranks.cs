@@ -339,6 +339,17 @@ internal static class Ranks
         catch { /* the lines stay as they are */ }
     }
 
+    /// <summary>Takes the Speak patch off on unload (tester's leak fix: it stayed and kept the plugin from unloading).</summary>
+    internal static void Unpatch()
+    {
+        try
+        {
+            harmony?.UnpatchSelf();
+            harmony = null;
+        }
+        catch { /* closing */ }
+    }
+
     // ---------------------------------------------------------------- save, console
 
     internal static IEnumerable<string> Describe()

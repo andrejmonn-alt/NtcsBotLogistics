@@ -32,8 +32,9 @@ internal static class Airlocks
         var now = Timing.TotalTime;
         foreach (var (door, until) in stuckMarked.ToList())
             if (now > until || door.Item.Removed) { stuckMarked.Remove(door); if (!door.Item.Removed) door.Item.OrderedToBeIgnored = false; }
-        foreach (var c in Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.Submarine == sub))
+        foreach (var c in SubCache.GetOurBots())
         {
+            if (c.IsIncapacitated || c.Submarine != sub) continue;
             var door = outerDoors.Where(d => d.IsClosed && !stuckMarked.ContainsKey(d) && !marked.Contains(d)
                     && Vector2.Distance(d.Item.WorldPosition, c.WorldPosition) < AtDoor)
                 .OrderBy(d => Vector2.DistanceSquared(d.Item.WorldPosition, c.WorldPosition)).FirstOrDefault();
@@ -64,10 +65,7 @@ internal static class Airlocks
 
     internal static void Update(Submarine sub, Action<string, Color?> print)
     {
-        var outerDoors = Item.ItemList
-            .Where(i => i.Submarine == sub && i.GetComponent<Door>() is { LinkedGap: { IsRoomToRoom: false } })
-            .Select(i => i.GetComponent<Door>()!)
-            .ToList();
+        var outerDoors = SubCache.GetOuterDoors(sub);   // shared cache (tester's fix)
         Stuck(sub, outerDoors, print);
 
         foreach (var port in DockingPort.List.Where(p => p.Item.Submarine == sub && p.Door is not null))

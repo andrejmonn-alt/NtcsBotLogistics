@@ -33,7 +33,11 @@ internal static class Brig
         held.Clear();
         cached = null;
         cachedSub = null;
+        disposalCheckedSub = null;
     }
+
+    // The brig's sea hatches are looked for once per sub (tester's fix; it was a scan of every item each pass).
+    private static Submarine? disposalCheckedSub;
 
     private static Hull? cached;
     private static Submarine? cachedSub;
@@ -88,12 +92,12 @@ internal static class Brig
 
     private static void MarkDisposalHatches()
     {
-        if (Room() is not { } room) return;
-        foreach (var door in Item.ItemList.Where(i => i.Submarine == room.Submarine).Select(i => i.GetComponent<Barotrauma.Items.Components.Door>())
-                     .Where(d => d?.LinkedGap is { IsRoomToRoom: false } g && g.linkedTo.Contains(room)))
+        if (Room() is not { } room || room.Submarine == disposalCheckedSub) return;
+        disposalCheckedSub = room.Submarine;
+        foreach (var door in SubCache.GetOuterDoors(room.Submarine))
         {
-            if (!disposal.Add(door!)) continue;
-            door!.Item.OrderedToBeIgnored = true;
+            if (door.LinkedGap is not { } g || !g.linkedTo.Contains(room) || !disposal.Add(door)) continue;
+            door.Item.OrderedToBeIgnored = true;
             if (door.IsOpen) door.TrySetState(false, isNetworkMessage: false, sendNetworkMessage: true);
             Rkkf.Log($"гауптвахта: люк «{door.Item.Name}» из «{room.DisplayName}» прямо в море — ботам как выход запрещён", null);
         }

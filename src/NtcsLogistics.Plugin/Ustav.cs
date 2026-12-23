@@ -249,14 +249,21 @@ internal static class Ustav
     /// The mod's own folder among the enabled packages. Found by its files, not its name: on the Workshop it is called «РККФ», and the
     /// old lookup by "NTCS Bot Logistics" found nothing there — so the horn never loaded.
     /// </summary>
+    private static string? cachedModDir;
+
+    /// <summary>The mod's folder (found once and kept; tester's fix).</summary>
     internal static string? ModDir()
     {
+        if (cachedModDir != null) return cachedModDir;
         foreach (var p in ContentPackageManager.EnabledPackages.All)
         {
             var dir = p.Dir;
             if (string.IsNullOrEmpty(dir)) continue;
             if (System.IO.File.Exists(System.IO.Path.Combine(dir, "Rkkf", "missions.xml")) && System.IO.Directory.Exists(System.IO.Path.Combine(dir, "Sounds")))
-                return System.IO.Path.GetFullPath(dir);
+            {
+                cachedModDir = System.IO.Path.GetFullPath(dir);
+                return cachedModDir;
+            }
         }
         return null;
     }
@@ -286,17 +293,26 @@ internal static class Ustav
         // The game loads an .ogg in the background (Sound.Loading): played at once after loading, it stayed silent. So the horn is loaded
         // ahead, at the first update of the game, and a horn asked for while it still loads waits for it (up to 5 s).
         private static double pendingUntil;
+        // The message boxes are looked through 4 times a second, not every frame (tester's fix).
+        private static double nextBoxScan;
 
         internal static void Update()
         {
             if (sound is null && status == "звук ещё не загружался") Load();
             if (!planLoaded) PlanSound();
+            var now = Timing.TotalTime;
             if (pendingUntil > 0)
             {
                 if (sound is { Loading: false }) { pendingUntil = 0; Start(); }
-                else if (Timing.TotalTime > pendingUntil) { pendingUntil = 0; status = "звук не успел загрузиться за 5 с"; }
+                else if (now > pendingUntil) { pendingUntil = 0; status = "звук не успел загрузиться за 5 с"; }
             }
-            if (GUIMessageBox.MessageBoxes.Count == 0) { seen.Clear(); return; }
+            if (now < nextBoxScan) return;
+            nextBoxScan = now + 0.25;
+            if (GUIMessageBox.MessageBoxes.Count == 0)
+            {
+                if (seen.Count > 0) seen.Clear();
+                return;
+            }
             foreach (var box in GUIMessageBox.MessageBoxes)
             {
                 if (!seen.Add(box) || box is not GUIMessageBox mb) continue;
@@ -312,7 +328,25 @@ internal static class Ustav
                     Print?.Invoke($"тревога: {status}", Microsoft.Xna.Framework.Color.Orange);
                 }
             }
-            seen.RemoveWhere(b => !GUIMessageBox.MessageBoxes.Contains(b));
+            if (seen.Count > GUIMessageBox.MessageBoxes.Count) seen.RemoveWhere(b => !GUIMessageBox.MessageBoxes.Contains(b));
+        }
+
+        /// <summary>Frees the loaded sounds and the alarm's state on unload (tester's leak fix: the OpenAL sounds stayed).</summary>
+        internal static void Dispose()
+        {
+            try { sound?.Dispose(); } catch { /* closing */ }
+            try { planSound?.Dispose(); } catch { /* closing */ }
+            sound = null;
+            planSound = null;
+            planLoaded = false;
+            pendingUntil = 0.0;
+            nextBoxScan = 0.0;
+            seen.Clear();
+            Print = null;
+            lastSaid.Clear();
+            outbox.Clear();
+            digests.Clear();
+            cachedModDir = null;
         }
 
         /// <summary>«ntcslog alarm»: plays the horn here and says what happened (for checking the sound on a player's own game).</summary>

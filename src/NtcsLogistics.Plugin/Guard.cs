@@ -68,11 +68,26 @@ internal static class Guard
         }
         // Every gun that bursts: torpedo tubes, the swarm launcher (its rockets tore into the Legat by the hull at 16:30 and 11 died of
         // the pressure), depth-charge tubes.
-        var tubes = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.GetComponent<Turret>() is not null && Explosive(i)).ToList();
+        // Turrets and hostiles from the shared cache (tester's fix).
+        var tubes = new List<Item>();
+        var turrets = SubCache.GetTurrets(sub);
+        for (int i = 0; i < turrets.Count; i++)
+        {
+            var item = turrets[i].Item;
+            if (!item.Removed && Explosive(item)) tubes.Add(item);
+        }
         if (tubes.Count == 0) return;
-        var hostile = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.IsHostile() && !c.IsHuman && c.Submarine is null)
-            .Select(c => (c, d: Mechanic.DistanceToHull(sub, c.WorldPosition))).ToList();
-        var allowed = !hostile.Any(h => h.d < TorpedoSafe) && hostile.Any(h => h.d < TorpedoReach && h.c.AnimController.Mass >= BigMass);
+        var hostiles = SubCache.GetHostiles();
+        bool near = false, big = false;
+        for (int i = 0; i < hostiles.Count; i++)
+        {
+            var c = hostiles[i];
+            if (c.IsHuman || c.Submarine != null) continue;
+            var d = Mechanic.DistanceToHull(sub, c.WorldPosition);
+            if (d < TorpedoSafe) { near = true; break; }
+            if (d < TorpedoReach && c.AnimController.Mass >= BigMass) big = true;
+        }
+        var allowed = !near && big;
         if (torpedoesAllowed == allowed) return;
         torpedoesAllowed = allowed;
         foreach (var tube in tubes)
@@ -96,8 +111,15 @@ internal static class Guard
         Torpedoes(sub, print);
         var bots = Security.Bots();
         if (bots.Count == 0) return;
-        var monsters = Character.CharacterList.Any(c => c.IsHostile() && !c.IsHuman
-            && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f);
+        var range = BattleRange + sub.Borders.Width / 2f;
+        var rangeSq = range * range;
+        var monsters = false;
+        var hostiles = SubCache.GetHostiles();
+        for (int i = 0; i < hostiles.Count; i++)
+        {
+            var c = hostiles[i];
+            if (!c.IsHuman && Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition) < rangeSq) { monsters = true; break; }
+        }
         Formation(bots, sub, monsters, print);
         if (monsters) Battle(bots, sub, print);
         foreach (var bot in bots) Arm(bot);
@@ -148,7 +170,7 @@ internal static class Guard
             var n = (h.RoomName ?? "").ToLowerInvariant();
             return (n.Contains("сб") && !n.Contains("арсенал")) || n.Contains("security") || n.Contains("guard");
         }
-        var hulls = Hull.HullList.Where(h => h.Submarine == sub).ToList();
+        var hulls = SubCache.GetHulls(sub);
         return hulls.Where(Guardish).OrderByDescending(h => scopes.GetValueOrDefault(h)).ThenByDescending(h => h.Rect.Width).FirstOrDefault(h => scopes.GetValueOrDefault(h) > 0)
                ?? hulls.Where(h => scopes.GetValueOrDefault(h) > 0).OrderByDescending(h => scopes[h]).FirstOrDefault()
                ?? hulls.Where(Guardish).OrderByDescending(h => h.Rect.Width).FirstOrDefault();

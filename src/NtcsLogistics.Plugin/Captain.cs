@@ -35,9 +35,11 @@ internal static class Captain
     private static readonly int[] HornMarks = [60, 30, 10];
     private static readonly HashSet<int> hornsSounded = new();
 
-    internal static Character? Bot() => Character.CharacterList
-        .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
-        .OrderBy(c => c.ID).FirstOrDefault();
+    /// <summary>The captain bot, from the shared cache (tester's fix: the whole character list was sorted 60 times a second).</summary>
+    internal static Character? Bot() => SubCache.CaptainBot();
+
+    // The captain's update runs twice a second, with the time gathered since (tester's fix).
+    private static float capTick;
 
     internal static void Reset()
     {
@@ -65,6 +67,10 @@ internal static class Captain
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        capTick += deltaTime;
+        if (capTick < 0.5f) return;
+        deltaTime = capTick;
+        capTick = 0f;
         if (GameMain.GameSession?.Campaign is not { } campaign || Submarine.MainSub is not { } sub || Bot() is not { } captain) return;
 
         if (Level.IsLoadedOutpost && Outpost.Docked())

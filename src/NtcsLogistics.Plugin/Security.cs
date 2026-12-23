@@ -387,17 +387,29 @@ internal static class Security
                         b.SetOrder(post.GetDismissal(), isNewOrder: true, speak: false, force: true);
             return;
         }
-        var enemies = Character.CharacterList.Where(c => c.IsHostile()
-                && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < BattleRange + sub.Borders.Width / 2f)
-            .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).ToList();
+        // Hostiles, our crew and turrets from the shared cache (tester's fix).
+        var enemies = new List<Character>();
+        var range = BattleRange + sub.Borders.Width / 2f;
+        var rangeSq = range * range;
+        var hostiles = SubCache.GetHostiles();
+        for (int i = 0; i < hostiles.Count; i++)
+            if (Vector2.DistanceSquared(hostiles[i].WorldPosition, sub.WorldPosition) < rangeSq) enemies.Add(hostiles[i]);
+        if (enemies.Count > 1)
+            enemies.Sort((a, b) => Vector2.DistanceSquared(a.WorldPosition, sub.WorldPosition).CompareTo(Vector2.DistanceSquared(b.WorldPosition, sub.WorldPosition)));
         if (enemies.Count == 0 || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
 
         // Turrets a player ordered someone to (or holds himself through an order) are not ours to give out.
-        var taken = Character.CharacterList.Where(c => !c.IsDead)
+        var taken = SubCache.GetOurCrew()
             .SelectMany(c => (c.CurrentOrders ?? new List<Order>()).Select(o => (Who: c, Order: o)))
             .Where(x => x.Order.Identifier == "operateweapons" && x.Order.TargetItemComponent is not null && x.Order.OrderGiver is not null)
             .Select(x => x.Order.TargetItemComponent!.Item).ToHashSet();
-        var turrets = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Turret>() is not null && !i.IgnoreByAI(bots[0]) && i.Condition > 0).ToList();
+        var turrets = new List<Item>();
+        var subTurrets = SubCache.GetTurrets(sub);
+        for (int i = 0; i < subTurrets.Count; i++)
+        {
+            var item = subTurrets[i].Item;
+            if (!item.Removed && item.Condition > 0f && !item.IgnoreByAI(bots[0])) turrets.Add(item);
+        }
         var now = Timing.TotalTime;
 
         var officers = bots.Where(b => !Busy(b) && !(b.CurrentOrders ?? new List<Order>())

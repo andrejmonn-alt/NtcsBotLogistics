@@ -65,15 +65,16 @@ internal static class Moods
         log = print;
         timer -= deltaTime;
         if (timer > 0) return;
-        timer = 2;
-        var bots = Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && c.IsOurCrew()).ToList();
+        // Every 3 s, from the shared cache (tester's fix; was every 2 s with a scan of the character list).
+        timer = 3;
+        var bots = SubCache.GetOurBots();
         Abyss(sub, bots);
         Husks(bots);
         Strain(bots);
         Gifts();
         Lectures();
-        Biome(sub, deltaTime * 0 + 2);
-        Grudges(2);
+        Biome(sub, 3);
+        Grudges(3);
     }
 
     // ---------------------------------------------------------------- the abyss, husks, stress
@@ -99,13 +100,22 @@ internal static class Moods
 
     private static void Husks(List<Character> bots)
     {
-        foreach (var b in bots)
+        var husks = SubCache.GetHusks();
+        if (husks.Count == 0) return;
+        for (int i = 0; i < bots.Count; i++)
         {
-            var husk = Character.CharacterList.FirstOrDefault(m => !m.IsDead && !m.IsHuman && m.SpeciesName.Value.ToLowerInvariant().Contains("husk")
-                && Vector2.Distance(m.WorldPosition, b.WorldPosition) < 1200);
-            if (husk is null || !huskScared.Add(b.ID)) continue;
-            AddStress(b, 10);
-            Morale.NoteHusk(b);
+            var b = bots[i];
+            if (huskScared.Contains(b.ID)) continue;
+            for (int j = 0; j < husks.Count; j++)
+            {
+                if (Vector2.DistanceSquared(husks[j].WorldPosition, b.WorldPosition) >= 1200 * 1200) continue;
+                if (huskScared.Add(b.ID))
+                {
+                    AddStress(b, 10);
+                    Morale.NoteHusk(b);
+                }
+                break;
+            }
         }
     }
 
@@ -116,11 +126,17 @@ internal static class Moods
     private static void Strain(List<Character> bots)
     {
         var now = Timing.TotalTime;
-        foreach (var b in bots)
+        var musicians = SubCache.GetMusicians();
+        for (int i = 0; i < bots.Count; i++)
         {
-            if (Character.CharacterList.Any(o => o != b && !o.IsDead && o.HeldItems.Any(i => i.HasTag("instrument".ToIdentifier()))
-                    && Vector2.Distance(o.WorldPosition, b.WorldPosition) < 700))
-                stress[b.Name] = Math.Max(0, Stress(b.Name) - 0.2f);
+            var b = bots[i];
+            for (int j = 0; j < musicians.Count; j++)
+            {
+                var o = musicians[j];
+                if (o == b || Vector2.DistanceSquared(o.WorldPosition, b.WorldPosition) >= 700 * 700) continue;
+                stress[b.Name] = Math.Max(0, Stress(b.Name) - 0.3f);
+                break;
+            }
             var s = Stress(b.Name);
             // Each on his own clock (2–4 minutes) and never two at once: they all crossed 70 together and then spoke in chorus, five
             // in the same second every two minutes.
@@ -153,30 +169,59 @@ internal static class Moods
 
     // ---------------------------------------------------------------- beer and cigars: gifts, keeping, sharing
 
-    internal static bool Treat(Item i) => Leisure.Drinks.Contains(i.Prefab.Identifier.Value) || Leisure.Smokes.Contains(i.Prefab.Identifier.Value);
+    private static HashSet<string>? treatIds;
 
+    /// <summary>Beer or a cigar (one set, built once; tester's fix).</summary>
+    internal static bool Treat(Item i)
+    {
+        if (treatIds == null)
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in Leisure.Drinks) ids.Add(d);
+            foreach (var m in Leisure.Smokes) ids.Add(m);
+            treatIds = ids;
+        }
+        return treatIds.Contains(i.Prefab.Identifier.Value);
+    }
+
+    /// <summary>
+    /// Treats changing hands between crewmates. Tester's fix: only the crew's inventories are looked through (not every item in the
+    /// world), and the record forgets removed items once it holds more than 128.
+    /// </summary>
     private static void Gifts()
     {
-        foreach (var item in Item.ItemList.Where(i => !i.Removed && Treat(i)))
+        var crew = SubCache.GetOurCrew();
+        for (int k = 0; k < crew.Count; k++)
         {
-            var now = item.GetRootInventoryOwner() as Character;
-            if (!owner.TryGetValue(item, out var was)) { owner[item] = now; continue; }
-            if (was == now) continue;
-            owner[item] = now;
-            if (was is null || now is null || !was.IsOurCrew() || !now.IsOurCrew()) continue;
-            if (!was.IsBot && now.IsBot)
+            var now = crew[k];
+            if (now.Inventory == null) continue;
+            foreach (var item in now.Inventory.AllItems)
             {
-                Esteem.Adjust(now.Name, was.Name, 10);
-                now.Speak(string.Format(Talk.Pick(random, TalkMoods.Thanks), was.Name, item.Name), identifier: $"ntcslogistics.gift.{now.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
-                log($"настроение: {was.Name} подарил {now.Name} «{item.Name}» — +10 к отношению", Color.LightGreen);
-            }
-            else if (was.IsBot && !now.IsBot && Vector2.Distance(was.WorldPosition, now.WorldPosition) < 300)
-            {
-                Esteem.Adjust(was.Name, now.Name, -10);
-                was.Speak(string.Format(Talk.Pick(random, TalkMoods.Robbed), now.Name), identifier: $"ntcslogistics.robbed.{was.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
-                log($"настроение: {now.Name} отобрал у {was.Name} «{item.Name}» — −10 к отношению", Color.Orange);
+                if (item == null || item.Removed || !Treat(item)) continue;
+                if (!owner.TryGetValue(item, out var was)) { owner[item] = now; continue; }
+                if (was == now) continue;
+                owner[item] = now;
+                if (was is null || !was.IsOurCrew()) continue;
+                if (!was.IsBot && now.IsBot)
+                {
+                    Esteem.Adjust(now.Name, was.Name, 10);
+                    now.Speak(string.Format(Talk.Pick(random, TalkMoods.Thanks), was.Name, item.Name), identifier: $"ntcslogistics.gift.{now.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    log($"настроение: {was.Name} подарил {now.Name} «{item.Name}» — +10 к отношению", Color.LightGreen);
+                }
+                else if (was.IsBot && !now.IsBot && Vector2.DistanceSquared(was.WorldPosition, now.WorldPosition) < 300 * 300)
+                {
+                    Esteem.Adjust(was.Name, now.Name, -10);
+                    was.Speak(string.Format(Talk.Pick(random, TalkMoods.Robbed), now.Name), identifier: $"ntcslogistics.robbed.{was.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+                    log($"настроение: {now.Name} отобрал у {was.Name} «{item.Name}» — −10 к отношению", Color.Orange);
+                }
             }
         }
+        if (owner.Count <= 128) return;
+        List<Item>? gone = null;
+        foreach (var key in owner.Keys)
+            if (key.Removed) (gone ??= new List<Item>()).Add(key);
+        if (gone != null)
+            for (int j = 0; j < gone.Count; j++) owner.Remove(gone[j]);
     }
 
     /// <summary>At an outpost: a sailor with two or more gives one to a friend who has none.</summary>

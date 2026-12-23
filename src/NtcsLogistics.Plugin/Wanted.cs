@@ -62,7 +62,27 @@ internal static class Wanted
 
     internal static void Unpatch()
     {
-        try { harmony?.UnpatchSelf(); } catch { /* closing */ }
+        ClearHullWatches();
+        try
+        {
+            harmony?.UnpatchSelf();
+            harmony = null;
+        }
+        catch { /* closing */ }
+    }
+
+    /// <summary>Takes the hull-fire handlers off the walls they were put on (round start/end and unload; tester's leak fix).</summary>
+    internal static void ClearHullWatches()
+    {
+        foreach (var (wall, handler) in watchedWalls)
+        {
+            try
+            {
+                if (wall != null && !wall.Removed) wall.OnHealthChanged -= handler;
+            }
+            catch { /* closing */ }
+        }
+        watchedWalls.Clear();
     }
 
     /// <summary>The game's loss for hurting a faction's NPC: a personal matter unless a quarter of the crew is in it.</summary>
@@ -102,7 +122,7 @@ internal static class Wanted
         || attacker.SelectedSecondaryItem?.Components.Any(c => c.GetType().Name == "Controller") == true
         || attacker.Submarine is { } s && s == Submarine.MainSub && npc.Submarine != s && Vector2.Distance(attacker.WorldPosition, npc.WorldPosition) > 800;
 
-    private static readonly HashSet<Structure> watchedWalls = new();
+    private static readonly Dictionary<Structure, Structure.OnHealthChangedHandler> watchedWalls = new();
     private static readonly Dictionary<string, (double At, float Total)> hullFire = new();
 
     /// <summary>
@@ -111,8 +131,12 @@ internal static class Wanted
     /// </summary>
     internal static void WatchHull(Submarine sub, string faction)
     {
-        foreach (var wall in Structure.WallList.Where(w => w.Submarine == sub && watchedWalls.Add(w)))
-            wall.OnHealthChanged += (attacker, damage) =>
+        var walls = Structure.WallList;
+        for (int i = 0; i < walls.Count; i++)
+        {
+            var wall = walls[i];
+            if (wall == null || wall.Removed || wall.Submarine != sub || watchedWalls.ContainsKey(wall)) continue;
+            Structure.OnHealthChangedHandler handler = (attacker, damage) =>
             {
                 try
                 {
@@ -129,6 +153,9 @@ internal static class Wanted
                 }
                 catch { }
             };
+            watchedWalls[wall] = handler;
+            wall.OnHealthChanged += handler;
+        }
     }
 
     // ---------------------------------------------------------------- theft: seen or not
@@ -387,6 +414,7 @@ internal static class Wanted
 
     internal static void OnRoundStarted()
     {
+        ClearHullWatches();
         murders.Clear();
         recent.Clear();
         hullFire.Clear();

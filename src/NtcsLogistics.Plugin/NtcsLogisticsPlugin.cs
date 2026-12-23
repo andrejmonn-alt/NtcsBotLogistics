@@ -21,23 +21,32 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     private const string CommandName = "ntcslog";
 
     /// <summary>The mod's version as its filelist says (modversion); the assembly's own number was never kept up.</summary>
+    /// Read once and kept (tester's fix: it was read from disk on every call).
     internal static string Version
     {
         get
         {
+            if (cachedVersion != null) return cachedVersion;
             try
             {
                 if (Ustav.ModDir() is { } dir)
                 {
                     var file = System.IO.Path.Combine(dir, "filelist.xml");
                     var v = System.Xml.Linq.XDocument.Load(file).Root?.Attribute("modversion")?.Value;
-                    if (!string.IsNullOrEmpty(v)) return v;
+                    if (!string.IsNullOrEmpty(v))
+                    {
+                        cachedVersion = v;
+                        return v;
+                    }
                 }
             }
             catch { /* fall back */ }
-            return typeof(NtcsLogisticsPlugin).Assembly.GetName().Version?.ToString(3) ?? "?";
+            cachedVersion = typeof(NtcsLogisticsPlugin).Assembly.GetName().Version?.ToString(3) ?? "?";
+            return cachedVersion;
         }
     }
+
+    private static string? cachedVersion;
 
     private IDebugConsole? console;
     private ISimpleHookService? hooks;
@@ -90,13 +99,15 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             {
                 Airlocks.Reset();
                 Brig.Reset();
-            Guard.Reset();
                 Guard.Reset();
-            Brig.Reset();
-            Guard.Reset();
+                Wanted.ClearHullWatches();
+                SubCache.Clear();
+                NtcsBotAi.ItemFinder.Clear();
                 if (Logistics.RunsAi) Rkkf.OnRoundEnded();
                 if (Logistics.RunsAi) Payroll.OnRoundEnded();
                 if (Logistics.RunsAi && Ledger.OnRoundEnded() is { } line) Print(line, Color.LightGreen);
+                Ledger.Shutdown();
+                RkkfVisit.Shutdown();
             });
             hooks.RegisterHook(onRoundEnded);
             onCampaignSave = (_, save) => Safe("save", () => Ledger.Save(save));
@@ -150,7 +161,21 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Chatter.Unpatch();
 #endif
         Wanted.Unpatch();
+        Ranks.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
+#if CLIENT
+        try { Ustav.Alarm.Dispose(); } catch { /* closing */ }
+#endif
+        try { Esteem.Shutdown(); } catch { /* closing */ }
+        try { Ledger.Shutdown(); } catch { /* closing */ }
+        try { RkkfVisit.Shutdown(); } catch { /* closing */ }
+        try
+        {
+            SubCache.Clear();
+            NtcsBotAi.ItemFinder.Clear();
+            Perf.Reset();
+        }
+        catch { /* closing */ }
         try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }
         ModSettings.Detach();
         medicine = null;
@@ -167,6 +192,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             logistics?.StopAll();
             console?.DeregisterCommand(CommandName);
         });
+        FlushLogsSync();
         onRoundStarted = null;
         onPostUpdate = null;
         onRoundEnded = null;
@@ -182,6 +208,15 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         var verb = args.Length > 0 ? args[0].ToLowerInvariant() : "";
         if (verb == "stock")
             PrintStock();
+        else if (verb == "perf")
+        {
+            if (args.Length > 1)
+            {
+                Perf.Enabled = args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                if (!Perf.Enabled) Perf.Reset();
+            }
+            Print(Perf.Enabled ? "профайлер мода включён" : "профайлер мода выключен (ntcslog perf on/off)", Color.LightBlue);
+        }
         else if (verb == "alarm")
             Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
@@ -369,21 +404,57 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     internal static readonly string MedicLogPath = $"NtcsLogistics_Medic_{Side}.log";
     private static readonly HashSet<string> started = new();
 
-    /// <summary>A line into one of the mod's log files in the game folder (each started anew at launch).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(string Path, string Line)> logQueue = new();
+    private static int logFlushScheduled;
+    private static long lastLogFlushTick;
+
+    /// <summary>
+    /// A line into one of the mod's log files in the game folder (each started anew at launch). Tester's fix: the line is queued and
+    /// written off the main thread, at most every 2 s or once 64 lines wait (it was a file write on the game's thread per line).
+    /// </summary>
     internal static void FileLog(string path, string message)
     {
+        logQueue.Enqueue((path, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}"));
+        if ((Environment.TickCount64 - System.Threading.Interlocked.Read(ref lastLogFlushTick) < 2000 && logQueue.Count < 64)
+            || System.Threading.Interlocked.CompareExchange(ref logFlushScheduled, 1, 0) != 0)
+            return;
+        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { FlushLogsSync(); }
+            finally { System.Threading.Interlocked.Exchange(ref logFlushScheduled, 0); }
+        });
+    }
+
+    /// <summary>Writes out every queued log line now (also when the plugin unloads).</summary>
+    internal static void FlushLogsSync()
+    {
+        if (logQueue.IsEmpty) return;
+        System.Threading.Interlocked.Exchange(ref lastLogFlushTick, Environment.TickCount64);
+        var batches = new Dictionary<string, System.Text.StringBuilder>();
+        while (logQueue.TryDequeue(out var entry))
+        {
+            if (!batches.TryGetValue(entry.Path, out var sb))
+            {
+                sb = new System.Text.StringBuilder(256);
+                batches[entry.Path] = sb;
+            }
+            sb.Append(entry.Line);
+        }
         try
         {
             lock (started)
             {
-                // The previous launch's log is kept as «…_prev.log»: after a crash and a restart the round that crashed is still there
-                // to read (it was wiped on the restart).
-                if (started.Add(path))
+                foreach (var (path, text) in batches)
                 {
-                    if (System.IO.File.Exists(path)) System.IO.File.Copy(path, path.Replace(".log", "_prev.log"), overwrite: true);
-                    System.IO.File.WriteAllText(path, "");
+                    // The previous launch's log is kept as «…_prev.log»: after a crash and a restart the round that crashed is still
+                    // there to read (it was wiped on the restart).
+                    if (started.Add(path))
+                    {
+                        if (System.IO.File.Exists(path)) System.IO.File.Copy(path, path.Replace(".log", "_prev.log"), overwrite: true);
+                        System.IO.File.WriteAllText(path, text.ToString());
+                    }
+                    else System.IO.File.AppendAllText(path, text.ToString());
                 }
-                System.IO.File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
             }
         }
         catch { /* the log is a convenience */ }

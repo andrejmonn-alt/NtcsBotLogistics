@@ -77,6 +77,7 @@ internal sealed class RoundCoordinator
     private readonly Dictionary<CharacterTeamType, int> actingMedics = new();
     private readonly Dictionary<int, double> lastIncapacitatedAt = new();
     private double nextExpire;
+    private double nextRefreshSlice;
     private double nextDispatch;
     private bool switchedOff;
     private readonly List<PendingEvidence> pendingEvidence = [];
@@ -402,7 +403,12 @@ internal sealed class RoundCoordinator
         }
         switchedOff = false;
         var now = Now;
-        RefreshSlice(now);
+        // The refresh slice runs about 7 times a second, not every frame (tester's fix).
+        if (now >= nextRefreshSlice)
+        {
+            nextRefreshSlice = now + 0.15;
+            RefreshSlice(now);
+        }
         if (now < nextExpire) return;
         nextExpire = now + ExpireIntervalSeconds;
         foreach (var (key, reason) in Ownership.Expire(now, canAct, stillNeeded))

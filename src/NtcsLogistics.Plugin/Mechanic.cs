@@ -115,12 +115,19 @@ internal static class Mechanic
         var manager = ai.ObjectiveManager;
         if (manager.Objectives.Any(o => o is MiningObjective or SalvageObjective) || mechanic.Submarine != sub && mechanic.Submarine is not null) return;
 
-        var leaks = Gap.GapList.Any(g => Leaks.Real(g, sub));
-        if (leaks) { Order(mechanic, "fixleaks"); return; }
+        // Outer gaps and repairables from the shared cache (tester's fix).
+        var outerGaps = SubCache.GetOuterGaps(sub);
+        for (int i = 0; i < outerGaps.Count; i++)
+            if (Leaks.Real(outerGaps[i], sub)) { Order(mechanic, "fixleaks"); return; }
 
-        static bool Mechanical(Item i) => i.GetComponent<Repairable>() is { } r && Payroll.Kind(r) == "mechanical";
         static bool Needs(Item i) => i.Repairables.Any(r => r.IsBelowRepairThreshold);
-        var mine = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && Mechanical(i) && Needs(i)).ToList();
+        var mine = new List<Item>();
+        var repairables = SubCache.GetRepairables(sub);
+        for (int i = 0; i < repairables.Count; i++)
+        {
+            var (item, rep) = repairables[i];
+            if (!item.Removed && item.Submarine == sub && Payroll.Kind(rep) == "mechanical" && Needs(item)) mine.Add(item);
+        }
         var ballast = mine.Where(i => i.GetComponent<Pump>() is not null && i.CurrentHull is { } h
                 && (h.IsWetRoom || h.RoomName.Contains("ballast", StringComparison.OrdinalIgnoreCase)))
             .OrderBy(i => i.ConditionPercentage).FirstOrDefault();
@@ -210,14 +217,13 @@ internal static class Mechanic
         if (!force && SortieCut.TryGetValue(mechanic.ID, out var cutAt) && Timing.TotalTime - cutAt < 120) { line = $"{mechanic.Name} только что вернулся из-за опасности"; return false; }
         if (mechanic.Inventory?.FindEquippedItemByTag(Tags.HeavyDivingGear)?.OwnInventory?.AllItems
                 .FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier())) is { } ownTank && ownTank.Condition < 50
-            && !Item.ItemList.Any(i => !i.Removed && i.Submarine == main && i.HasTag("oxygensource".ToIdentifier()) && i.Condition > 90 && i.ParentInventory?.Owner is not Character))
+            && !SubCache.GetOxygenSources(main).Any(i => !i.Removed && i.Condition > 90 && i.ParentInventory?.Owner is not Character))
         { line = $"{mechanic.Name}: в баллоне мало кислорода, запасных нет"; return false; }
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         if (!force && Navigator.Approaching) { line = "навигатор ещё подводит лодку к точке задания — ждём"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
-        if (Gap.GapList.Any(g => Leaks.Real(g, main))) { line = "есть пробоины — сначала их"; return false; }
-        if (Character.CharacterList.Any(c => c.IsHostile()
-                && DistanceToHull(main, c.WorldPosition) < DangerRange))
+        if (SubCache.GetOuterGaps(main).Any(g => Leaks.Real(g, main))) { line = "есть пробоины — сначала их"; return false; }
+        if (SubCache.GetHostiles().Any(c => DistanceToHull(main, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }
         // Deeper than the best suit aboard can take: the pressure would crush him (and the game turns him back at the hatch anyway).
         var depth = Level.Loaded?.GetRealWorldDepth(main.WorldPosition.Y) ?? 0;

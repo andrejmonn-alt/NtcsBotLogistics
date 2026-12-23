@@ -19,8 +19,11 @@ internal static class ItemFinder
     // NTCS Bot Logistics — optimization: every choice of treatment walked the whole item list of the level (thousands of items, two
     // submarines) for each rescuer, once a second or more; with twenty patients that was the bulk of the medic engine's time. The
     // items of the wanted kinds are now gathered once every half second and shared by every rescuer.
-    private const double IndexSeconds = 0.5;
+    private const double IndexSeconds = 1.0;   // tester's fix (was 0.5 s)
     private static readonly Dictionary<IReadOnlySet<string>, (double At, List<Item> Items)> index = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Forgets the index (round end and unload; tester's fix).</summary>
+    internal static void Clear() => index.Clear();
 
     internal static List<Item> Candidates(IReadOnlySet<string> itemIds)
     {

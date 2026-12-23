@@ -76,6 +76,7 @@ internal static class Rkkf
         if (!AtWar && !offendedThisRound && Grudge > 0) Grudge--;
         offendedThisRound = false;
         active = null;
+        RkkfVisit.Shutdown();
     }
 
     internal static Stance Current
@@ -385,9 +386,9 @@ internal static class Rkkf
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
         Log = print;
-        // Four times a second is enough for steering by hold-position points.
+        // Twice a second is enough for steering by hold-position points (tester's fix; was four times).
         tick += deltaTime;
-        if (tick < 0.25f) return;
+        if (tick < 0.5f) return;
         deltaTime = tick;
         tick = 0;
         PrepareRoute(deltaTime);
@@ -656,7 +657,11 @@ internal abstract class RkkfVisit
     internal readonly List<Character> Crew = new();
     protected Steering? Helm;
     private Queue<Vector2>? road;
-    private static readonly HashSet<Character> Watched = new();
+    // Tester's leak fix: the handler is kept so it can be taken off again (Shutdown).
+    private static readonly Dictionary<Character, Character.OnAttackedHandler> Watched = new();
+    // Tester's fix: the visiting sub's turrets and rooms, listed once at the start instead of a scan of the world each time.
+    private List<Turret> subTurrets = new();
+    private List<Hull> subHulls = new();
     /// <summary>Crew already given names of their sub's language (the same sub may come back).</summary>
     private static readonly HashSet<Character> Named = new();
 
@@ -693,11 +698,32 @@ internal abstract class RkkfVisit
         // The RKKF's uniform and helmet on all but their medics.
         if (Rkkfish) foreach (var c in Crew.Where(c => !c.HasJob("medicaldoctor"))) Outfit.Dress(c);
         PowerUp();
-        foreach (var c in Crew.Where(c => Watched.Add(c)))
-            c.OnAttacked += (attacker, result) =>
+        subTurrets.Clear();
+        subHulls.Clear();
+        var items = Item.ItemList;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            if (item != null && !item.Removed && item.Submarine == Sub && item.GetComponent<Turret>() is { } turret) subTurrets.Add(turret);
+        }
+        var hullList = Hull.HullList;
+        for (int i = 0; i < hullList.Count; i++)
+        {
+            var hull = hullList[i];
+            if (hull != null && !hull.Removed && hull.Submarine == Sub) subHulls.Add(hull);
+        }
+        for (int i = 0; i < Crew.Count; i++)
+        {
+            var c = Crew[i];
+            if (c == null || Watched.ContainsKey(c)) continue;
+            var captured = c;
+            Character.OnAttackedHandler handler = (attacker, result) =>
             {
-                if (attacker is not null && attacker.IsOurCrew() && Ustav.Hurt(attacker, result)) Rkkf.Active?.CrewHurt(attacker, c);
+                if (attacker is not null && attacker.IsOurCrew() && Ustav.Hurt(attacker, result)) Rkkf.Active?.CrewHurt(attacker, captured);
             };
+            Watched[c] = handler;
+            c.OnAttacked += handler;
+        }
         Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
         if (Helm is null) { Failure = "на подлодке нет штурвала (навигационного терминала), вести её нечем"; return false; }
         if (Rkkf.MainPath().Count < 2) { Failure = "на уровне нет главного прохода (точек пути), некуда ставить"; return false; }
@@ -893,9 +919,34 @@ internal abstract class RkkfVisit
     /// <summary>Share of the sub's room volume under water (0–1).</summary>
     internal static float Flooding(Submarine s)
     {
-        var hulls = Hull.HullList.Where(h => h.Submarine == s).ToList();
-        var volume = hulls.Sum(h => h.Volume);
-        return volume <= 0 ? 0 : hulls.Sum(h => h.WaterVolume) / volume;
+        // No lists built (tester's fix).
+        float volume = 0f, water = 0f;
+        var hulls = Hull.HullList;
+        for (int i = 0; i < hulls.Count; i++)
+        {
+            var h = hulls[i];
+            if (h == null || h.Removed || h.Submarine != s) continue;
+            volume += h.Volume;
+            water += h.WaterVolume;
+        }
+        return volume <= 0 ? 0 : water / volume;
+    }
+
+    /// <summary>Takes the attack handlers off the visitors' crews and forgets them (round end and unload; tester's leak fix).</summary>
+    internal static void Shutdown()
+    {
+        foreach (var (c, handler) in Watched)
+        {
+            try
+            {
+                if (c != null && !c.Removed) c.OnAttacked -= handler;
+            }
+            catch { /* closing */ }
+        }
+        Watched.Clear();
+        Named.Clear();
+        armed.Clear();
+        ranks.Clear();
     }
 
     /// <summary>Holes in a sub's hull (not open hatches).</summary>
@@ -1109,9 +1160,10 @@ internal abstract class RkkfVisit
     {
         if (TurretTarget is null || Timing.TotalTime < fireAt) return;
         fireAt = (float)Timing.TotalTime + 0.5f;
-        foreach (var t in Item.ItemList.Where(i => i.Submarine == Sub && i.Condition > 0).Select(i => i.GetComponent<Turret>()).Where(t => t is not null))
+        foreach (var t in subTurrets)
         {
-            var turret = t!;
+            if (t?.Item == null || t.Item.Removed || t.Item.Condition <= 0f) continue;
+            var turret = t;
             var aim = Hull.HullList.Where(h => h.Submarine == target)
                 .Select(h => h.WorldPosition).OrderBy(p => Vector2.DistanceSquared(p, turret.Item.WorldPosition)).Cast<Vector2?>().FirstOrDefault();
             if (aim is not { } point || Vector2.Distance(point, turret.Item.WorldPosition) > 6000 || !turret.IsWithinAimingRadius(point)) continue;
@@ -1290,7 +1342,12 @@ internal abstract class RkkfVisit
             && (c.AIController is EnemyAIController { PetBehavior: null } || (c.IsHuman && c.TeamID is CharacterTeamType.Team2 or CharacterTeamType.None))
             && Mechanic.DistanceToHull(Sub, c.WorldPosition) < 5000);
         if (foe is null || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
-        var turrets = Item.ItemList.Where(i => i.Submarine == Sub && i.GetComponent<Turret>() is not null && i.Condition > 0).ToList();
+        var turrets = new List<Item>(subTurrets.Count);
+        for (int i = 0; i < subTurrets.Count; i++)
+        {
+            var t = subTurrets[i];
+            if (t?.Item != null && !t.Item.Removed && t.Item.Condition > 0f) turrets.Add(t.Item);
+        }
         var manned = Crew.SelectMany(c => c.CurrentOrders ?? new List<Order>()).Where(o => o.Identifier == "operateweapons")
             .Select(o => o.TargetItemComponent?.Item).ToHashSet();
         var gunners = Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c.HasJob("securityofficer")).ToList();
