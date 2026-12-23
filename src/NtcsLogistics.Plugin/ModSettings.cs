@@ -53,6 +53,26 @@ internal static class ModSettings
             IsAllowedToSet = Allowed,
         });
         RegisterLife();
+        RegisterMonitor();
+    }
+
+    private static FloatSetting? monitor;
+
+    /// <summary>Volume of the heart monitors at the operating tables and hospital beds (0 — off).</summary>
+    internal static float MonitorVolume => Math.Clamp((monitor?.Value ?? 100f) / 100f, 0f, 1f);
+
+    private static void RegisterMonitor()
+    {
+        Service!.RegisterSetting(monitor = new FloatSetting("ntcslog.monitor".ToIdentifier(), 100f, "РККФ: кардиомонитор у коек")
+        {
+            ToolTip = "Писк монитора у операционного стола и больничной койки Neurotrauma на каждый удар сердца лежащего пациента (тот же звук, что в окне здоровья), сплошной тон при асистолии. Громкость у каждого игрока своя; 0% — выключен.",
+            Range = new Vector2(0f, 100f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.5f ? "выключен" : $"{MathF.Round(x)}%",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.NoSync,
+        });
     }
 
     private static void RegisterLife()
@@ -104,7 +124,8 @@ internal static class ModSettings
         Scrub(botMode);
         Scrub(rankMode);
         Scrub(swearing);
-        visitChance = botMode = rankMode = swearing = null;
+        Scrub(monitor);
+        visitChance = botMode = rankMode = swearing = monitor = null;
         Service = null;
     }
 

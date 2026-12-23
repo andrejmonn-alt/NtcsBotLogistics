@@ -91,7 +91,13 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             });
             hooks.RegisterHook(onRoundStarted);
 
-            onPostUpdate = dt => Safe("update", () => loop.Update(dt));
+            onPostUpdate = dt =>
+            {
+#if CLIENT
+                Safe("monitor", () => Monitor.Update(dt));
+#endif
+                Safe("update", () => loop.Update(dt));
+            };
             hooks.RegisterHook(onPostUpdate);
 
             // The medical fund: 5% of mission rewards at the end of a round; kept in the campaign save.
@@ -104,6 +110,9 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
                 Payroll.ClearWalls();
                 PatrolVisit.ClearWalls();
                 Sobering.Unwatch();
+#if CLIENT
+                Monitor.StopAll();
+#endif
                 SubCache.Clear();
                 NtcsBotAi.ItemFinder.Clear();
                 if (Logistics.RunsAi) Rkkf.OnRoundEnded();
@@ -177,6 +186,9 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         try { PatrolVisit.ClearWalls(); } catch { /* closing */ }
         try { Sobering.Unwatch(); } catch { /* closing */ }
         try { Later.StopAll(); } catch { /* closing */ }
+#if CLIENT
+        try { Monitor.StopAll(); } catch { /* closing */ }
+#endif
         try
         {
             SubCache.Clear();
