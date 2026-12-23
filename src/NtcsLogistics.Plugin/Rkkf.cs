@@ -419,6 +419,13 @@ internal static class Rkkf
         clock = 0;
         var result = Spawn(null, print);
         if (active is not null) return;
+        // No RKKF task on this level at all: nothing to retry — said once, then quiet for the round (it was said every minute).
+        if (!(GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Any(m => IsVisit(m.Prefab)))
+        {
+            print(result, null);
+            visitedThisRound = true;
+            return;
+        }
         // It did not come out: say why — on the radio too, since in multiplayer the console that prints it is the server's —
         // and try again in a minute.
         print(result, Color.Orange);
@@ -884,7 +891,7 @@ internal abstract class RkkfVisit
 
     /// <summary>Holes in a sub's hull (not open hatches).</summary>
     internal static List<Gap> Leaks(Submarine s) =>
-        Gap.GapList.Where(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == s && g.ConnectedDoor is null).ToList();
+        Gap.GapList.Where(g => NtcsLogistics.Leaks.Real(g, s)).ToList();
 
     /// <summary>The RKKF charter's rank of a crewman of theirs (Краснофлотцы РККФ), by post.</summary>
     internal static string Rank(Character c)
@@ -1671,7 +1678,7 @@ internal sealed class KomarikVisit : RkkfVisit
     /// <summary>Holes in our hull (not open hatches) and broken items aboard.</summary>
     private static (List<Gap> Leaks, List<Item> Broken, int Total) Damage(Submarine us)
     {
-        var leaks = Gap.GapList.Where(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == us && g.ConnectedDoor is null).ToList();
+        var leaks = Gap.GapList.Where(g => NtcsLogistics.Leaks.Real(g, us)).ToList();
         var broken = Item.ItemList.Where(i => i.Submarine == us && i.Repairables.Any() && i.Condition <= 0).ToList();
         return (leaks, broken, leaks.Count + broken.Count);
     }

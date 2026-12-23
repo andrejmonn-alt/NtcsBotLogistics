@@ -255,6 +255,8 @@ internal static class Security
         ManTurrets(bots, sub);
     }
 
+    private static string Surname(Character c) => c.Info?.OriginalName?.Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
+
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
         && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective);
 
@@ -411,9 +413,11 @@ internal static class Security
                        ?? free.OrderBy(t => Vector2.DistanceSquared(t.WorldPosition, threat.WorldPosition)).FirstOrDefault();
             if (best is null) return;
 
-            var keep = current is not null && !taken.Contains(current) && (current == best
-                || current.GetComponent<Turret>()?.IsWithinAimingRadius(threat.WorldPosition) == true
-                || now - lastSwitch.GetValueOrDefault(bot, double.MinValue) < 10);
+            // Stays at his gun while it can aim at any of them, and moves at most once in 20 s: with crawlers swarming on every side
+            // the officers kept running from gun to gun («перешёл» after every name) and hardly fired.
+            var keep = current is not null && !taken.Contains(current) && !current.IgnoreByAI(bot) && (current == best
+                || enemies.Any(e => current.GetComponent<Turret>()?.IsWithinAimingRadius(e.WorldPosition) == true)
+                || now - lastSwitch.GetValueOrDefault(bot, double.MinValue) < 20);
             if (keep) { taken.Add(current!); continue; }
 
             taken.Add(best);
@@ -424,7 +428,8 @@ internal static class Security
             var side = (Math.Abs(diff.X) > Math.Abs(diff.Y)) ? (diff.X > 0 ? "справа" : "слева") : (diff.Y > 0 ? "сверху" : "снизу");
             // One line for the whole burst of gunners: «Цель снизу. Посты: Прожектор — Flowers; Магнитная пушка — Carroll.»
             var head = Bots().Where(b => b.HasJob(Job)).OrderBy(b => b.ID).FirstOrDefault() ?? bot;
-            Ustav.Collect("posts", head, Channel.Guard, $"Цель {side}. Посты: ", $"{best.Name} — {bot.Name}{(current is null ? "" : " (перешёл)")}");
+            // Short: «Цель справа. К орудиям: Ramos, Chiu.» — the long list of guns and names covered half the screen.
+            Ustav.Collect("posts", head, Channel.Guard, $"Цель {side}. К орудиям: ", Surname(bot));
         }
     }
 

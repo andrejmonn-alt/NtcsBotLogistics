@@ -82,7 +82,7 @@ internal static class MedicTeam
                     NtcsLogistics.Ustav.Report(m, Announce(roles[m.ID], ordered.Count), NtcsLogistics.Channel.Medic,
                         identifier: $"ntcslogistics.medrole.{m.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             }
-            NtcsLogistics.Rkkf.Log($"медслужба: {string.Join(", ", ordered.Select(m => $"{m.Name} — {Name(roles[m.ID])}"))}", null);
+            if (ordered.Count > 0) NtcsLogistics.Rkkf.Log($"медслужба: {string.Join(", ", ordered.Select(m => $"{m.Name} — {Name(roles[m.ID])}"))}", null);
         }
     }
 

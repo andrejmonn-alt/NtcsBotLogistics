@@ -55,16 +55,20 @@ internal static class Guard
     /// pressure. Bots may work the tube (and its periscope) only while a large creature is 30–250 m off and nothing hostile is within
     /// 30 m; and they never load a nuclear, supernuke or singularity torpedo — that is for a human hand.
     /// </summary>
+    internal static bool Explosive(Item turret) => turret.Prefab.Identifier.Value is var id
+        && (id.Contains("torpedo") || id.Contains("swarm") || id.Contains("depthcharge") || id.Contains("missile") || id.Contains("rocket"));
+
     private static void Torpedoes(Submarine sub, Action<string, Color?> print)
     {
         foreach (var t in Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && !i.OrderedToBeIgnored
-                     && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity"))
+                     && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity" or "nucleardepthcharge" or "40mmnuke"))
         {
             t.OrderedToBeIgnored = true;
             ignored.Add(t);
         }
-        var tubes = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.GetComponent<Turret>() is not null
-            && i.Prefab.Identifier.Value.Contains("torpedo")).ToList();
+        // Every gun that bursts: torpedo tubes, the swarm launcher (its rockets tore into the Legat by the hull at 16:30 and 11 died of
+        // the pressure), depth-charge tubes.
+        var tubes = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.GetComponent<Turret>() is not null && Explosive(i)).ToList();
         if (tubes.Count == 0) return;
         var hostile = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.IsHostile() && !c.IsHuman && c.Submarine is null)
             .Select(c => (c, d: Mechanic.DistanceToHull(sub, c.WorldPosition))).ToList();
@@ -80,7 +84,7 @@ internal static class Guard
                 else if (!item.OrderedToBeIgnored) { item.OrderedToBeIgnored = true; ignored.Add(item); }
             }
         }
-        print(allowed ? "СБ: крупная цель на дистанции — торпедный аппарат разрешён" : "СБ: торпедный аппарат закрыт для ботов (цель мелкая или у самого корпуса)", Color.Orange);
+        print(allowed ? "СБ: крупная цель на дистанции — торпеды и ракеты разрешены" : "СБ: торпеды, ракеты и глубинные бомбы закрыты для ботов (цель мелкая или у самого корпуса)", Color.Orange);
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)

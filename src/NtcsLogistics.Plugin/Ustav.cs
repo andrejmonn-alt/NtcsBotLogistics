@@ -122,7 +122,10 @@ internal static class Ustav
         {
             if (now - d.At < DigestWait) continue;
             digests.Remove(key);
-            if (!d.Who.IsDead && !d.Who.Removed && d.Items.Count > 0) d.Who.Report(d.Head + string.Join("; ", d.Items) + ".", d.Channel);
+            // At most one such summary of a kind in 20 s, with at most six entries — the radio is not a roll call.
+            var items = d.Items.Count > 6 ? d.Items.Take(6).Append($"ещё {d.Items.Count - 6}") : d.Items;
+            if (!d.Who.IsDead && !d.Who.Removed && d.Items.Count > 0)
+                d.Who.Report(d.Head + string.Join(", ", items) + ".", d.Channel, identifier: $"ntcslogistics.digest.{key}".ToIdentifier(), minDurationBetweenSimilar: 20);
         }
         if (outbox.Count == 0 || now < nextOut) return;
         var first = outbox.FindIndex(o => o.Channel == 0);
@@ -169,6 +172,10 @@ internal static class Ustav
         static bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier());
         var weapon = attacker.HeldItems.Any(i => !Medical(i) && (i.Prefab.Category.HasFlag(MapEntityCategory.Weapon)
             || i.Components.Any(c => c.GetType().Name is "MeleeWeapon" or "RangedWeapon")));
+        // A poison given by hand is an attack, medical item or not: a player put cyanide into the captain (16:28) and it was "not
+        // counted". Treatment never comes through here (see above), so a poison that does is meant.
+        if (result.Afflictions?.Any(a => a.Strength >= 1 && !a.Prefab.IsBuff && (a.Prefab.AfflictionType == "poison"
+                || a.Prefab.Identifier.Value is var pid && (pid.Contains("poison") || pid.Contains("cyanide")))) == true) return true;
         if (!weapon && attacker.HeldItems.Any(Medical)) return false;
         // Fire from the sub's guns while monsters are close (a torpedo bursting by the hull, a laser bolt): the splash that reaches a
         // crewmate is friendly fire in battle. The captain was reported to security for "beating" the navigator with a torpedo at raptors.

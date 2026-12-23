@@ -204,7 +204,7 @@ internal static class Reactions
     private static void Rooms(Submarine sub, List<Character> crew)
     {
         // Breaches: an outer gap opening into a room with someone in it.
-        foreach (var gap in Gap.GapList.Where(g => g.Submarine == sub && !g.IsRoomToRoom && g.Open > 0.4f && !breached.Contains(g)).ToList())
+        foreach (var gap in Gap.GapList.Where(g => Leaks.Real(g, sub) && g.Open > 0.4f && !breached.Contains(g)).ToList())
         {
             breached.Add(gap);
             var hull = gap.linkedTo.OfType<Hull>().FirstOrDefault();

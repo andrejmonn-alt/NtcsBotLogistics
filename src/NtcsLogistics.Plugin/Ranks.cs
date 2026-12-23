@@ -175,12 +175,12 @@ internal static class Ranks
         var crew = GameMain.GameSession?.CrewManager;
         if (crew is not null && crew.GetCharacterInfos(includeReserveBench: true).Contains(info)) crew.RenameCharacter(info, to);
         else info.Rename(to);
-        var moved = Life.MigrateName(from, info.Name);
+        Life.QueueRename(from, info.Name);   // carried through the mod's memory in one pass after the round of ranks
 #if SERVER
         // Tell the clients (the crew list and the name above the head); a player's own character takes the new name next round.
         if (GameMain.GameSession?.Campaign is MultiPlayerCampaign mp) mp.SendCrewState((info.ID, info.Name), null, createNotification: false);
 #endif
-        log($"звания: «{from}» → «{info.Name}» (записей перенесено: {moved})", null);
+        log($"звания: «{from}» → «{info.Name}»", null);
     }
 
     private static void Arrive()

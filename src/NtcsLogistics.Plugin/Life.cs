@@ -65,7 +65,7 @@ internal static class Life
         if (slow > 0) return;
         const float step = 5;
         slow = step;
-        Guard("звания", () => Ranks.Update(step, sub, print), print);
+        Guard("звания", () => { Ranks.Update(step, sub, print); Life.FlushRenames(); }, print);
         Guard("характеры", () => Nature.Update(step, sub, print), print);
         Guard("связи", () => Bonds.Update(step, sub, print), print);
         Guard("ученики", () => Apprentice.Update(step, sub, print), print);
@@ -130,10 +130,35 @@ internal static class Life
     /// values, set members, list items, tuple parts, fields of the mod's own records. Only whole-string matches: a line that
     /// mentions the name inside it is left as it was said.
     /// </summary>
-    internal static int MigrateName(string old, string now)
+    internal static int MigrateName(string old, string now) =>
+        old == now || string.IsNullOrEmpty(old) ? 0 : MigrateNames(new Dictionary<string, string> { [old] = now });
+
+    /// <summary>
+    /// Renames waiting to be carried through the mod's memory: collected while the ranks are handed out and done in one pass. One pass
+    /// per crewman (twenty at the start of a round) walked every static field of the mod twenty times — a 100 ms stall in one frame.
+    /// </summary>
+    private static readonly Dictionary<string, string> pendingRenames = new();
+
+    internal static void QueueRename(string old, string now)
     {
-        if (old == now || string.IsNullOrEmpty(old)) return 0;
-        var m = new Migration(old, now, typeof(Life).Assembly);
+        if (old == now || string.IsNullOrEmpty(old)) return;
+        // A name renamed again before the pass: the first old name goes straight to the last new one.
+        foreach (var k in pendingRenames.Where(p => p.Value == old).Select(p => p.Key).ToList()) pendingRenames[k] = now;
+        if (!pendingRenames.ContainsKey(old)) pendingRenames[old] = now;
+    }
+
+    internal static int FlushRenames()
+    {
+        if (pendingRenames.Count == 0) return 0;
+        var n = MigrateNames(new Dictionary<string, string>(pendingRenames));
+        pendingRenames.Clear();
+        return n;
+    }
+
+    internal static int MigrateNames(IReadOnlyDictionary<string, string> map)
+    {
+        if (map.Count == 0) return 0;
+        var m = new Migration(map, typeof(Life).Assembly);
         foreach (var type in m.Asm.GetTypes())
         {
             if (type.IsGenericTypeDefinition || type.GetCustomAttribute<KeepNamesAttribute>() is not null) continue;
@@ -155,8 +180,9 @@ internal static class Life
         return m.Count;
     }
 
-    private sealed class Migration(string old, string now, Assembly asm)
+    private sealed class Migration(IReadOnlyDictionary<string, string> map, Assembly asm)
     {
+        private readonly int shortest = map.Keys.Min(k => k.Length);
         internal readonly Assembly Asm = asm;
         internal int Count;
         private readonly HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
@@ -168,12 +194,14 @@ internal static class Life
             {
                 case null: return (null, false);
                 case string s:
-                    if (s == old) { Count++; return (now, true); }
+                    if (map.TryGetValue(s, out var whole)) { Count++; return (whole, true); }
                     // Composite keys: «r:Иван Петров», «Иван Петров|Пётр Сидоров».
-                    if (s.Length <= old.Length + 1) return (s, false);
+                    if (s.Length <= shortest + 1 || (s.IndexOf('|') < 0 && s.IndexOf(':') < 0)) return (s, false);
                     var r = s;
-                    if (r.StartsWith(old + "|", StringComparison.Ordinal)) r = now + r[old.Length..];
-                    if (r.EndsWith(":" + old, StringComparison.Ordinal) || r.EndsWith("|" + old, StringComparison.Ordinal)) r = r[..^old.Length] + now;
+                    var bar = r.IndexOf('|');
+                    if (bar > 0 && map.TryGetValue(r[..bar], out var head)) r = head + r[bar..];
+                    var cut = Math.Max(r.LastIndexOf('|'), r.LastIndexOf(':'));
+                    if (cut >= 0 && cut < r.Length - 1 && map.TryGetValue(r[(cut + 1)..], out var tail)) r = r[..(cut + 1)] + tail;
                     if (r == s) return (s, false);
                     Count++;
                     return (r, true);

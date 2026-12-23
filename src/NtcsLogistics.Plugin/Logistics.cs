@@ -217,7 +217,9 @@ internal sealed class Logistics
 
             // While a deconstructor works its products are not out yet: planning more salvage now would take apart too much.
             var canSalvage = !Census.DeconstructorBusy() && Census.HasDeconstructor(medic);
-            bool StationFree(Recipe recipe) => FindFabricator(recipe, medic) is not null;
+            // A recipe that failed this round (an ingredient he could not carry) is not started again — the medic tried the same
+            // circuit board every 5 s for two minutes, «не смог донести: Пластик», when it was only a step towards a defibrillator.
+            bool StationFree(Recipe recipe) => !FabricateObjective.FailedOutputs.Contains(recipe.OutputId) && FindFabricator(recipe, medic) is not null;
 
             // First the minimums; when none can be reached now, use up loot and semi-finished goods.
             var job = BotJobs.FirstReady(plans.Where(p => !busyOutputs.Contains(p.ItemId)), spare, StationFree, canSalvage)

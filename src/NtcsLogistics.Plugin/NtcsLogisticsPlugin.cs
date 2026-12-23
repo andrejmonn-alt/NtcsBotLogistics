@@ -60,6 +60,9 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Suits.Patch();
         Wanted.Patch();
         Ranks.Patch();
+#if CLIENT
+        Chatter.Patch();
+#endif
         Rkkf.PatchMissionMode();
         try
         {
@@ -143,6 +146,9 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     public void Dispose()
     {
         Suits.Unpatch();
+#if CLIENT
+        Chatter.Unpatch();
+#endif
         Wanted.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
         try { medicine?.Dispose(); } catch { /* the engine cleans up on its own as far as it can */ }

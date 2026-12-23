@@ -25,7 +25,11 @@ internal static class Engineer
     private const string Job = "engineer";
     private const float Interval = 5;
     internal const int MinFuelRods = 5;
-    internal static readonly string[] FuelRods = ["fuelrod", "thoriumfuelrod", "fulguriumfuelrod", "fulguriumfuelrodvolatile"];
+    /// <summary>
+    /// The rods the engineer handles, in the order he prefers them when the reactor is empty: uranium, thorium, fulgurium. The volatile
+    /// fulgurium rod is never put in (it can blow the reactor up), nor bought.
+    /// </summary>
+    internal static readonly string[] FuelRods = ["fuelrod", "thoriumfuelrod", "fulguriumfuelrod"];
 
     private static float timer;
 
@@ -134,7 +138,13 @@ internal static class Engineer
         if (Bots().FirstOrDefault() is not { } engineer || Submarine.MainSub is not { } sub) return null;
         var have = CountFuelRods(sub);
         if (have >= MinFuelRods) return $"стоянка, инженер: топливных стержней {have} — хватает";
-        var bought = Shop.Buy(campaign, p => FuelRods.Contains(p.Identifier.Value, StringComparer.OrdinalIgnoreCase), MinFuelRods - have,
+        // The kind the reactor runs on, where it is sold; else any (the cheapest) of the three.
+        var reactorBox = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Reactor>() is not null).Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null);
+        var kind = reactorBox?.Inventory.AllItems.Where(r => FuelRods.Contains(r.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase))
+            .GroupBy(r => r.Prefab.Identifier.Value).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+        var bought = (kind is null ? null : Shop.Buy(campaign, p => p.Identifier == kind, MinFuelRods - have, urgent: have == 0,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, engineer.WorldPosition, onSpawned: Census.MarkOwned)))
+            ?? Shop.Buy(campaign, p => FuelRods.Contains(p.Identifier.Value, StringComparer.OrdinalIgnoreCase), MinFuelRods - have,
             urgent: have == 0, p => Entity.Spawner?.AddItemToSpawnQueue(p, engineer.WorldPosition, onSpawned: Census.MarkOwned));
         if (bought is null) return $"стоянка, инженер: стержней {have}, но на станции их не продают";
         if (bought.Value.Count == 0) return $"стоянка, инженер: стержней {have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
@@ -212,19 +222,35 @@ internal sealed class RefuelObjective : AIObjective
     internal RefuelObjective(Character character, AIObjectiveManager manager, ItemContainer reactor)
         : base(character, manager, priorityModifier: 1) => this.reactor = reactor;
 
-    /// <summary>Spent rods in the reactor, or fuel nearly gone (all rods together below 15%), with a fresh rod aboard.</summary>
+    /// <summary>
+    /// Spent rods in the reactor; rods of two kinds in it at once (thorium and fulgurium together ran it hot, «Реактор перегрет»); or the
+    /// fuel nearly gone (all rods together below 15%) with a fresh rod of its kind aboard.
+    /// </summary>
     internal static bool Needed(ItemContainer reactor, Submarine sub)
     {
         var rods = reactor.Inventory.AllItems.Where(IsRod).ToList();
-        var spent = rods.Any(r => r.Condition <= 0);
+        if (rods.Any(r => r.Condition <= 0)) return true;
+        if (rods.Where(r => r.Condition > 0).Select(r => r.Prefab.Identifier).Distinct().Count() > 1) return true;
         var low = rods.Where(r => r.Condition > 0).Sum(r => r.ConditionPercentage) < 15;
-        return spent || (low && FreshRod(reactor, sub) is not null);
+        return low && FreshRod(reactor, sub, Kind(reactor, sub)) is not null;
     }
 
     private static bool IsRod(Item i) => Engineer.FuelRods.Contains(i.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase);
 
-    private static Item? FreshRod(ItemContainer reactor, Submarine sub) => Item.ItemList
-        .Where(i => IsRod(i) && i.Condition > 0 && i.ParentInventory != reactor.Inventory && Shop.Aboard(i, sub)
+    /// <summary>
+    /// The kind the reactor runs on: the kind with the most fuel left in it; empty — the first of uranium, thorium, fulgurium there
+    /// is aboard. One kind only, always.
+    /// </summary>
+    internal static string? Kind(ItemContainer reactor, Submarine sub)
+    {
+        var inside = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition > 0)
+            .GroupBy(r => r.Prefab.Identifier.Value).OrderByDescending(g => g.Sum(r => r.Condition)).Select(g => g.Key).FirstOrDefault();
+        return inside ?? Engineer.FuelRods.FirstOrDefault(k => FreshRod(reactor, sub, k) is not null);
+    }
+
+    private static Item? FreshRod(ItemContainer reactor, Submarine sub, string? kind) => kind is null ? null : Item.ItemList
+        .Where(i => i.Prefab.Identifier.Value.Equals(kind, StringComparison.OrdinalIgnoreCase) && i.Condition > 0
+            && i.ParentInventory != reactor.Inventory && Shop.Aboard(i, sub)
             && i.GetRootInventoryOwner() is not Character { IsBot: false })   // not out of a player's pocket
         .OrderByDescending(i => i.Condition).FirstOrDefault();
 
@@ -264,9 +290,18 @@ internal sealed class RefuelObjective : AIObjective
             .FirstOrDefault(d => d is { HasPower: true, InputContainer: not null });
         var spent = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition <= 0).ToList();
         foreach (var rod in spent) moves.Enqueue((rod, reactor, deconstructor?.InputContainer));
-        if (sub is not null && FreshRod(reactor, sub) is { } fresh)
+        var kind = sub is null ? null : Kind(reactor, sub);
+        // Rods of another kind come out (into a cabinet in the reactor room, else his pockets): one kind in the reactor, always.
+        var stranger = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition > 0 && !r.Prefab.Identifier.Value.Equals(kind, StringComparison.OrdinalIgnoreCase)).ToList();
+        var shelf = Item.ItemList.Where(i => !i.Removed && i.CurrentHull == reactor.Item.CurrentHull && i != reactor.Item && i.GetComponent<Pickable>() is null)
+            .Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null && stranger.FirstOrDefault() is { } r && c.Inventory.CanBePut(r));
+        foreach (var rod in stranger) moves.Enqueue((rod, reactor, shelf));
+        var live = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition > 0 && !stranger.Contains(r)).Sum(r => r.ConditionPercentage);
+        if (sub is not null && live < 15 && FreshRod(reactor, sub, kind) is { } fresh)
             moves.Enqueue((fresh, fresh.ParentInventory?.Owner is Item box ? box.GetComponent<ItemContainer>() : null, reactor));
-        character.Report(spent.Count > 0
+        character.Report(stranger.Count > 0
+                ? $"В реакторе стержни разных типов — оставляю один тип ({Census.DisplayName(kind ?? "")}), остальные вынимаю."
+                : spent.Count > 0
                 ? $"Перезарядка реактора: выгружаю отработанные стержни ({spent.Count}){(deconstructor is not null ? " на утилизацию в деконструктор" : "")}, ставлю свежий."
                 : "Топливо реактора на исходе — ставлю свежий стержень.",
             identifier: "ntcslogistics.refuel".ToIdentifier(), minDurationBetweenSimilar: 60);

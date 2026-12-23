@@ -115,7 +115,7 @@ internal static class Mechanic
         var manager = ai.ObjectiveManager;
         if (manager.Objectives.Any(o => o is MiningObjective or SalvageObjective) || mechanic.Submarine != sub && mechanic.Submarine is not null) return;
 
-        var leaks = Gap.GapList.Any(g => g.Submarine == sub && !g.IsRoomToRoom && g.Open > 0 && g.ConnectedDoor is null);
+        var leaks = Gap.GapList.Any(g => Leaks.Real(g, sub));
         if (leaks) { Order(mechanic, "fixleaks"); return; }
 
         static bool Mechanical(Item i) => i.GetComponent<Repairable>() is { } r && Payroll.Kind(r) == "mechanical";
@@ -215,7 +215,7 @@ internal static class Mechanic
         if (!force && sub.Velocity.Length() > 1f) { line = "подлодка движется — наружу не выходим"; return false; }
         if (!force && Navigator.Approaching) { line = "навигатор ещё подводит лодку к точке задания — ждём"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
-        if (Gap.GapList.Any(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == main && g.ConnectedDoor is null)) { line = "есть пробоины — сначала их"; return false; }
+        if (Gap.GapList.Any(g => Leaks.Real(g, main))) { line = "есть пробоины — сначала их"; return false; }
         if (Character.CharacterList.Any(c => c.IsHostile()
                 && DistanceToHull(main, c.WorldPosition) < DangerRange))
         { line = "рядом монстры — наружу не выходим"; return false; }

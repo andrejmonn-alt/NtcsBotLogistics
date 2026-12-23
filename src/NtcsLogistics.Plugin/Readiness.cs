@@ -42,7 +42,7 @@ internal static class Readiness
         var enemies = Character.CharacterList.Where(c => c.IsHostile()).ToList();
         var inside = enemies.FirstOrDefault(c => c.Submarine == sub);
         var near = enemies.Where(c => Mechanic.DistanceToHull(sub, c.WorldPosition) < 8000).OrderBy(c => Mechanic.DistanceToHull(sub, c.WorldPosition)).ToList();
-        var leaks = Gap.GapList.Count(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == sub && g.ConnectedDoor is null);
+        var leaks = Gap.GapList.Count(g => Leaks.Real(g, sub));
 
         // Mines stand still: a contact, never a "massive attack" (a demining job had the crew in suits all the time).
         var movers = near.Count(c => !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase));

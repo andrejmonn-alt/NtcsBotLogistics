@@ -192,7 +192,7 @@ internal sealed class ProfsoyuzVisit : RkkfVisit
     // ---------------------------------------------------------------- divers
 
     private static List<Gap> Holes(Submarine us) =>
-        Gap.GapList.Where(g => !g.IsRoomToRoom && g.Open > 0 && g.Submarine == us && g.ConnectedDoor is null).ToList();
+        Gap.GapList.Where(g => NtcsLogistics.Leaks.Real(g, us)).ToList();
 
     private bool SendDivers(Submarine us)
     {
