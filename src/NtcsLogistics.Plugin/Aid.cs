@@ -118,8 +118,8 @@ internal static class Aid
     private static void Down(Character c, Submarine sub)
     {
         if (!c.IsIncapacitated || Recently(c, "drag", 120) || c.Submarine != sub || c.CurrentHull is null) return;
-        var medic = Life.Bots().FirstOrDefault(m => m.HasJob("medicaldoctor") && Life.Able(m));
-        if (medic is null || Logistics.FindMedbay(medic) is not { } medbay) medbay = Logistics.FindMedbay(c)!;
+        // The room of the trade he needs (reanimation, trauma), where the sub has one; else the medbay.
+        var medbay = NtcsBotAi.MedicTeam.RoomForDown(c);
         if (medbay is null || c.CurrentHull == medbay) return;
         // A medic already on his way or beside him: no need to drag.
         if (Life.Bots().Any(m => m.HasJob("medicaldoctor") && Life.Able(m) && (Vector2.Distance(m.WorldPosition, c.WorldPosition) < 400 || m.SelectedCharacter == c))) return;

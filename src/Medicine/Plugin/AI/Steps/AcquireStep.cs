@@ -37,7 +37,7 @@ internal sealed class AcquireStep : IStepHandler
         var session = ctx.Session;
         // Checked every cycle, not only on arrival: the patient may pass out or the hull may worsen during treatment.
         // The site is checked again every 15 s (water may rise); the suit, whenever the tank runs out (e.g. during a long CPR).
-        if (SecureStep.Due(ctx)) return StepResult.Advance(SessionStep.Secure, "secure the patient");
+        if (!ctx.Assist && SecureStep.Due(ctx)) return StepResult.Advance(SessionStep.Secure, "secure the patient");
         if (session.Current is null && Choose(ctx) is { } noChoice) return noChoice;
         var chosen = session.Current!;
         if (chosen.Item?.ItemEntityId is not { } itemId) return StepResult.Advance(SessionStep.Position, $"{chosen.Intervention.Id} uses no item");
@@ -71,8 +71,11 @@ internal sealed class AcquireStep : IStepHandler
         var items = ItemFinder.Options(ctx.Medic, ctx.Round.ItemIds, ctx.Round, ctx.Session.Key, ctx.Now);
         var allowWait = !ctx.Session.Waiting || ctx.Now - ctx.Session.WaitingSince < MaxWaitSeconds;
         var rescuer = DutyReader.MedicProfileOf(ctx.Medic, ctx.Patient, ctx.Manager);
+        // NTCS Bot Logistics: an assistant chooses only within his trade; an owner leaves to the assistants at the patient what is theirs.
+        var catalog = ctx.Assist ? MedicTeam.Only(ctx.Round.ActiveCatalog, ctx.AssistTrade)
+            : MedicTeam.Without(ctx.Round.ActiveCatalog, ctx.Round.AssistedAt(ctx.Patient));
         var selection = TreatmentSelector.Select(assessment, rescuer, items, ctx.Round.Doses, ctx.Now, ctx.Session.Current,
-            ctx.Round.ActiveCatalog, allowWait, ctx.Round.ConservationFor(ctx.Patient, rescuer));
+            catalog, allowWait, ctx.Round.ConservationFor(ctx.Patient, rescuer));
         ctx.Round.LastSelection[ctx.Patient.ID] = selection;
         return selection;
     }
@@ -99,6 +102,18 @@ internal sealed class AcquireStep : IStepHandler
         if (session.Surgery is { } ongoing)
             return firstAid.Chosen is { Finding.Threat: >= TreatmentSelector.ImmediateThreat } ? null
                 : StepResult.Advance(SessionStep.Surgery, $"resumes surgery: {ongoing.ProcedureId}");
+        // NTCS Bot Logistics: a medic who is not the team's surgeon hands an operation over to the surgeon when one is free, and stays on
+        // for his own trade (dispatch makes him an assistant).
+        if (!MedicTeam.Has(ctx.Medic.ID, MedicRole.Surgeon) && DutyReader.IsMedicByJob(ctx.Medic) && ctx.Round.AssessmentOf(ctx.Patient.ID) is { } needs
+            && needs.Findings.Any(f => ctx.Round.ActiveCatalog.Procedures.Any(p => p.LifeSaving && p.Treats.Contains(f.ConditionId)))
+            && MedicTeam.FreeSurgeon(ctx.Medic, ctx.Patient, ctx.Round) is { } freeSurgeon
+            && firstAid.Chosen is not { Finding.Threat: >= TreatmentSelector.ImmediateThreat })
+        {
+            ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 45);
+            NtcsLogistics.Ustav.Report(ctx.Medic, $"{freeSurgeon.Name}, тут операция — пациент {ctx.Patient.Name}. Передаю тебе, держу своё.",
+                NtcsLogistics.Channel.Medic, identifier: $"ntcslogistics.handover.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+            return StepResult.Fail($"surgery handed over to the surgeon {freeSurgeon.Name}");
+        }
         var catalog = ctx.Round.ActiveCatalog;
         // The Wait order exception is only for the emergency: not for surgery (ADR-0020).
         if (DutyReader.HasWaitOrder(ctx.Patient)) return null;
@@ -190,8 +205,9 @@ internal sealed class AcquireStep : IStepHandler
         var session = ctx.Session;
         if (ctx.Now < session.NextSelectAt) return StepResult.Running();
         var selection = Select(ctx);
-        if (SurgeryEntry(ctx, selection, out var planned) is { } surgery) return surgery;
-        if (!planned) Escalate(ctx, selection);
+        var planned = false;
+        if (!ctx.Assist && SurgeryEntry(ctx, selection, out planned) is { } surgery) return surgery;
+        if (!planned && !ctx.Assist) Escalate(ctx, selection);
         if (selection.Waiting)
         {
             // Stays with the patient: the better option (e.g. ventilating again) frees up in seconds; going to the cabinet would be worse.
@@ -205,6 +221,12 @@ internal sealed class AcquireStep : IStepHandler
             return StepResult.Running();
         }
         session.Waiting = false;
+        // An assistant with nothing left of his trade steps back without marking the patient: he is called again when needed.
+        if (selection.Chosen is null && ctx.Assist)
+        {
+            ctx.Round.Failures.Remember(FailureMemory.NothingActionable(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 15);
+            return StepResult.Done($"assist: nothing left for the {MedicTeam.Name(ctx.AssistTrade)}");
+        }
         if (selection.Chosen is not { } chosen)
         {
             var why = selection.Rejected.Count == 0 ? "no findings" : string.Join("; ", selection.Rejected.Select(r => $"{r.Id}: {r.Reason}").Distinct().Take(4));

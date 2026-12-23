@@ -150,10 +150,12 @@ internal sealed class SurgeryStep : IStepHandler
             .Where(i => i.Submarine == sub && i.HasTag("operatingtable".ToIdentifier()) && i.Condition > 0
                 && i.GetComponent<Barotrauma.Items.Components.Controller>() is { } c && (c.User is null || c.User == patient))
             .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, patient.WorldPosition)).FirstOrDefault();
+        // NTCS Bot Logistics: with no operating table, the surgeon carries the patient to the surgery (the medbay where there is none).
+        var room = table is null ? MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round) : null;
         string? settled =
-            table is null ? "no free operating table"
-            : patient.SelectedItem == table ? "patient on the table"
-            : Vector2.Distance(patient.WorldPosition, table.WorldPosition) < TableNear ? "patient next to the table"
+            table is null && (room is null || patient.CurrentHull == room) ? "no free operating table"
+            : patient.SelectedItem == table && table is not null ? "patient on the table"
+            : table is not null && Vector2.Distance(patient.WorldPosition, table.WorldPosition) < TableNear ? "patient next to the table"
             : !(patient.IsIncapacitated || patient.IsKnockedDownOrRagdolled) ? "patient conscious, operated where he is"
             : state.TableSince is { } since && ctx.Now - since > TableGiveUpSeconds ? "could not carry to the table in time"
             : null;
@@ -167,11 +169,17 @@ internal sealed class SurgeryStep : IStepHandler
             ctx.Medic.SelectCharacter(patient);
             return StepResult.Running();
         }
-        ctx.Round.Ownership.ReportProgress(ctx.Session.Key, $"table:{(int)(Vector2.Distance(ctx.Medic.WorldPosition, table!.WorldPosition) / 100)}", ctx.Now);
-        var walk = ctx.RunChild($"goto-table:{table.ID}", () => new AIObjectiveGoTo(table, ctx.Medic, ctx.Manager, repeat: false,
+        ISpatialEntity target = (ISpatialEntity?)table ?? room!;
+        ctx.Round.Ownership.ReportProgress(ctx.Session.Key, $"table:{(int)(Vector2.Distance(ctx.Medic.WorldPosition, target.WorldPosition) / 100)}", ctx.Now);
+        var walk = ctx.RunChild($"goto-table:{(table?.ID ?? room!.ID)}", () => new AIObjectiveGoTo(target, ctx.Medic, ctx.Manager, repeat: false,
             getDivingGearIfNeeded: false, ctx.PriorityModifier, minimumCloseEnoughDistance: 100));
         if (walk == ChildState.Running) return StepResult.Running();
-        if (walk == ChildState.Failed) return Settled(ctx, state, "no path to the operating table");
+        if (walk == ChildState.Failed) return Settled(ctx, state, table is null ? $"no path to {room!.DisplayName}" : "no path to the operating table");
+        if (table is null)
+        {
+            ctx.Medic.DeselectCharacter();
+            return Settled(ctx, state, $"patient carried to {room!.DisplayName}");
+        }
         // Next to the table with the patient in hand: selecting the table while dragging puts the patient in it (the base game's Controller).
         table.GetComponent<Barotrauma.Items.Components.Controller>()?.Select(ctx.Medic);
         ctx.Medic.DeselectCharacter();

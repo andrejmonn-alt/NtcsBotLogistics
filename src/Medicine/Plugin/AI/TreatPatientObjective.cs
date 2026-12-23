@@ -43,6 +43,13 @@ internal sealed class TreatPatientObjective : AIObjective
         updateChecks = UpdateChecks;
         actStep = ActStep;
         priority = ComputePriority;
+        // NTCS Bot Logistics: an assistant of the medical team does not take the patient — he works beside the owner, for his trade.
+        if (round.AssignedMedic(patient.ID) != medic.ID && round.IsAssistant(medic.ID, patient.ID))
+        {
+            context.AssistTrade = round.AssistTrade(medic.ID, patient.ID);
+            round.Trace.Add(medic.ID, patient.ID, $"assisting as {MedicTeam.Name(context.AssistTrade)}");
+            return;
+        }
         if (round.Ownership.TryAcquire(key, RoundCoordinator.Now))
         {
             round.Trace.Add(medic.ID, patient.ID, reattached ? $"reattached (generation {generation}, step {session.Step})" : "treatment started");
@@ -144,7 +151,9 @@ internal sealed class TreatPatientObjective : AIObjective
         }
         var reason = patient.Removed || patient.IsDead ? "patient dead"
             : !Runtime.Active ? "NTCS Bot AI Support disabled"
-            : !round.Ownership.IsOwner(key) ? "ownership lost"
+            : context.Assist && round.AssignedMedic(patient.ID) == character.ID ? "the assistant became the owner"
+            : context.Assist && !round.IsAssistant(character.ID, patient.ID) ? "assist no longer needed"
+            : !context.Assist && !round.Ownership.IsOwner(key) ? "ownership lost"
             : null;
         if (reason is not null)
         {

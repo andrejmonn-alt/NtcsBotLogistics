@@ -136,7 +136,8 @@ internal sealed class SecureStep : IStepHandler
     {
         if (patient.Submarine is not { } sub || sub != Submarine.MainSub || medic.Submarine != sub) return null;
         if (medbayGiveUp.TryGetValue(patient.ID, out var until) && RoundCoordinator.Now < until) return null;
-        if (NtcsLogistics.Logistics.FindMedbay(medic) is not { } medbay) return null;
+        // NTCS Bot Logistics: the room of the trade (reanimation, surgery, trauma), where the sub has one; else the medbay.
+        if (MedicTeam.RoomFor(medic, patient, surgery: false, Runtime.Round) is not { } medbay) return null;
         return UnsafeFor(patient, medbay, here: false) ? null : medbay;
     }
 
@@ -332,7 +333,7 @@ internal sealed class SecureStep : IStepHandler
         var drag = ctx.RunChild($"goto-safe:{safeHull.ID}", () => new AIObjectiveGoTo(safeHull, ctx.Medic, ctx.Manager, repeat: false, getDivingGearIfNeeded: true, ctx.PriorityModifier));
         // No path to this destination (locked door), tries the next safe one; with none, or if the medic arrived and the patient was left
         // behind, the patient's hull counts as safe, as in the base game.
-        if (drag == ChildState.Failed && safeHull == NtcsLogistics.Logistics.FindMedbay(ctx.Medic)) GiveUpMedbay(ctx.Patient);
+        if (drag == ChildState.Failed && safeHull == MedicTeam.RoomFor(ctx.Medic, ctx.Patient, false, ctx.Round)) GiveUpMedbay(ctx.Patient);
         if (drag == ChildState.Failed && safeHull != ctx.Patient.CurrentHull && session.UnreachableHulls.Add(safeHull.ID))
         {
             ctx.CancelChildren();
@@ -343,7 +344,7 @@ internal sealed class SecureStep : IStepHandler
         if (drag != ChildState.Running)
         {
             // Arrived but the patient did not come along: no more carrying to the medbay for a while, treat him here.
-            if (safeHull != ctx.Patient.CurrentHull && safeHull == NtcsLogistics.Logistics.FindMedbay(ctx.Medic)) GiveUpMedbay(ctx.Patient);
+            if (safeHull != ctx.Patient.CurrentHull && safeHull == MedicTeam.RoomFor(ctx.Medic, ctx.Patient, false, ctx.Round)) GiveUpMedbay(ctx.Patient);
             session.SafeHullId = ctx.Patient.CurrentHull?.ID;
         }
         return StepResult.Running();

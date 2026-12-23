@@ -59,6 +59,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         StartMedicine();
         Suits.Patch();
         Wanted.Patch();
+        Ranks.Patch();
         Rkkf.PatchMissionMode();
         try
         {

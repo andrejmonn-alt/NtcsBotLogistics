@@ -62,9 +62,10 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
     {
         if (Runtime.Round is not { } round || !Runtime.Active || Runtime.IsMultiplayerClient || !IsCanonical) return false;
         if (target.IsDead || target.Removed) return false;
-        // Only the patient that dispatch assigned to this bot (dispatch already applies mandate and self-care).
-        if (round.AssignedMedic(target.ID) != character.ID || !round.NeedsCare(target)) return false;
-        if (round.Ownership.OwnerOf(target.ID) is { } owner && owner != character.ID) return false;
+        // Only the patient that dispatch assigned to this bot (dispatch already applies mandate and self-care), or one he assists for his trade.
+        var assist = round.AssignedMedic(target.ID) != character.ID && round.IsAssistant(character.ID, target.ID);
+        if (round.AssignedMedic(target.ID) != character.ID && !assist || !round.NeedsCare(target)) return false;
+        if (!assist && round.Ownership.OwnerOf(target.ID) is { } owner && owner != character.ID) return false;
         var duty = DutyReader.Read(character, objectiveManager);
         if (Veto(target, duty) is { } veto)
         {

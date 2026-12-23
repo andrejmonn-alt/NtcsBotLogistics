@@ -34,7 +34,7 @@ internal sealed class CprStep : IStepHandler
         if (ctx.Now >= session.NextCprCheck)
         {
             session.NextCprCheck = ctx.Now + RecheckSeconds;
-            if (SecureStep.SuitNeedsAir(ctx) || ctx.Now >= session.SecureRetryAt && SecureStep.Needed(ctx.Medic, ctx.Patient))
+            if (!ctx.Assist && (SecureStep.SuitNeedsAir(ctx) || ctx.Now >= session.SecureRetryAt && SecureStep.Needed(ctx.Medic, ctx.Patient)))
             {
                 session.Current = null;
                 return StepResult.Advance(SessionStep.Acquire, "secure the patient before continuing");

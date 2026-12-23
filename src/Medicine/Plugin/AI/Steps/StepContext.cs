@@ -14,6 +14,10 @@ internal sealed class StepContext(TreatPatientObjective objective, Character med
     internal float PriorityModifier { get; } = priorityModifier;
     internal double Now => RoundCoordinator.Now;
     internal float DeltaTime { get; set; }
+
+    /// <summary>NTCS Bot Logistics: an assistant beside the owner, for his trade only (no securing, no surgery).</summary>
+    internal MedicRole AssistTrade { get; set; }
+    internal bool Assist => AssistTrade != MedicRole.None;
     internal bool IsCurrent => objective.IsCurrent;
 
     internal ChildState RunChild(string key, Func<AIObjective> factory) => objective.RunChild(key, factory);

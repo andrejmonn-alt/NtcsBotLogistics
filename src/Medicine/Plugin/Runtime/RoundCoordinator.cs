@@ -116,6 +116,83 @@ internal sealed class RoundCoordinator
                 .Append(surgery.KitItemId).Append(surgery.AnestheticItemId).Append(surgery.AnalgesicItemId).ToHashSet()
             : [];
         foreach (var character in Character.CharacterList) OnCharacterCreated(character);
+        MedicTeam.Reset();
+    }
+
+    // ---------------------------------------------------------------- NTCS Bot Logistics: the medical team's assists
+
+    /// <summary>Extra cost for a medic whose trade is not what the patient needs, when the team has the right one.</summary>
+    private const float WrongTradePenalty = 2500;
+
+    /// <summary>Patient → his assistants and the trade each came for (the reanimator, the traumatologist), beside the owner.</summary>
+    private Dictionary<int, List<(int Medic, MedicRole Trade)>> assists = new();
+
+    internal bool IsAssistant(int medicId, int patientId) => assists.TryGetValue(patientId, out var list) && list.Any(a => a.Medic == medicId);
+
+    internal MedicRole AssistTrade(int medicId, int patientId) =>
+        assists.TryGetValue(patientId, out var list) && list.FirstOrDefault(a => a.Medic == medicId) is { Medic: not 0 } a ? a.Trade : MedicRole.None;
+
+    /// <summary>The trades covered by assistants standing at the patient (within reach): the owner leaves them to them.</summary>
+    internal MedicRole AssistedAt(Character patient)
+    {
+        if (!assists.TryGetValue(patient.ID, out var list)) return MedicRole.None;
+        var covered = MedicRole.None;
+        foreach (var (medic, trade) in list)
+            if (Entity.FindEntityByID((ushort)medic) is Character m && !m.IsDead && !m.IsIncapacitated
+                && Microsoft.Xna.Framework.Vector2.Distance(m.WorldPosition, patient.WorldPosition) < 350)
+                covered |= trade;
+        return covered;
+    }
+
+    private float TradePenalty(int medicId, int patientId)
+    {
+        if (Entity.FindEntityByID((ushort)medicId) is not Character medic || medicId == patientId || !DutyReader.IsMedicByJob(medic)) return 0;
+        var role = MedicTeam.Of(medicId);
+        if (role == MedicRole.All || AssessmentOf(patientId) is not { } a) return 0;
+        return (role & MedicTeam.NeedOf(a, ActiveCatalog)) != 0 ? 0 : WrongTradePenalty;
+    }
+
+    /// <summary>
+    /// After dispatch: for each patient in another's hands, the team's free medics of the trades his owner does not hold come to help —
+    /// the reanimator for the heart and the breath, the traumatologist for the wounds. One per trade, the same one while he is needed.
+    /// </summary>
+    private void Assist(IReadOnlyDictionary<int, int> next, double now)
+    {
+        var busy = next.Values.ToHashSet();
+        var fresh = new Dictionary<int, List<(int, MedicRole)>>();
+        foreach (var (patientId, owner) in next.OrderByDescending(p => AssessmentOf(p.Key)?.MaxThreat ?? 0))
+        {
+            if (owner == patientId || AssessmentOf(patientId) is not { } assessment) continue;
+            if (Entity.FindEntityByID((ushort)patientId) is not Character { IsDead: false } patient) continue;
+            var ownerRole = Entity.FindEntityByID((ushort)owner) is Character o && DutyReader.IsMedicByJob(o) ? MedicTeam.Of(owner) : MedicRole.All;
+            foreach (var trade in new[] { MedicRole.Resus, MedicRole.Trauma })
+            {
+                if ((ownerRole & trade) != 0 || !MedicTeam.HasWork(assessment, ActiveCatalog, trade)) continue;
+                var previous = assists.TryGetValue(patientId, out var had) ? had.FirstOrDefault(a => a.Trade == trade).Medic : 0;
+                var helper = Character.CharacterList
+                    .Where(c => !c.IsDead && !c.Removed && c.IsBot && !c.IsIncapacitated && c.ID != patientId && c.ID != owner && DutyReader.IsMedicByJob(c)
+                        && CareTeam(c) == CareTeam(patient) && MedicTeam.Has(c.ID, trade) && !busy.Contains(c.ID) && SteadyCanAct(c.ID)
+                        && AssessmentOf(c.ID)?.Category != TriageCategory.Immediate
+                        && !Failures.Has(FailureMemory.Unreachable(c.ID, patientId), now) && !Failures.Has(FailureMemory.NothingActionable(c.ID, patientId), now)
+                        && c.AIController is HumanAIController ai && RescueObjectives(ai).Any())
+                    .OrderBy(c => c.ID == previous ? 0 : 1)
+                    .ThenBy(c => Microsoft.Xna.Framework.Vector2.DistanceSquared(c.WorldPosition, patient.WorldPosition))
+                    .FirstOrDefault();
+                if (helper is null) continue;
+                busy.Add(helper.ID);
+                (fresh.TryGetValue(patientId, out var list) ? list : fresh[patientId] = new()).Add((helper.ID, trade));
+                if (helper.ID != previous)
+                {
+                    Trace.Add(helper.ID, patientId, $"assist: {MedicTeam.Name(trade)} beside {owner}");
+                    RefreshTargets(helper.ID);
+                }
+            }
+        }
+        // Those no longer needed re-evaluate at once.
+        foreach (var (patientId, list) in assists)
+            foreach (var (medic, _) in list)
+                if (!fresh.TryGetValue(patientId, out var now2) || now2.All(a => a.Item1 != medic)) RefreshTargets(medic);
+        assists = fresh.ToDictionary(p => p.Key, p => p.Value.Select(a => (a.Item1, a.Item2)).ToList());
     }
 
     /// <summary>Game time in seconds (pauses with the game).</summary>
@@ -325,6 +402,7 @@ internal sealed class RoundCoordinator
     private void Dispatch(double now)
     {
         ChooseActingMedics();
+        MedicTeam.Refresh(this);
         var conserve = Runtime.Options.Conserve;
         if (conserve) CountSupplies(now);
         var patients = new List<PatientSlot>();
@@ -356,6 +434,9 @@ internal sealed class RoundCoordinator
                 owner, applying, working, prognosis.Expectant, prognosis.SecondsToDeath, handsOff, operating, CareTeam(patient), player, seen.OptionalOnly));
         }
 
+        // NTCS Bot Logistics: a medic assisting at a patient in danger stays there — dispatch does not send him to a lighter one.
+        var assisting = assists.Where(p => AssessmentOf(p.Key)?.Category is TriageCategory.Immediate or TriageCategory.Urgent)
+            .SelectMany(p => p.Value).Select(a => a.Medic).Where(m => AssessmentOf(m)?.Category != TriageCategory.Immediate).ToHashSet();
         var helpers = new List<HelperSlot>();
         foreach (var character in Character.CharacterList)
         {
@@ -365,7 +446,7 @@ internal sealed class RoundCoordinator
             var busy = ai.ObjectiveManager.CurrentObjective is AIObjectiveFindSafety or AIObjectiveCombat;
             if (mandate != Mandate.None)
                 helpers.Add(new HelperSlot(character.ID, character.WorldPosition.X, character.WorldPosition.Y, DutyReader.MedicalSkillOf(character), mandate,
-                    SteadyCanAct(character.ID) && !SteadyBusy(character.ID, busy), CareTeam(character)));
+                    SteadyCanAct(character.ID) && !SteadyBusy(character.ID, busy) && !assisting.Contains(character.ID), CareTeam(character)));
         }
 
         var skills = helpers.ToDictionary(h => h.MedicId, h => h.MedicalSkill);
@@ -378,7 +459,7 @@ internal sealed class RoundCoordinator
                 || Unactionable.Excludes(patient, skills[medic], now, item => Carries(medic, item))
                 || !Runtime.Options.SelfCare && medic == patient
                 || medic != patient && sentenced.Contains(patient),
-            (medic, patient) => Failures.Has(FailureMemory.Expired(medic, patient), now) ? Dispatcher.ExpiredPenaltyUnits : 0, unserved);
+            (medic, patient) => (Failures.Has(FailureMemory.Expired(medic, patient), now) ? Dispatcher.ExpiredPenaltyUnits : 0) + TradePenalty(medic, patient), unserved);
         unservedTeams = unserved;
 
         foreach (var (patient, medic) in next)
@@ -397,6 +478,7 @@ internal sealed class RoundCoordinator
             Trace.Add(medic, patient, "assigned by dispatch");
         }
         assignments = new Dictionary<int, int>(next);
+        Assist(next, now);
     }
 
     /// <summary>

@@ -100,6 +100,9 @@ internal static class Life
     internal static void Load(XElement? root)
     {
         var e = root?.Element("life");
+        // Nothing saved (the mission mode, a campaign from before) and the crew already here: keep the ranks and characters just given —
+        // otherwise each would be dealt twice in one round.
+        if (e is null && Crew().Any()) return;
         Ranks.Load(e);
         Nature.Load(e);
         Bonds.Load(e);
@@ -109,6 +112,8 @@ internal static class Life
 
     internal static IEnumerable<string> Describe()
     {
+        yield return "медслужба:";
+        foreach (var l in NtcsBotAi.MedicTeam.Describe()) yield return "  " + l;
         foreach (var l in Ranks.Describe()) yield return l;
         foreach (var l in Nature.Describe()) yield return l;
         foreach (var l in Bonds.Describe()) yield return l;

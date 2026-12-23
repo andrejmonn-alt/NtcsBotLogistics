@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Barotrauma;
+using HarmonyLib;
 using Microsoft.Xna.Framework;
 
 namespace NtcsLogistics;
@@ -305,6 +307,36 @@ internal static class Ranks
         if (n is < 1 or > 15) return "звание: число 1–15 или название (Краснофлотец, Мичман…)";
         Set(c, n, "приказ из консоли");
         return $"{Bare(c)} — {Full[n]}";
+    }
+
+    // ---------------------------------------------------------------- speech: a title before a ranked name
+
+    private static Harmony? harmony;
+    private static Regex? titled;
+
+    /// <summary>
+    /// «Доктор Краснофлотец Tessie Lucas» → «Доктор Tessie Lucas», «Капитан Капитан Allan Case» → «Капитан Allan Case»: where a line puts a
+    /// title of its own before a name that already carries a rank, the rank goes. Every line a character speaks passes here.
+    /// </summary>
+    internal static string Tidy(string message)
+    {
+        if (string.IsNullOrEmpty(message)) return message;
+        titled ??= new Regex(@"\b(Доктор|доктор|Док|док|Капитан|капитан|Товарищ|товарищ|Медик|медик) (" + string.Join("|", Prefixes.Select(Regex.Escape)) + @") ",
+            RegexOptions.Compiled);
+        return titled.Replace(message, "$1 ");
+    }
+
+    private static void SpeakPrefix(ref string message) => message = Tidy(message);
+
+    internal static void Patch()
+    {
+        try
+        {
+            harmony ??= new Harmony("ntcs.logistics.ranks");
+            if (AccessTools.Method(typeof(Character), nameof(Character.Speak)) is { } speak)
+                harmony.Patch(speak, prefix: new HarmonyMethod(typeof(Ranks), nameof(SpeakPrefix)));
+        }
+        catch { /* the lines stay as they are */ }
     }
 
     // ---------------------------------------------------------------- save, console

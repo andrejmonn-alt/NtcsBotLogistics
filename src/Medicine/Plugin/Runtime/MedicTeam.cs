@@ -1,0 +1,223 @@
+using Barotrauma;
+using NtcsBotAi.Core;
+using NtcsBotAi.Profiles.Neurotrauma;
+
+namespace NtcsBotAi;
+
+/// <summary>The three medical trades (NTCS Bot Logistics). A medic may hold several.</summary>
+[Flags]
+internal enum MedicRole { None = 0, Resus = 1, Surgeon = 2, Trauma = 4, All = Resus | Surgeon | Trauma }
+
+/// <summary>
+/// NTCS Bot Logistics: the medical team. Each medic bot of a crew takes a trade once and keeps it; the trades are dealt again only when
+/// the number of medics on duty changes (one falls, one comes to, one is hired):
+/// <list type="bullet">
+/// <item>one medic — all three: he is reanimator, surgeon and traumatologist at once;</item>
+/// <item>two — the more skilled is surgeon and traumatologist, the other reanimator and traumatologist;</item>
+/// <item>three — surgeon (the most skilled), reanimator, traumatologist; a fourth and fifth — traumatologist, then reanimator.</item>
+/// </list>
+/// The reanimator keeps the heart, the breath and the blood (CPR, defibrillator, adrenaline, BVM, transfusion, needle); the surgeon
+/// operates; the traumatologist takes everything else (bleeding, wounds, fractures, burns, pain). Dispatch gives a patient to the medic
+/// whose trade he needs; the others of the team join him on the same patient for their part (<see cref="RoundCoordinator"/>'s assists),
+/// so the surgeon is not torn from the table by every stop of the heart. Each trade has its room where the sub has one (a hull named
+/// «реанимация», «хирургия», «травматология»), otherwise everything is done in the medbay.
+/// </summary>
+internal static class MedicTeam
+{
+    private static readonly Dictionary<int, MedicRole> roles = new();
+    private static readonly Dictionary<int, string> signatures = new();
+    private static readonly Dictionary<(Catalog, MedicRole), Catalog> catalogs = new();
+
+    /// <summary>Conditions of the reanimator: the heart, the breath, the blood, the brain.</summary>
+    private static readonly HashSet<string> ResusConditions =
+    [
+        NtIds.ArrestCondition, "fibrillation", "increased_heart_rate", "blood_loss", "pneumothorax", "tamponade", "respiratory_arrest",
+        "low_pressure", "heart_attack", "transfusion_shock", "brain_injury",
+    ];
+
+    internal static MedicRole Of(int medicId) => roles.TryGetValue(medicId, out var r) ? r : MedicRole.All;
+
+    internal static bool Has(int medicId, MedicRole role) => (Of(medicId) & role) != 0;
+
+    /// <summary>Medics on duty of the team (bots by job, alive, on their feet).</summary>
+    private static List<Character> OnDuty(int team) => Character.CharacterList
+        .Where(c => !c.IsDead && !c.Removed && c.IsBot && !c.IsIncapacitated && c.AIController is HumanAIController && DutyReader.IsMedicByJob(c)
+            && RoundCoordinator.CareTeam(c) == team)
+        .ToList();
+
+    internal static int Count(int team) => roles.Count(r => Entity.FindEntityByID((ushort)r.Key) is Character c && RoundCoordinator.CareTeam(c) == team);
+
+    /// <summary>At each dispatch: deals the trades again when the team's medics on duty changed.</summary>
+    internal static void Refresh(RoundCoordinator round)
+    {
+        foreach (var team in Character.CharacterList.Where(c => c.IsBot && DutyReader.IsMedicByJob(c)).Select(RoundCoordinator.CareTeam).Distinct().ToList())
+        {
+            var medics = OnDuty(team);
+            var signature = string.Join(",", medics.Select(m => m.ID).OrderBy(i => i));
+            if (signatures.TryGetValue(team, out var old) && old == signature) continue;
+            var previousCount = old?.Split(',', StringSplitOptions.RemoveEmptyEntries).Length ?? -1;
+            signatures[team] = signature;
+            // The same number with one replaced (fell and another got up at once): the newcomer takes the free trade, the others keep theirs.
+            var kept = previousCount == medics.Count && medics.Count > 0
+                ? medics.Where(m => roles.ContainsKey(m.ID)).ToDictionary(m => (int)m.ID, m => roles[m.ID]) : null;
+            foreach (var id in roles.Keys.Where(id => Entity.FindEntityByID((ushort)id) is not Character c || RoundCoordinator.CareTeam(c) == team).ToList())
+                roles.Remove(id);
+            var ordered = medics.OrderByDescending(DutyReader.MedicalSkillOf).ThenBy(m => m.ID).ToList();
+            var deal = Deal(ordered.Count);
+            if (kept is not null)
+            {
+                var free = deal.Where(r => !kept.ContainsValue(r)).ToList();
+                foreach (var m in ordered)
+                    roles[m.ID] = kept.TryGetValue(m.ID, out var r) ? r : free.Count > 0 ? Take(free) : MedicRole.Trauma;
+            }
+            else
+                for (var i = 0; i < ordered.Count; i++) roles[ordered[i].ID] = deal[i];
+            foreach (var m in ordered)
+            {
+                round.Trace.Add(m.ID, m.ID, $"medical team: {Name(roles[m.ID])} ({ordered.Count} on duty)");
+                if (previousCount != -1 || medics.Count > 1)
+                    NtcsLogistics.Ustav.Report(m, Announce(roles[m.ID], ordered.Count), NtcsLogistics.Channel.Medic,
+                        identifier: $"ntcslogistics.medrole.{m.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+            }
+            NtcsLogistics.Rkkf.Log($"медслужба: {string.Join(", ", ordered.Select(m => $"{m.Name} — {Name(roles[m.ID])}"))}", null);
+        }
+    }
+
+    private static MedicRole Take(List<MedicRole> free)
+    {
+        var r = free[0];
+        free.RemoveAt(0);
+        return r;
+    }
+
+    private static List<MedicRole> Deal(int count)
+    {
+        var deal = new List<MedicRole>();
+        if (count == 1) deal.Add(MedicRole.All);
+        else if (count == 2) deal.AddRange([MedicRole.Surgeon | MedicRole.Trauma, MedicRole.Resus | MedicRole.Trauma]);
+        else
+        {
+            deal.AddRange([MedicRole.Surgeon, MedicRole.Resus, MedicRole.Trauma]);
+            for (var i = 3; i < count; i++) deal.Add(i % 2 == 1 ? MedicRole.Trauma : MedicRole.Resus);
+        }
+        return deal;
+    }
+
+    internal static string Name(MedicRole r) => r switch
+    {
+        MedicRole.All => "реаниматолог, хирург и травматолог",
+        MedicRole.Resus => "реаниматолог",
+        MedicRole.Surgeon => "хирург",
+        MedicRole.Trauma => "травматолог",
+        MedicRole.Surgeon | MedicRole.Trauma => "хирург и травматолог",
+        MedicRole.Resus | MedicRole.Trauma => "реаниматолог и травматолог",
+        MedicRole.Resus | MedicRole.Surgeon => "реаниматолог и хирург",
+        _ => "медик",
+    };
+
+    private static string Announce(MedicRole r, int count) => r switch
+    {
+        MedicRole.All => "медиков на борту — один я. Беру всё: реанимацию, хирургию, травмы.",
+        MedicRole.Resus => $"медиков {count}. Беру реанимацию: сердце, дыхание, кровь.",
+        MedicRole.Surgeon => $"медиков {count}. Беру хирургию — оперирую я.",
+        MedicRole.Trauma => $"медиков {count}. Беру травмы: кровотечения, раны, переломы.",
+        _ => $"медиков {count}. Я — {Name(r)}.",
+    };
+
+    // ---------------------------------------------------------------- what each trade does
+
+    /// <summary>The trade an intervention belongs to: the reanimator's (heart, breath, blood) or the traumatologist's (everything else).</summary>
+    internal static MedicRole TradeOf(InterventionDef i) => i.Treats.Any(ResusConditions.Contains) ? MedicRole.Resus : MedicRole.Trauma;
+
+    internal static bool Covers(MedicRole role, InterventionDef i) => (role & TradeOf(i)) != 0;
+
+    /// <summary>The catalog restricted to the trades given (cached).</summary>
+    internal static Catalog Only(Catalog catalog, MedicRole role)
+    {
+        if ((role & (MedicRole.Resus | MedicRole.Trauma)) == (MedicRole.Resus | MedicRole.Trauma)) return catalog;
+        if (catalogs.TryGetValue((catalog, role), out var c)) return c;
+        if (catalogs.Count > 32) catalogs.Clear();
+        return catalogs[(catalog, role)] = catalog.WithoutInterventions(i => !Covers(role, i));
+    }
+
+    /// <summary>The catalog without the trades given (for an owner whose assistants are at the patient).</summary>
+    internal static Catalog Without(Catalog catalog, MedicRole role) => role == MedicRole.None ? catalog : Only(catalog, MedicRole.All & ~role & (MedicRole.Resus | MedicRole.Trauma));
+
+    /// <summary>What the patient needs first: the heart or the breath at stake — the reanimator; a life-saving operation — the surgeon; else the traumatologist.</summary>
+    internal static MedicRole NeedOf(Assessment assessment, Catalog catalog)
+    {
+        if (assessment.Findings.Any(f => f.Threat >= TreatmentSelector.ImmediateThreat && ResusConditions.Contains(f.ConditionId))) return MedicRole.Resus;
+        if (assessment.Findings.Any(f => catalog.Procedures.Any(p => p.LifeSaving && p.Treats.Contains(f.ConditionId)))) return MedicRole.Surgeon;
+        if (assessment.Findings.Any(f => ResusConditions.Contains(f.ConditionId) && f.Threat >= 0.3f)) return MedicRole.Resus;
+        return MedicRole.Trauma;
+    }
+
+    /// <summary>Whether the patient has work of this trade (for an assistant): the reanimator for a real threat, the traumatologist for any of his.</summary>
+    internal static bool HasWork(Assessment assessment, Catalog catalog, MedicRole trade) => trade switch
+    {
+        MedicRole.Resus => assessment.Findings.Any(f => ResusConditions.Contains(f.ConditionId) && f.Threat >= 0.3f
+            && catalog.Interventions.Any(i => i.Treats.Contains(f.ConditionId))),
+        MedicRole.Trauma => assessment.Findings.Any(f => !ResusConditions.Contains(f.ConditionId) && f.Threat >= 0.15f
+            && catalog.Interventions.Any(i => i.Treats.Contains(f.ConditionId) && TradeOf(i) == MedicRole.Trauma)),
+        _ => false,
+    };
+
+    /// <summary>A surgeon of the team other than this medic, on duty and not at another table.</summary>
+    internal static Character? FreeSurgeon(Character medic, Character patient, RoundCoordinator round)
+    {
+        var team = RoundCoordinator.CareTeam(medic);
+        return Character.CharacterList.FirstOrDefault(c => c != medic && c != patient && !c.IsDead && !c.Removed && !c.IsIncapacitated && c.IsBot
+            && DutyReader.IsMedicByJob(c) && RoundCoordinator.CareTeam(c) == team && Has(c.ID, MedicRole.Surgeon) && Of(c.ID) != MedicRole.All
+            && !round.Operating(c.ID) && round.AssessmentOf(c.ID)?.Category != TriageCategory.Immediate
+            && !round.Failures.Has(FailureMemory.Unreachable(c.ID, patient.ID), RoundCoordinator.Now)
+            && !round.Failures.Has(FailureMemory.Expired(c.ID, patient.ID), RoundCoordinator.Now));
+    }
+
+    // ---------------------------------------------------------------- rooms
+
+    private static readonly string[] ResusRoom = ["реаним", "resus", "icu", "intensive"];
+    private static readonly string[] SurgeryRoom = ["хирург", "операц", "surg", "operat"];
+    private static readonly string[] TraumaRoom = ["травм", "trauma", "неотлож", "emergency"];
+
+    private static Hull? Named(Submarine sub, string[] words) => Hull.HullList.FirstOrDefault(h => h.Submarine == sub
+        && words.Any(w => (h.RoomName ?? "").Contains(w, StringComparison.OrdinalIgnoreCase) || h.DisplayName.Value.Contains(w, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// The room for this patient with this medic: the surgeon's patient — the surgery, the reanimator's — the reanimation, the
+    /// traumatologist's — the trauma room; where the sub has none of them, the medbay.
+    /// </summary>
+    internal static Hull? RoomFor(Character medic, Character patient, bool surgery, RoundCoordinator? round)
+    {
+        if (Submarine.MainSub is not { } sub) return null;
+        var role = Of(medic.ID);
+        var need = surgery ? MedicRole.Surgeon
+            : round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
+        if ((role & need) == 0) need = role.HasFlag(MedicRole.Surgeon) && surgery ? MedicRole.Surgeon : role.HasFlag(MedicRole.Resus) ? MedicRole.Resus : MedicRole.Trauma;
+        var room = need switch
+        {
+            MedicRole.Surgeon => Named(sub, SurgeryRoom),
+            MedicRole.Resus => Named(sub, ResusRoom),
+            _ => Named(sub, TraumaRoom),
+        };
+        return room ?? NtcsLogistics.Logistics.FindMedbay(medic);
+    }
+
+    /// <summary>For a helper dragging someone without a medic: the reanimation for one with a stopped heart or no breath, else the trauma room, else the medbay.</summary>
+    internal static Hull? RoomForDown(Character patient)
+    {
+        if (Submarine.MainSub is not { } sub) return null;
+        var round = Runtime.Round;
+        var need = round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
+        return (need == MedicRole.Resus ? Named(sub, ResusRoom) : need == MedicRole.Surgeon ? Named(sub, SurgeryRoom) : Named(sub, TraumaRoom))
+            ?? NtcsLogistics.Logistics.FindMedbay(patient);
+    }
+
+    internal static void Reset()
+    {
+        roles.Clear();
+        signatures.Clear();
+        catalogs.Clear();
+    }
+
+    internal static IEnumerable<string> Describe() => roles.Select(r => $"{(Entity.FindEntityByID((ushort)r.Key) as Character)?.Name ?? r.Key.ToString()}: {Name(r.Value)}");
+}
