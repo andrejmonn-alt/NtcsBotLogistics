@@ -23,6 +23,10 @@ internal static class GamePolicy
         var explicitMinimums = MedicalNorms.Default.Targets
             .Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _))
             .ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        // The Legat's department: its own, higher norms (and the batteries) on top.
+        if (ModSettings.LegatRoster)
+            foreach (var (id, n) in LegatNorms.Default.Targets.Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _)))
+                explicitMinimums[id] = Math.Max(n, explicitMinimums.GetValueOrDefault(id));
         // Poisons (cyanide, chloral hydrate, deliriumine…): one of each is kept, for the odd use.
         foreach (var poison in products.Where(IsPoison)) explicitMinimums.TryAdd(poison, PoisonMinimum);
 

@@ -145,6 +145,9 @@ internal sealed class SecureStep : IStepHandler
         patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < ArrestFrom
         && Medbay(medic, patient) is { } medbay && patient.CurrentHull is not null && MedicTeam.ShouldCarry(patient, medbay);
 
+    /// <summary>Carrying him was given up a moment ago (<see cref="GiveUpMedbay"/>): dispatch must not call for a carrier either.</summary>
+    internal static bool CarryGivenUp(Character patient) => medbayGiveUp.TryGetValue(patient.ID, out var until) && RoundCoordinator.Now < until;
+
     private static void GiveUpMedbay(Character patient) => medbayGiveUp[patient.ID] = RoundCoordinator.Now + MedbayGiveUpSeconds;
 
     /// <summary>Time to secure: danger outside the wait after an attempt, or suit without air (the criterion of the fetch step and of surgery).</summary>
@@ -168,7 +171,16 @@ internal sealed class SecureStep : IStepHandler
         ctx.Session.SafeHullId = null;
         ctx.Session.UnreachableHulls.Clear();
         ctx.Session.FetchingTank = false;
+        ctx.Session.SecureSince = ctx.Now;
+        ctx.Session.SecureFromHull = ctx.Patient.CurrentHull?.ID;
     }
+
+    /// <summary>
+    /// NTCS Bot Logistics: carrying that has not moved him out of his room in 15 s (a bed that would not let go, a doorway, a path the
+    /// game keeps losing) is given up — he is treated where he lies, and nobody tries to carry him for two minutes. Rosina Hoffman lay
+    /// seven minutes while one medic after another stood over her in this step and timed out, until she died.
+    /// </summary>
+    private const double CarryStallSeconds = 15;
 
     public StepResult Tick(StepContext ctx)
     {
@@ -179,7 +191,17 @@ internal sealed class SecureStep : IStepHandler
 
         // Fetching the tank takes the medic away from the patient: continues before anything that would bring the medic back.
         if (session.FetchingTank) return FetchTank(ctx, suit);
-        if (ctx.Medic.SelectedCharacter != ctx.Patient && !ctx.Medic.CanInteractWith(ctx.Patient)) return ReachPatient(ctx);
+        // The clock of the stall watchdog runs from reaching him, not from setting out.
+        if (ctx.Medic.SelectedCharacter != ctx.Patient && !ctx.Medic.CanInteractWith(ctx.Patient)) { session.SecureSince = ctx.Now; return ReachPatient(ctx); }
+        if (ctx.Now - session.SecureSince > CarryStallSeconds && suit is null && !HullUnsafe(ctx.Medic, ctx.Patient)
+            && ctx.Patient.CurrentHull?.ID == session.SecureFromHull)
+        {
+            GiveUpMedbay(ctx.Patient);
+            tableGiveUp[ctx.Patient.ID] = RoundCoordinator.Now + TableGiveUpSeconds;
+            ctx.CancelChildren();
+            if (ctx.Medic.SelectedCharacter == ctx.Patient) ctx.Medic.DeselectCharacter();
+            return StepResult.Advance(SessionStep.Acquire, $"carry stalled {CarryStallSeconds:0} s — treating where he lies");
+        }
 
         if (suit is not null)
         {

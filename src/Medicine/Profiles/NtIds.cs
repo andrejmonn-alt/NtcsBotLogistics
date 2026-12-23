@@ -125,6 +125,10 @@ public static class NtIds
 
     /// <summary>Batteries that the AED and the defibrillator accept (the base game's mobilebattery tag).</summary>
     public static readonly string[] Batteries = ["batterycell", "fulguriumbatterycell"];
+
+    /// <summary>NTCS Bot Logistics: Neurotrauma's AutoPulse, and the buff it gives while worn with a charged battery.</summary>
+    public const string AutoPulse = "autocpr";
+    public const string CprBuffAuto = "cpr_buff_auto";
     public const string HuskInfection = "huskinfection";
     public const string CyanidePoisoning = "cyanidepoisoning";
     public const string SufforinPoisoning = "sufforinpoisoning";

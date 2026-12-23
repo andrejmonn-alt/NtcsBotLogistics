@@ -24,6 +24,45 @@ public static class MedicalNorms
     });
 }
 
+/// <summary>
+/// The Legat (mode «Легат» of «боты экипажа»): a crew of 20 with a medical department of three — reanimator, surgeon, traumatologist —
+/// and the consumption seen in its fights (four gunshot cases at once, an operation each, blood and batteries by the dozen). Higher
+/// minimums on top of <see cref="MedicalNorms.Default"/>; the batteries are kept by the medics too (the defibrillators and the autopulses
+/// eat them), made at the fabricator by the engineer or the medic.
+/// </summary>
+public static class LegatNorms
+{
+    public static readonly StockNorms Default = new(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["tourniquet"] = 20,
+        ["antibleeding1"] = 40,       // bandage
+        ["suture"] = 64,
+        ["gypsum"] = 16,
+        ["antidama1"] = 20,           // morphine
+        ["antibloodloss2"] = 30,      // blood pack O−: four gunshot cases took two dozen packs in ten minutes
+        ["ringerssolution"] = 20,
+        ["antibiotics"] = 12,
+        ["antibloodloss1"] = 15,      // saline (cavity wash too)
+        ["streptokinase"] = 6,
+        ["adrenaline"] = 15,
+        ["propofol"] = 8,             // the surgeon's anaesthesia
+        ["mannitol"] = 8,             // the reanimator's (brain swelling)
+        ["needle"] = 10,              // decompression of the chest
+        ["drainage"] = 6,
+        ["antinarc"] = 4,             // naloxone
+        // equipment of the department
+        ["surgerykit"] = 3,           // one for each medic
+        ["antisepticspray"] = 2,
+        ["bloodanalyzer"] = 1,
+        ["autocpr"] = 3,              // autopulse: one in each room
+        ["defibrillator"] = 3,
+        ["bodybag"] = 6,
+        // the batteries (defibrillators, AEDs, autopulses — about 8 minutes of autopulse per cell)
+        ["batterycell"] = 30,
+        ["fulguriumbatterycell"] = 10,
+    });
+}
+
 /// <summary>One line of a stock report: how many there are against the target.</summary>
 public sealed record StockLine(string ItemId, int Have, int Target)
 {

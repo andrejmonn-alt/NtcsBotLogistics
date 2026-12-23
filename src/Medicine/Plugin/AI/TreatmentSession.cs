@@ -68,6 +68,10 @@ internal sealed class TreatmentSession(AssignmentKey key)
     /// <summary>NTCS Bot Logistics: next look at whether the patient belongs to another medic's trade.</summary>
     internal double NextHandoverCheck;
 
+    /// <summary>NTCS Bot Logistics: when this round of securing began, and the patient's hull then (the stall watchdog).</summary>
+    internal double SecureSince;
+    internal ushort? SecureFromHull;
+
     /// <summary>Surgery in progress; survives mid-surgery trips to first aid (the lock persists).</summary>
     internal SurgeryState? Surgery;
 

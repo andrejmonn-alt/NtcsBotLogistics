@@ -169,7 +169,7 @@ internal static class MedicTeam
 
     /// <summary>Unconscious, heart going, and not yet lying where he should (<see cref="ShouldCarry"/>).</summary>
     private static bool NeedsCarrying(Character patient, MedicRole clinical) =>
-        patient.Submarine is { } sub && sub == Submarine.MainSub && ShouldCarry(patient, TargetRoom(sub, patient, clinical));
+        patient.Submarine is { } sub && sub == Submarine.MainSub && !SecureStep.CarryGivenUp(patient) && ShouldCarry(patient, TargetRoom(sub, patient, clinical));
 
     /// <summary>Operated on this round and still unconscious: after the surgery he goes to the reanimation, to be watched.</summary>
     private static readonly HashSet<int> postOp = new();
@@ -217,6 +217,13 @@ internal static class MedicTeam
     /// A patient elsewhere waiting for this medic's own trade with nobody of it beside him: an operation nobody performs (for a surgeon),
     /// a stopped heart nobody of the reanimation keeps (for a reanimator).
     /// </summary>
+    private static readonly Dictionary<(int Medic, int Patient), double> leftFor = new();
+
+    /// <summary>He left his patient for this one (<see cref="PrimaryWaiting"/>): not again for a minute.</summary>
+    internal static void LeftFor(Character medic, Character patient) => leftFor[(medic.ID, patient.ID)] = RoundCoordinator.Now;
+
+    private static bool LeftRecently(int medic, int patient) => leftFor.TryGetValue((medic, patient), out var at) && RoundCoordinator.Now - at < 60;
+
     internal static Character? PrimaryWaiting(Character medic, RoundCoordinator round)
     {
         var role = Of(medic.ID);
@@ -225,6 +232,12 @@ internal static class MedicTeam
         {
             if (Entity.FindEntityByID((ushort)id) is not Character p || p.IsDead || p == medic || RoundCoordinator.CareTeam(p) != team) continue;
             if (round.AssessmentOf(id) is not { } a || a.Category == TriageCategory.None) continue;
+            // Only one he could actually be given: not a sentenced man, nobody he cannot reach or has nothing for, nobody he left for a
+            // minute ago and was not given — Karyn walked off Rosina «к andrejmonn» thirty times over, to a patient dispatch never deals her.
+            if (NtcsLogistics.Security.IsSentenced(p) || LeftRecently(medic.ID, id)
+                || round.Failures.Has(FailureMemory.Unreachable(medic.ID, id), RoundCoordinator.Now)
+                || round.Failures.Has(FailureMemory.NothingActionable(medic.ID, id), RoundCoordinator.Now)
+                || round.Failures.Has(FailureMemory.Expired(medic.ID, id), RoundCoordinator.Now)) continue;
             var owner = round.AssignedMedic(id);
             if (owner == medic.ID) continue;
             var need = DispatchNeed(p, a, round.ActiveCatalog);
@@ -252,12 +265,19 @@ internal static class MedicTeam
         var team = RoundCoordinator.CareTeam(medic);
         return Character.CharacterList.FirstOrDefault(c => c != medic && c != patient && !c.IsDead && !c.Removed && !c.IsIncapacitated && c.IsBot
             && DutyReader.IsMedicByJob(c) && RoundCoordinator.CareTeam(c) == team && Has(c.ID, MedicRole.Surgeon) && Of(c.ID) != MedicRole.All
-            && !round.Operating(c.ID) && round.AssessmentOf(c.ID)?.Category != TriageCategory.Immediate
+            && !round.Operating(c.ID) && !round.Assignments.Any(a => a.Value == c.ID && a.Key != c.ID)
+            && round.AssessmentOf(c.ID)?.Category != TriageCategory.Immediate
             && !round.Failures.Has(FailureMemory.Unreachable(c.ID, patient.ID), RoundCoordinator.Now)
             && !round.Failures.Has(FailureMemory.Expired(c.ID, patient.ID), RoundCoordinator.Now));
     }
 
     // ---------------------------------------------------------------- rooms
+
+    /// <summary>The trauma room by name (the Legat's «Отделение Неотложной Травматологии»), or <c>null</c>: where the dead are brought.</summary>
+    internal static Hull? TraumaRoomOf(Submarine sub) => Named(sub, TraumaRoom);
+
+    /// <summary>One of the medical department's rooms by name (reanimation, surgery, trauma).</summary>
+    internal static bool IsMedicalRoom(Hull? hull) => hull?.Submarine is { } sub && (hull == Named(sub, ResusRoom) || hull == Named(sub, SurgeryRoom) || hull == Named(sub, TraumaRoom));
 
     private static readonly string[] ResusRoom = ["реаним", "resus", "icu", "intensive"];
     private static readonly string[] SurgeryRoom = ["хирург", "операц", "surg", "operat"];
@@ -274,7 +294,12 @@ internal static class MedicTeam
     {
         if (Submarine.MainSub is not { } sub) return null;
         // By what the patient needs, whoever carries him; after an operation, the reanimation.
-        var need = surgery ? MedicRole.Surgeon
+        // A surgeon who is operating on him, or whose patient needs the operation, keeps him in the surgery: the heart stopping
+        // mid-operation is the reanimator's to fix at the table, not a reason to carry him off (Melany Rolfe, 13:28).
+        var operating = round is not null && (round.Operating(medic.ID) || round.AssignedMedic(patient.ID) == medic.ID && Has(medic.ID, MedicRole.Surgeon)
+            && round.AssessmentOf(patient.ID) is { } sa && NeedOf(sa, round.ActiveCatalog) is MedicRole.Surgeon or MedicRole.Resus
+            && sa.Findings.Any(f => round.ActiveCatalog.Procedures.Any(p => p.LifeSaving && p.Treats.Contains(f.ConditionId))));
+        var need = surgery || operating ? MedicRole.Surgeon
             : round?.AssessmentOf(patient.ID) is { } a ? NeedOf(a, round.ActiveCatalog) : MedicRole.Trauma;
         return TargetRoom(sub, patient, need);
     }
@@ -291,6 +316,7 @@ internal static class MedicTeam
     internal static void Reset()
     {
         postOp.Clear();
+        leftFor.Clear();
         roles.Clear();
         signatures.Clear();
         catalogs.Clear();

@@ -164,6 +164,20 @@ internal static class Captain
             .Select(g => g.OrderBy(i => HireManager.GetSalaryFor(i)).First())
             .OrderBy(i => HireManager.GetSalaryFor(i))
             .ToList();
+        // The Legat's complement: up to the mode's count of each trade, not one of each — the cheapest first, the most short first.
+        if (ModSettings.LegatRoster)
+        {
+            var count = (campaign.CrewManager?.GetCharacterInfos().Where(i => i.Job is not null).Select(i => i.Job!.Prefab.Identifier)
+                    ?? Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Info?.Job is not null).Select(c => c.Info!.Job!.Prefab.Identifier))
+                .GroupBy(j => j).ToDictionary(g => g.Key, g => g.Count());
+            var shortOf = Staffing.Legat.ToDictionary(r => r.Job.ToIdentifier(), r => r.Count - count.GetValueOrDefault(r.Job.ToIdentifier()));
+            candidates = location.GetHireableCharacters().Where(i => i.Job is not null && shortOf.GetValueOrDefault(i.Job.Prefab.Identifier) > 0)
+                .GroupBy(i => i.Job!.Prefab.Identifier)
+                .SelectMany(g => g.OrderBy(i => HireManager.GetSalaryFor(i)).Take(shortOf[g.Key]))
+                .OrderByDescending(i => shortOf[i.Job!.Prefab.Identifier]).ThenBy(i => HireManager.GetSalaryFor(i))
+                .ToList();
+            if (candidates.Count == 0) { yield return "капитан, найм: штат «Легата» полон (или нанять некого)"; yield break; }
+        }
         if (candidates.Count == 0) { yield return "капитан, найм: все профессии на месте"; yield break; }
         foreach (var info in candidates)
         {

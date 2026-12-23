@@ -67,7 +67,8 @@ internal sealed class ApplyStep : IStepHandler
 
     private static string? Problem(StepContext ctx, Item? item) =>
         ctx.Patient.IsDead || ctx.Patient.Removed ? "patient dead"
-        : !ctx.Round.Ownership.IsOwner(ctx.Session.Key) ? "ownership lost"
+        : !ctx.Assist && !ctx.Round.Ownership.IsOwner(ctx.Session.Key) ? "ownership lost"
+        : ctx.Assist && !ctx.Round.IsAssistant(ctx.Medic.ID, ctx.Patient.ID) ? "assist ended"
         : item is null || !ItemFinder.IsWithMedic(ctx.Medic, item) || item.Condition <= 0 ? "the item is no longer with the medic"
         : !PositionStep.CanTreat(ctx) ? "out of reach of the patient"
         : null;

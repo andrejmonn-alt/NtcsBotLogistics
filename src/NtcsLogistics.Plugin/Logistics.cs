@@ -55,6 +55,8 @@ internal sealed class Logistics
         Shore.Reset();
         if (GameMain.GameSession?.Campaign is null) Tales.Reset();   // a mission crew is new every round; a campaign crew keeps its tales
         MedicChore.GivenUp.Clear();
+        UniformObjective.Done.Clear();
+        AutoPulse.Reset();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();
@@ -102,6 +104,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); Ustav.Pump(); Perf.Stop("устав", t); }
         { var t = Perf.Start(); Barter.Update(print); Perf.Stop("мена", t); }
         { var t = Perf.Start(); Ledger.Update(deltaTime); Perf.Stop("учёт", t); }
+        AutoPulse.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
         { var t = Perf.Start(); Mechanic.Update(deltaTime, print); Perf.Stop("механики", t); }
@@ -162,6 +165,8 @@ internal sealed class Logistics
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var busyOutputs = medics.SelectMany(Jobs).Select(j => j.ForItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         busyOutputs.UnionWith(FabricateObjective.FailedOutputs);
+        // What an engineer is already making for the medics (the batteries).
+        busyOutputs.UnionWith(Character.CharacterList.Where(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.HasJob("engineer")).SelectMany(Jobs).Select(j => j.ForItemId));
 
         var notes = new List<string>();
         foreach (var medic in medics)
@@ -228,6 +233,12 @@ internal sealed class Logistics
                     manager.AddObjective(new SalvageObjective(medic, manager, salvageJob, m => print(m, Color.LightBlue)));
                     return (true, $"{medic.Name}: иду разбирать {Census.DisplayName(salvageJob.Source.InputId)} ×{salvageJob.Count} (нужно: {Census.DisplayName(salvageJob.ForItemId)})");
 
+                case CraftJob craft when Batteries.Contains(craft.Recipe.OutputId) && IdleEngineer() is { AIController: HumanAIController eai } engineer
+                                         && FindFabricator(craft.Recipe, engineer) is { } efab && FindGameRecipe(craft.Recipe, efab) is { } eRecipe:
+                    // Batteries are the engineer's trade: an idle engineer makes them, the medic stays with his patients.
+                    eai.ObjectiveManager.AddObjective(new FabricateObjective(engineer, eai.ObjectiveManager, craft, efab, eRecipe, m => print(m, Color.LightBlue)));
+                    return (true, $"{engineer.Name} (инженер): иду делать {Census.DisplayName(craft.Recipe.OutputId)} ×{craft.Produced} в {efab.Item.Name} — для медиков");
+
                 case CraftJob craft:
                     var fabricator = FindFabricator(craft.Recipe, medic)!;
                     if (FindGameRecipe(craft.Recipe, fabricator) is not { } gameRecipe)
@@ -271,6 +282,7 @@ internal sealed class Logistics
         taken.UnionWith(MedicChore.GivenUp);
         var sub = Submarine.MainSub!;
 
+        if (UniformJob(medic, manager) is { } uniformLine) return uniformLine;
         if (CorpseJob(medic, manager, stock) is { } corpseLine) return corpseLine;
 
         // Bought from crewmates: into the cabinets.
@@ -318,6 +330,17 @@ internal sealed class Logistics
         return null;
     }
 
+    /// <summary>His role dealt and a uniform of it in a cabinet: he changes into it (<see cref="UniformObjective"/>).</summary>
+    private string? UniformJob(Character medic, AIObjectiveManager manager)
+    {
+        var role = UniformObjective.Primary(NtcsBotAi.MedicTeam.Of(medic.ID));
+        if (role == NtcsBotAi.MedicRole.None || UniformObjective.Done.Contains((medic.ID, role)) || CorpseObjective.HasLivePatient(medic)) return null;
+        if (UniformObjective.Wears(medic, role)) { UniformObjective.Done.Add((medic.ID, role)); return null; }
+        if (UniformObjective.Find(role) is not { } uniform) { UniformObjective.Done.Add((medic.ID, role)); return null; }
+        manager.AddObjective(new UniformObjective(medic, manager, uniform, role, m => print(m, Color.LightBlue)));
+        return $"{medic.Name}: иду переодеться в форму — {NtcsBotAi.MedicTeam.Name(role)} ({uniform.Name})";
+    }
+
     /// <summary>The nearest body on the crew's subs that still needs the medic: carried to the medical bay, put in a bag.</summary>
     private string? CorpseJob(Character medic, AIObjectiveManager manager, Stock stock)
     {
@@ -325,6 +348,7 @@ internal sealed class Logistics
         var taken = Character.CharacterList.SelectMany(TakenTargets).ToHashSet();
         taken.UnionWith(MedicChore.GivenUp);
         var sub = Submarine.MainSub!;
+        if (CorpseObjective.HasLivePatient(medic)) return null;   // the living first
         if (FindMedbay(medic) is { } medbay)
         {
             var bagAvailable = stock.Count("bodybag") > 0;
@@ -365,6 +389,8 @@ internal sealed class Logistics
     {
         var sub = Submarine.MainSub;
         if (sub is null) return null;
+        // A sub with a medical department (the Legat): the bodies and the medic's post are in the trauma room.
+        if (NtcsBotAi.MedicTeam.TraumaRoomOf(sub) is { } trauma) return trauma;
         var named = Hull.HullList.FirstOrDefault(h => h.Submarine == sub
             && (h.RoomName?.Contains("med", StringComparison.OrdinalIgnoreCase) ?? false));
         if (named is not null) return named;
@@ -596,6 +622,13 @@ internal sealed class Logistics
         }
         return stopped;
     }
+
+    private static readonly HashSet<string> Batteries = new(StringComparer.OrdinalIgnoreCase) { "batterycell", "fulguriumbatterycell" };
+
+    /// <summary>An engineer bot of ours aboard with nothing to do (idle, no fabrication of his own running).</summary>
+    private static Character? IdleEngineer() => Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew()
+        && c.HasJob("engineer") && c.Submarine == Submarine.MainSub && c.AIController is HumanAIController ai
+        && ai.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle && !Jobs(c).Any());
 
     /// <summary>A running logistics job of a character, with the item it is for.</summary>
     private sealed record Running(string ForItemId);

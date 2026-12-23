@@ -24,6 +24,10 @@ internal static class Beds
         timer = 5;
         prepared.RemoveWhere(i => i.Removed);
         if (Submarine.MainSub is not { } sub) return;
+        // The dead do not stay in bed: the bed held a body as it holds the unconscious (he is «knocked down»), so the corpses lay
+        // there till the end of the round, the beds taken, and the medic could not carry them off (13:30, Melany Rolfe, Muoi Aguilar).
+        if (GameMain.NetworkMember is not { IsClient: true })
+            foreach (var dead in Character.CharacterList.Where(c => c.IsDead && !c.Removed && InBed(c)).ToList()) Release(dead);
         foreach (var item in Item.ItemList)
         {
             if (item.Submarine != sub || item.Prefab.Identifier != "opdeco_hospitalbed" || prepared.Contains(item)) continue;

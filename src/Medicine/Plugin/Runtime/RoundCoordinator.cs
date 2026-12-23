@@ -130,6 +130,8 @@ internal sealed class RoundCoordinator
     /// <summary>Patients on the board (assessed this round).</summary>
     internal IEnumerable<int> BoardIds => board.Keys;
 
+    internal bool IsAssistantAnywhere(int medicId) => assists.Values.Any(list => list.Any(a => a.Medic == medicId));
+
     internal bool IsAssistant(int medicId, int patientId) => assists.TryGetValue(patientId, out var list) && list.Any(a => a.Medic == medicId);
 
     internal MedicRole AssistTrade(int medicId, int patientId) =>
@@ -175,34 +177,52 @@ internal sealed class RoundCoordinator
     {
         var busy = next.Values.ToHashSet();
         var fresh = new Dictionary<int, List<(int, MedicRole)>>();
+        bool Wanted(int patientId, int owner, MedicRole trade, out Character? patient)
+        {
+            patient = null;
+            if (owner == patientId || AssessmentOf(patientId) is not { } assessment) return false;
+            // Only for one in danger: a light case is one medic's work, the others stay free for whoever comes next.
+            if (assessment.Category is not (TriageCategory.Immediate or TriageCategory.Urgent)) return false;
+            if (Entity.FindEntityByID((ushort)patientId) is not Character { IsDead: false } p) return false;
+            patient = p;
+            var ownerRole = Entity.FindEntityByID((ushort)owner) is Character o && DutyReader.IsMedicByJob(o) ? MedicTeam.Of(owner) : MedicRole.All;
+            return (ownerRole & trade) == 0 && MedicTeam.HasWork(assessment, ActiveCatalog, trade);
+        }
+        bool Fit(Character c, int patientId, int owner, Character patient) =>
+            !c.IsDead && !c.Removed && c.IsBot && !c.IsIncapacitated && c.ID != patientId && c.ID != owner && DutyReader.IsMedicByJob(c)
+            && CareTeam(c) == CareTeam(patient) && !busy.Contains(c.ID) && SteadyCanAct(c.ID)
+            && AssessmentOf(c.ID)?.Category != TriageCategory.Immediate
+            && !Failures.Has(FailureMemory.Unreachable(c.ID, patientId), now) && !Failures.Has(FailureMemory.NothingActionable(c.ID, patientId), now)
+            && c.AIController is HumanAIController ai && RescueObjectives(ai).Any();
+        // First the assistants already at work keep their patient while he still needs their trade: the threat ranking shifts every
+        // second, and re-dealing by it walked the reanimator back and forth between two patients without ever touching either (13:27).
+        foreach (var (patientId, list) in assists)
+        {
+            if (!next.TryGetValue(patientId, out var owner)) continue;
+            foreach (var (medic, trade) in list)
+            {
+                if (!Wanted(patientId, owner, trade, out var patient) || patient is null) continue;
+                if (Entity.FindEntityByID((ushort)medic) is not Character c || !Fit(c, patientId, owner, patient)) continue;
+                busy.Add(medic);
+                (fresh.TryGetValue(patientId, out var keep) ? keep : fresh[patientId] = new()).Add((medic, trade));
+            }
+        }
         foreach (var (patientId, owner) in next.OrderByDescending(p => AssessmentOf(p.Key)?.MaxThreat ?? 0))
         {
-            if (owner == patientId || AssessmentOf(patientId) is not { } assessment) continue;
-            // Only for one in danger: a light case is one medic's work, the others stay free for whoever comes next.
-            if (assessment.Category is not (TriageCategory.Immediate or TriageCategory.Urgent)) continue;
-            if (Entity.FindEntityByID((ushort)patientId) is not Character { IsDead: false } patient) continue;
-            var ownerRole = Entity.FindEntityByID((ushort)owner) is Character o && DutyReader.IsMedicByJob(o) ? MedicTeam.Of(owner) : MedicRole.All;
             foreach (var trade in new[] { MedicRole.Resus, MedicRole.Trauma })
             {
-                if ((ownerRole & trade) != 0 || !MedicTeam.HasWork(assessment, ActiveCatalog, trade)) continue;
-                var previous = assists.TryGetValue(patientId, out var had) ? had.FirstOrDefault(a => a.Trade == trade).Medic : 0;
-                var helper = Character.CharacterList
-                    .Where(c => !c.IsDead && !c.Removed && c.IsBot && !c.IsIncapacitated && c.ID != patientId && c.ID != owner && DutyReader.IsMedicByJob(c)
-                        && CareTeam(c) == CareTeam(patient) && MedicTeam.Has(c.ID, trade) && !busy.Contains(c.ID) && SteadyCanAct(c.ID)
-                        && AssessmentOf(c.ID)?.Category != TriageCategory.Immediate
-                        && !Failures.Has(FailureMemory.Unreachable(c.ID, patientId), now) && !Failures.Has(FailureMemory.NothingActionable(c.ID, patientId), now)
-                        && c.AIController is HumanAIController ai && RescueObjectives(ai).Any())
-                    .OrderBy(c => c.ID == previous ? 0 : 1)
+                if (fresh.TryGetValue(patientId, out var had) && had.Any(a => a.Item2 == trade)) continue;
+                if (!Wanted(patientId, owner, trade, out var patient) || patient is null) continue;
+                // One of that trade first; with none free, any free medic lends a hand in it (a traumatologist can pump a heart too).
+                var helper = Character.CharacterList.Where(c => Fit(c, patientId, owner, patient))
+                    .OrderBy(c => MedicTeam.Has(c.ID, trade) ? 0 : 1)
                     .ThenBy(c => Microsoft.Xna.Framework.Vector2.DistanceSquared(c.WorldPosition, patient.WorldPosition))
                     .FirstOrDefault();
                 if (helper is null) continue;
                 busy.Add(helper.ID);
                 (fresh.TryGetValue(patientId, out var list) ? list : fresh[patientId] = new()).Add((helper.ID, trade));
-                if (helper.ID != previous)
-                {
-                    Trace.Add(helper.ID, patientId, $"assist: {MedicTeam.Name(trade)} beside {owner}");
-                    RefreshTargets(helper.ID);
-                }
+                Trace.Add(helper.ID, patientId, $"assist: {MedicTeam.Name(trade)} beside {owner}{(MedicTeam.Has(helper.ID, trade) ? "" : " (не по профилю)")}");
+                RefreshTargets(helper.ID);
             }
         }
         // Those no longer needed re-evaluate at once.

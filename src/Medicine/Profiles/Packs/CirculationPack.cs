@@ -82,6 +82,22 @@ public sealed class CirculationPack : IProtocolPack
         },
         new()
         {
+            // NTCS Bot Logistics: Neurotrauma's AutoPulse. Put on the patient (its own handler puts it in his outerwear slot) with a
+            // battery in it, it pumps the heart by itself: arrest −15 a second, fibrillation −1, low oxygen −3, pressure +5, no broken
+            // ribs — about 8 minutes on a cell. It frees the medic's hands: the reanimator puts it on and turns to the next one. Never
+            // in a dangerous hull — the handler would take his diving suit off for it.
+            Id = "autopulse", Treats = [ArrestId, FibrillationId], ItemIds = [NtIds.AutoPulse], ReusableItem = true,
+            Formula = SkillFormula.None, RequiredSkill = 0, Benefit = 1, FailureHarm = 0, ApplySeconds = 2,
+            RequiredContent = new Dictionary<string, string[]> { [NtIds.AutoPulse] = NtIds.Batteries },
+            RequiredAfflictionIds = [NtIds.CprBuffAuto], UsesProfileHandler = true,
+            Blocker = ctx => ctx.Patient.Body(NtIds.CprBuffAuto) > 0 ? "autopulse already working"
+                : ctx.Patient.Vitals.InUnsafeHull || ctx.Patient.Vitals.OutsideSub ? "dangerous hull: the autopulse would take his suit off"
+                : null,
+            Etr = AutoPulseEtr,
+            Evidence = e => e.After.Body(NtIds.CprBuffAuto) > e.Before.Body(NtIds.CprBuffAuto) ? ExecutionSignal.Triggered : ExecutionSignal.None,
+        },
+        new()
+        {
             // Game mechanic, no item; the evidence comes from the plugin's CPR success hook.
             Id = "cpr", Treats = [ArrestId, FibrillationId], ItemIds = [],
             Formula = SkillFormula.None, RequiredSkill = 0, Benefit = 1, FailureHarm = 0, ApplySeconds = 0,
@@ -156,6 +172,7 @@ public sealed class CirculationPack : IProtocolPack
     /// </summary>
     private static string? CprBlocked(PatientSnapshot patient, MedicProfile medic) =>
         medic.SimplePhysics ? "rescuer in simple physics (no CPR animation)"
+        : patient.Body(NtIds.CprBuffAuto) > 0 ? "the autopulse is pumping"
         : patient.Body(NtIds.CardiacArrest) <= 0.1f && patient.Vitals.Conscious && !patient.Vitals.RecentlyIncapacitated ? "patient conscious"
         : null;
 
@@ -163,6 +180,10 @@ public sealed class CirculationPack : IProtocolPack
     private static bool AdrenalineUsable(EtrContext ctx) =>
         ctx.AllItems.Any(i => i.ItemId == NtIds.Adrenaline) && ctx.Patient.Body(NtIds.AfAdrenaline) <= AdrenalineActing
         && ctx.LockedOut?.Invoke("adrenaline") != true;
+
+    /// <summary>To hand, two seconds to put on, then the arrest at 15 a second (and what fibrillation follows at 1 a second, cut short by a shock).</summary>
+    private static float? AutoPulseEtr(EtrContext ctx) =>
+        (ctx.Item?.SecondsToHand ?? 0) + 2 + (IsArrest(ctx) ? ctx.Patient.Body(NtIds.CardiacArrest) / 15 + 10 : ctx.Patient.Body(NtIds.Fibrillation));
 
     private static float? CprEtr(EtrContext ctx)
     {

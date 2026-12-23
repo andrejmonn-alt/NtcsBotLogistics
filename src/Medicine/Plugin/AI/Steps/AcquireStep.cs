@@ -105,6 +105,7 @@ internal sealed class AcquireStep : IStepHandler
         if (MedicTeam.PrimaryWaiting(ctx.Medic, ctx.Round) is { } waiting)
         {
             ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 30);
+            MedicTeam.LeftFor(ctx.Medic, waiting);
             NtcsLogistics.Ustav.Report(ctx.Medic, $"ухожу к {waiting.Name} — это моя работа. {ctx.Patient.Name}, держись, подойдут.", NtcsLogistics.Channel.Medic,
                 identifier: $"ntcslogistics.primary.{ctx.Medic.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             return StepResult.Fail($"left for his own trade: {waiting.Name}");

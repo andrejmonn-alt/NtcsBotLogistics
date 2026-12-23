@@ -38,13 +38,16 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
-        Service.RegisterSetting(botMode = new FloatSetting("ntcslog.botmode".ToIdentifier(), 0f, "РККФ: боты экипажа (кампания)")
+        Service.RegisterSetting(botMode = new FloatSetting("ntcslog.botmode".ToIdentifier(), 0f, "РККФ: боты экипажа")
         {
-            ToolTip = "По умолчанию — без ботов: мод не добавляет ботов (останутся только те, что задал сервер). Набор — в начале рейса мод добирает ботов по ролям: капитан, инженер, два механика, два СБ, медик, ассистент.",
-            Range = new Vector2(0f, 1f),
-            StepValue = 0f,   // see above: a two-position slider could not be moved; left half — without bots, right half — the roster
+            ToolTip = "Без ботов (по умолчанию) — мод не добавляет ботов (останутся только те, что задал сервер). "
+                + "Набор — в начале раунда мод добирает ботов по ролям: капитан, ассистент-штурман, инженер, два механика, два СБ, медик. "
+                + "Легат — полный штат линкора «Легат» (20): капитан, штурман, 3 инженера, 4 механика, 8 СБ (по орудиям), 3 медика "
+                + "(реаниматолог, хирург, травматолог); капитан на стоянках нанимает недостающих до этого штата. Работает и в режиме миссий.",
+            Range = new Vector2(0f, 2f),
+            StepValue = 0f,   // a stepped slider could not be moved; the value is read in thirds
             UseSlider = true,
-            LabelFunc = x => x < 0.5f ? "без ботов" : "набор (8 по ролям)",
+            LabelFunc = x => x < 0.5f ? "без ботов" : x < 1.5f ? "набор (8 по ролям)" : "Легат (полный штат, 20)",
             ShowInUI = true,
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
@@ -91,6 +94,9 @@ internal static class ModSettings
 
     /// <summary>The mod fills the campaign crew up to its roster of bots.</summary>
     internal static bool BotRoster => (botMode?.Value ?? 0f) >= 0.5f;
+
+    /// <summary>The Legat's full complement (the right end of «боты экипажа»).</summary>
+    internal static bool LegatRoster => (botMode?.Value ?? 0f) >= 1.5f;
 
     internal static void Detach()
     {

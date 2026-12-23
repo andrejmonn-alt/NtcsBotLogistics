@@ -11,8 +11,21 @@ namespace NtcsLogistics;
 /// </summary>
 internal static class Staffing
 {
-    private static readonly (string Job, int Count)[] Roster =
+    private static readonly (string Job, int Count)[] Basic =
         [("captain", 1), ("engineer", 1), ("mechanic", 2), ("securityofficer", 2), ("medicaldoctor", 1), ("assistant", 1)];
+
+    /// <summary>
+    /// The Legat's complement, counted from the sub itself. Security by the guns: five periscopes in «Орудийный СБ» (two coilguns,
+    /// railgun, chaingun, pulse laser), the depth charges at «Бомбосброс СБ», the coilgun over «Концлагерь», and one at the ammunition
+    /// feed (torpedo and swarm loaders) — 8. Mechanics by the hull: 34 rooms, 4 large and 13 small pumps — one per ~8 rooms, 4.
+    /// Engineers by the power: the reactor, 2 large engines, 17 junction boxes and the batteries to charge and make — the one at the
+    /// reactor and two on the lines, 3. Medics by the department: reanimation, surgery, trauma — 3. With the captain and the navigator, 20.
+    /// </summary>
+    internal static readonly (string Job, int Count)[] Legat =
+        [("captain", 1), ("assistant", 1), ("engineer", 3), ("mechanic", 4), ("securityofficer", 8), ("medicaldoctor", 3)];
+
+    /// <summary>The roster of the chosen mode (none with «без ботов»).</summary>
+    internal static (string Job, int Count)[] Roster => ModSettings.LegatRoster ? Legat : ModSettings.BotRoster ? Basic : [];
 
     private static bool done;
     private static float wait = 5;
@@ -31,8 +44,9 @@ internal static class Staffing
         done = true;
         // The menu's «боты экипажа: без ботов» — the mod adds none (the server's own bot count still applies).
         if (!ModSettings.BotRoster) return;   // the menu's «боты экипажа»: «без ботов» (the default) — the mod adds none
-        if (GameMain.GameSession?.Campaign is null || GameMain.GameSession.CrewManager is not { } crewManager
-            || Submarine.MainSub is not { } sub || Level.Loaded is null) return;
+        // The campaign, and with the Legat's complement the mission mode too (there the bots are for the round).
+        if (GameMain.GameSession?.Campaign is null && !ModSettings.LegatRoster) return;
+        if (GameMain.GameSession?.CrewManager is not { } crewManager || Submarine.MainSub is not { } sub || Level.Loaded is null) return;
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew()).ToList();
         foreach (var (job, count) in Roster)
         {

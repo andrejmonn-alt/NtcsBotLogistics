@@ -96,7 +96,19 @@ internal sealed class CorpseObjective : MedicChore
 
     /// <summary>Set the first time he picks the body up; stays until it is in the medical bay (and bagged).</summary>
     private bool carrying;
-    protected override bool Committed => carrying;
+    /// <summary>
+    /// Holding the body he finishes the job — unless a living patient of his waits: the body chore (priority 92) outranked the
+    /// treatment, and Jan Terry carried a corpse while Rosina Hoffman lay untreated (13:36). The living come first.
+    /// </summary>
+    protected override bool Committed => carrying && !HasLivePatient(character);
+
+    internal static bool HasLivePatient(Character medic) => NtcsBotAi.Runtime.Round is { } round
+        && (round.Assignments.Any(a => a.Value == medic.ID && a.Key != medic.ID && Entity.FindEntityByID((ushort)a.Key) is Character { IsDead: false })
+            || round.IsAssistantAnywhere(medic.ID));
+
+    /// <summary>Where in the room the body is laid: by the medicine cabinet, not at the doorway (bodies left at the hull edge were carried again and again).</summary>
+    private ISpatialEntity Spot => Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == medbay && i.Prefab.Identifier.Value is "medcabinet" or "medicalfabricator")
+        as ISpatialEntity ?? medbay;
 
     /// <summary>Is this body still work for the medic: not in the medical bay yet, or without a bag while a bag is on board?</summary>
     internal static bool NeedsCare(Character corpse, Hull medbay, bool bagAvailable) =>
@@ -172,6 +184,16 @@ internal sealed class CorpseObjective : MedicChore
             return;
         }
 
+        if (HasLivePatient(character) && !Committed)
+        {
+            // A living patient of his: the body waits (picked up again later, when he is free).
+            if (character.SelectedCharacter == Corpse) character.DeselectCharacter();
+            Abandon = true;
+            return;
+        }
+        // In a bed: off it first — the bed holds whoever lies in it.
+        if (Beds.InBed(Corpse)) Beds.Release(Corpse);
+
         if (Corpse.CurrentHull != medbay)
         {
             if (character.SelectedCharacter != Corpse)
@@ -185,7 +207,7 @@ internal sealed class CorpseObjective : MedicChore
             }
             // Dragging: walk to the medical bay with the body selected.
             TryAddSubObjective(ref gotoObjective,
-                constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager),
+                constructor: () => new AIObjectiveGoTo(Spot, character, objectiveManager) { CloseEnough = 120 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
                 onAbandon: () => Fail("не могу донести до медотсека"));
             return;
@@ -637,5 +659,94 @@ internal sealed class HarvestObjective : MedicChore
                 IsCompleted = true;
                 return;
         }
+    }
+}
+
+/// <summary>
+/// The medical department's uniforms (the Legat's trauma-room cabinet): a white coat with mannitol and a defibrillator in its pockets
+/// for the reanimator, a field coat with morphine for the surgeon, one with sutures for the traumatologist. Once his role is dealt, each
+/// medic goes to the cabinet and changes into his: what he wore goes into the cabinet in its place, the pockets stay full — the kit of
+/// his trade on him from the start. Once per role per round.
+/// </summary>
+internal sealed class UniformObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics uniform".ToIdentifier();
+    internal override string About => $"форма: {uniform.Name}";
+    internal override Character Target => character;
+
+    /// <summary>Who changed into the uniform of which role this round.</summary>
+    internal static readonly HashSet<(ushort Medic, NtcsBotAi.MedicRole Role)> Done = new();
+
+    private readonly Item uniform;
+    private readonly NtcsBotAi.MedicRole role;
+
+    internal UniformObjective(Character character, AIObjectiveManager manager, Item uniform, NtcsBotAi.MedicRole role, Action<string> report)
+        : base(character, manager, report)
+    {
+        this.uniform = uniform;
+        this.role = role;
+    }
+
+    /// <summary>Marks of a trade in a uniform's pockets.</summary>
+    private static string Mark(NtcsBotAi.MedicRole role) => role switch
+    {
+        NtcsBotAi.MedicRole.Resus => "mannitol",
+        NtcsBotAi.MedicRole.Surgeon => "antidama1",
+        _ => "suture",
+    };
+
+    /// <summary>The trade whose uniform he wears: the first of surgeon, reanimator, traumatologist he holds.</summary>
+    internal static NtcsBotAi.MedicRole Primary(NtcsBotAi.MedicRole roles) =>
+        roles == NtcsBotAi.MedicRole.All ? NtcsBotAi.MedicRole.None
+        : roles.HasFlag(NtcsBotAi.MedicRole.Surgeon) ? NtcsBotAi.MedicRole.Surgeon
+        : roles.HasFlag(NtcsBotAi.MedicRole.Resus) ? NtcsBotAi.MedicRole.Resus
+        : roles.HasFlag(NtcsBotAi.MedicRole.Trauma) ? NtcsBotAi.MedicRole.Trauma : NtcsBotAi.MedicRole.None;
+
+    internal static bool Wears(Character c, NtcsBotAi.MedicRole role) =>
+        c.Inventory?.GetItemInLimbSlot(InvSlotType.InnerClothes) is { } worn && worn.ContainedItems.Any(i => i.Prefab.Identifier.Value == Mark(role));
+
+    /// <summary>A uniform of the trade lying in a cabinet of our sub (not on anybody), with its kit in the pockets; the fullest first.</summary>
+    internal static Item? Find(NtcsBotAi.MedicRole role)
+    {
+        if (Submarine.MainSub is not { } sub) return null;
+        var mark = Mark(role);
+        return Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.ParentInventory is ItemInventory
+                && i.GetRootInventoryOwner() is not Character && i.AllowedSlots.Contains(InvSlotType.InnerClothes)
+                && i.ContainedItems.Any(c => c.Prefab.Identifier.Value == mark))
+            .OrderByDescending(i => i.ContainedItems.Count())
+            .FirstOrDefault();
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (uniform.Removed || uniform.GetRootInventoryOwner() is Character other && other != character)
+        {
+            Done.Add((character.ID, role));
+            IsCompleted = true;
+            return;
+        }
+        if (character.HasEquippedItem(uniform))
+        {
+            Done.Add((character.ID, role));
+            IsCompleted = true;
+            return;
+        }
+        var cabinetItem = uniform.RootContainer ?? uniform;
+        if (!Reach(cabinetItem, () => character.CanInteractWith(cabinetItem), "не могу дойти до шкафчика с формой")) return;
+        var cabinet = uniform.ParentInventory;
+        var old = character.Inventory.GetItemInLimbSlot(InvSlotType.InnerClothes);
+        old?.Drop(character);
+        if (!character.Inventory.TryPutItem(uniform, character, [InvSlotType.InnerClothes]))
+        {
+            if (old is not null) character.Inventory.TryPutItem(old, character, [InvSlotType.InnerClothes]);
+            Fail("форма не надевается");
+            return;
+        }
+        if (old is not null && cabinet?.TryPutItem(old, character) != true) { /* the old one stays on the floor by the cabinet */ }
+        Done.Add((character.ID, role));
+        character.Report($"Переоделся по форме — {NtcsBotAi.MedicTeam.Name(role)}.", identifier: "ntcslogistics.uniform".ToIdentifier(), minDurationBetweenSimilar: 5);
+        report($"{character.Name}: надел форму {uniform.Name} ({NtcsBotAi.MedicTeam.Name(role)}): {string.Join(", ", uniform.ContainedItems.GroupBy(i => i.Name).Select(g => $"{g.Key} ×{g.Count()}"))}");
+        IsCompleted = true;
     }
 }

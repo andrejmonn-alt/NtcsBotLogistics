@@ -61,15 +61,40 @@ internal static class Navigator
     /// <summary>Under way to a mission point: the mechanics wait aboard (going out would make him stop and hold for them short of it).</summary>
     internal static bool Approaching => Enabled && mode is "point-go" or "point-close" && Bot() is not null;
 
-    internal static Character? Bot() => Character.CharacterList
+    /// <summary>
+    /// Who steers: the navigator; with him dead or down (or none aboard), the captain takes the helm himself — on the Legat the
+    /// navigator Katerina Chapman lay dying and the sub drifted under Moloch with nobody at the wheel. Given the order the navigator
+    /// gets back, the game dismisses the captain from the helm by itself.
+    /// </summary>
+    internal static Character? Bot() => Own() ?? Captain.Bot();
+
+    private static Character? Own() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
         .OrderBy(c => c.ID).FirstOrDefault();
+
+    private static ushort helm;
+
+    /// <summary>Says aloud when the helm changes hands between the navigator and the captain.</summary>
+    private static void HandOver(Character nav, Action<string, Color?> print)
+    {
+        if (helm == nav.ID) return;
+        var first = helm == 0;
+        helm = nav.ID;
+        if (nav.HasJob(Job))
+        {
+            if (!first) Ustav.Report(nav, "Штурман на месте, принимаю штурвал.", Ustav.ChannelOf(nav), identifier: "ntcslogistics.helm".ToIdentifier(), minDurationBetweenSimilar: 30);
+            return;
+        }
+        Ustav.Report(nav, "Штурмана нет — управление судном принимаю на себя.", Ustav.ChannelOf(nav), identifier: "ntcslogistics.helm".ToIdentifier(), minDurationBetweenSimilar: 30);
+        print($"{nav.Name}: штурмана нет — капитан за штурвалом", Color.LightBlue);
+    }
 
     internal static void Reset()
     {
         Docking.Reset();
         mode = "";
         target = null;
+        helm = 0;
         stuckSeconds = 0;
         reported.Clear();
     }
@@ -84,6 +109,7 @@ internal static class Navigator
         var steering = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
         if (steering is null) return;
 
+        HandOver(nav, print);
         ReportContacts(nav, sub);
 
         // A player at the helm, or a player's own order for the navigator: hands off.
