@@ -88,7 +88,7 @@ if (Test-Path "$musicDir\Guitar") { $guitar = @(Get-ChildItem -LiteralPath "$mus
 if ($bayan.Count -gt 0) {
     $sounds = @('        <sound file="Content/Items/Misc/AccordionLoop.ogg" type="OnUse" range="600" loop="true" />')
     foreach ($t in $bayan) {
-        $sounds += "        <sound file=""%ModDir%/Rkkf/Music/$($t.Name)"" type=""OnUse"" range=""900"" loop=""true"" />"
+        $sounds += "        <sound file=""%ModDir%/Rkkf/Music/$($t.Name)"" type=""OnUse"" range=""900"" loop=""true"" stream=""true"" />"
         Write-Host "Bayan tune: $($t.Name)"
     }
     $items += @"
@@ -118,7 +118,7 @@ if ($guitar.Count -gt 0) {
     $sounds = @()
     foreach ($n in 1..3) { $sounds += "          <sound file=""Content/Items/Misc/Guitar$n.ogg"" range=""600"" loop=""true"" />" }
     foreach ($t in $guitar) {
-        $sounds += "          <sound file=""%ModDir%/Rkkf/Music/Guitar/$($t.Name)"" range=""900"" loop=""true"" />"
+        $sounds += "          <sound file=""%ModDir%/Rkkf/Music/Guitar/$($t.Name)"" range=""900"" loop=""true"" stream=""true"" />"
         Write-Host "Guitar tune: $($t.Name)"
     }
     $items += @"
