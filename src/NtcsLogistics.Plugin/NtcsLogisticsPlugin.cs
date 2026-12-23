@@ -376,7 +376,13 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         {
             lock (started)
             {
-                if (started.Add(path)) System.IO.File.WriteAllText(path, "");
+                // The previous launch's log is kept as «…_prev.log»: after a crash and a restart the round that crashed is still there
+                // to read (it was wiped on the restart).
+                if (started.Add(path))
+                {
+                    if (System.IO.File.Exists(path)) System.IO.File.Copy(path, path.Replace(".log", "_prev.log"), overwrite: true);
+                    System.IO.File.WriteAllText(path, "");
+                }
                 System.IO.File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
             }
         }

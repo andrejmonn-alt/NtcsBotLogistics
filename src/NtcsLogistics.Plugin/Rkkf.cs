@@ -308,6 +308,11 @@ internal static class Rkkf
             var byTypes = HarmonyLib.AccessTools.Constructor(modeType, new[] { typeof(GameModePreset), typeof(IEnumerable<Identifier>), typeof(string) });
             var byPrefabs = HarmonyLib.AccessTools.Constructor(modeType, new[] { typeof(GameModePreset), typeof(IEnumerable<MissionPrefab>) });
 #if SERVER
+            // A visit (an RKKF sub, the Coalition patrol) is a side event of the round, never its end. The game ends a mission-mode round
+            // two seconds after an encounter mission is «completed» (its crew dead) — and does it from inside the loop over the missions,
+            // so the list empties under it and the server crashes (16:59: the visiting crew drowned, «Index was out of range»).
+            var encounterUpdate = HarmonyLib.AccessTools.Method(typeof(SubmarineEncounterMission), "UpdateMissionSpecific");
+            if (encounterUpdate is not null) harmony.Patch(encounterUpdate, prefix: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(VisitDoesNotEndRound)));
             if (byTypes is not null) harmony.Patch(byTypes, postfix: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(ServerMissionMode)));
             if (byPrefabs is not null) harmony.Patch(byPrefabs, postfix: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(ServerMissionModePrefabs)));
 #else
@@ -316,6 +321,10 @@ internal static class Rkkf
         }
         catch (Exception ex) { Log($"РККФ: режим миссий не подключён — {ex.GetType().Name}: {ex.Message}", Color.Red); }
     }
+
+    /// <summary>Our visit, finished (state 2 = completed), outside the campaign: its update is skipped — the part that would end the round.</summary>
+    private static bool VisitDoesNotEndRound(SubmarineEncounterMission __instance) =>
+        !(IsVisit(__instance.Prefab) && __instance.State >= 2 && GameMain.GameSession?.GameMode is not CampaignMode);
 
     private static List<Mission>? MissionsOf(object mode) =>
         HarmonyLib.AccessTools.Field(HarmonyLib.AccessTools.TypeByName("Barotrauma.MissionMode"), "missions")?.GetValue(mode) as List<Mission>;
