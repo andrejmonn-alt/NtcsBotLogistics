@@ -97,8 +97,11 @@ internal sealed class PostObjective : AIObjective
     protected override float GetPriority()
     {
         if (!IsAllowed) { HandleDisallowed(); return Priority; }
-        // Above routine orders (a turret, a patrol: about 70), below an arrest (85) and a fight.
-        Priority = Abandon || IsCompleted ? 0 : 80;
+        // Above routine orders (a turret, a patrol: about 70), below an arrest (85) and a fight. Our own crew under an alert with
+        // monsters at the hull: below the guns — the post waits.
+        Priority = Abandon || IsCompleted ? 0
+            : character.IsOurCrew() && Readiness.Current >= Readiness.Grade.Повышенная && !Outpost.Docked() ? 30
+            : 80;
         return Priority;
     }
 

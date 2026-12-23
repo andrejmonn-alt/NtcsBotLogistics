@@ -27,7 +27,9 @@ internal sealed class ApplyStep : IStepHandler
         }
         if (session.ApplyStartedAt is null)
         {
-            ctx.Medic.SelectCharacter(ctx.Patient);
+            // NTCS Bot Logistics: a patient lying on a bed or an operating table is treated where he lies, not grabbed — grabbing
+            // pulled his limbs against the table's pose and left him crouched and twisted on it (Mckinley Carey, Legat-3).
+            NtcsLogistics.Beds.Touch(ctx.Medic, ctx.Patient);
             session.ApplyStartedAt = ctx.Now;
             if (ctx.Round.AssessmentOf(ctx.Patient.ID)?.Category == TriageCategory.Immediate) Speech.Immediate(ctx.Medic, ctx.Patient, chosen);
             return StepResult.Running();

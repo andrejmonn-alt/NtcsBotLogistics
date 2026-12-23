@@ -24,6 +24,7 @@ internal static class Aid
     private static readonly Dictionary<(ushort, string), double> handled = new();   // (recipient, kind) → when help was sent
     private static readonly HashSet<ushort> helping = new();
     private static Action<string, Color?> log = (_, _) => { };
+    internal static void Log(string line) => log(line, Color.Orange);
 
     internal static void Reset()
     {
@@ -121,6 +122,9 @@ internal static class Aid
         // The room of the trade he needs (reanimation, trauma), where the sub has one; else the medbay.
         var medbay = NtcsBotAi.MedicTeam.RoomForDown(c);
         if (medbay is null || c.CurrentHull == medbay) return;
+        // Lying on a bed or a table, or already a medic's patient (even one who went for a drug): not for a passer-by to drag off —
+        // Mckinley Carey was pulled off the reanimation table by three crewmates in turn (22:36–22:45, Legat-3).
+        if (Beds.InBed(c) || NtcsBotAi.Runtime.Round?.Assignments.ContainsKey(c.ID) == true) return;
         // A medic already on his way or beside him: no need to drag.
         if (Life.Bots().Any(m => m.HasJob("medicaldoctor") && Life.Able(m) && (Vector2.Distance(m.WorldPosition, c.WorldPosition) < 400 || m.SelectedCharacter == c))) return;
         // Not while the room is a fight: let security do its work first.
@@ -281,7 +285,12 @@ internal sealed class AidObjective : AIObjective
     }
 }
 
-/// <summary>Drags an unconscious crewmate to the medbay.</summary>
+/// <summary>
+/// Drags an unconscious crewmate to the medbay. Gives up — he is left for the medic, who treats where he lies — when the way
+/// leads through water (an unconscious man without a suit drowns on the way: Eastman, Lyons and Duplantier died in the ballast
+/// under the bomb bay, 22:48–22:52) or when the body has not come closer for 10 s (a body caught at a hatch on a ladder jammed
+/// the shaft for five men, 22:45).
+/// </summary>
 internal sealed class DragObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics drag".ToIdentifier();
@@ -291,6 +300,7 @@ internal sealed class DragObjective : AIObjective
     private AIObjectiveGoTo? approach, carry;
     private float elapsed;
     private bool reported;
+    private float progressTimer, bestDistance = float.MaxValue;
 
     internal DragObjective(Character character, AIObjectiveManager manager, Character target, Hull medbay, Action<bool> finished)
         : base(character, manager, priorityModifier: 1)
@@ -311,17 +321,27 @@ internal sealed class DragObjective : AIObjective
     {
         // Came to, or died, or a medic took over, or too long.
         if (target.IsDead || target.Removed || !target.IsIncapacitated || elapsed > 120
-            || target.SelectedBy is { } other && other != character) End(target.CurrentHull == medbay);
+            || target.SelectedBy is { } other && other != character
+            || NtcsBotAi.Runtime.Round?.Assignments.ContainsKey(target.ID) == true && character.SelectedCharacter != target) End(target.CurrentHull == medbay);
         return IsCompleted;
     }
 
-    private void End(bool ok)
+    private void End(bool ok, string? why = null)
     {
         if (reported) return;
         reported = true;
         if (character.SelectedCharacter == target) character.DeselectCharacter();
         if (ok) IsCompleted = true; else Abandon = true;
+        if (why is not null) Aid.Log($"помощь: {character.Name} оставил {target.Name} — {why}; ждём медика");
         finished(ok);
+    }
+
+    /// <summary>Unprotected and the path ahead goes through a wet room (ballast, bilge, airlock) or a room half full of water.</summary>
+    private bool PathThroughWater()
+    {
+        if (target.IsProtectedFromPressure && target.Inventory?.FindEquippedItemByTag(Tags.HeavyDivingGear) is not null) return false;
+        if ((character.AIController as HumanAIController)?.PathSteering?.CurrentPath is not { } path || path.Unreachable) return false;
+        return path.Nodes.Skip(path.CurrentIndex).Any(n => n.CurrentHull is { } h && h != medbay && (h.IsWetRoom || h.WaterPercentage > 45));
     }
 
     protected override void Act(float deltaTime)
@@ -341,6 +361,11 @@ internal sealed class DragObjective : AIObjective
                 onCompleted: () => RemoveSubObjective(ref approach), onAbandon: () => End(false));
             return;
         }
+        if (PathThroughWater()) { End(false, "путь к медотсеку через воду, без скафандра он захлебнётся"); return; }
+        // Progress: the body must come closer to the medbay; 10 s without 1.5 m of it and he leaves it (on a ladder — 6 s).
+        var distance = Vector2.Distance(target.WorldPosition, medbay.WorldPosition);
+        if (distance < bestDistance - 150) { bestDistance = distance; progressTimer = 0; }
+        else if ((progressTimer += deltaTime) > (character.IsClimbing ? 6 : 10)) { End(false, character.IsClimbing ? "застрял с ним на трапе" : "не продвигается"); return; }
         if (subObjectives.Any()) return;
         TryAddSubObjective(ref carry, constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager),
             onCompleted: () => RemoveSubObjective(ref carry), onAbandon: () => End(false));

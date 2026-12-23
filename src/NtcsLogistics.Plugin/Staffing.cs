@@ -122,6 +122,7 @@ internal static class Music
         timer = 60 + random.Next(120);
         if (Submarine.MainSub is not { } sub) return;
         if (Character.CharacterList.Any(c => c.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is MusicObjective))) return;
+        if (MusicObjective.NotNow(sub)) return;
         var instrument = Item.ItemList.Where(i => !i.Removed && i.HasTag(InstrumentTag) && Shop.Aboard(i, sub) && i.GetRootInventoryOwner() is not Character)
             .OrderBy(_ => random.Next()).FirstOrDefault();
         if (instrument is null) return;
@@ -166,9 +167,22 @@ internal sealed class MusicObjective : AIObjective
 
     protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
 
+    /// <summary>
+    /// No music under an alert, in a fire or a flood: Dewitt Whitely played the accordion at «Полная боевая готовность» (22:33), Tanya
+    /// Collins while the sub was taking water (22:37) — Legat-3.
+    /// </summary>
+    internal static bool NotNow(Submarine sub) => Readiness.Current >= Readiness.Grade.Повышенная
+        || Hull.HullList.Any(h => h.Submarine == sub && (h.FireSources.Count > 0 || !h.IsWetRoom && h.WaterPercentage > 20));
+
     protected override void Act(float deltaTime)
     {
         if (instrument.Removed || (instrument.GetRootInventoryOwner() is Character other && other != character)) { Abandon = true; return; }
+        if (character.Submarine is { } here && NotNow(here))
+        {
+            if (character.HeldItems.Contains(instrument)) PutBack();
+            Abandon = true;
+            return;
+        }
         if (subObjectives.Any()) return;
         if (!character.HeldItems.Contains(instrument))
         {

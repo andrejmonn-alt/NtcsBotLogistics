@@ -307,13 +307,20 @@ internal sealed class PatrolVisit : RkkfVisit
     /// <summary>The visit still needs our hatch watched.</summary>
     private bool Watching => !Done && phase is Phase.Align or Phase.Descend or Phase.Docked or Phase.Hover or Phase.Redock or Phase.Pickup;
 
+    /// <summary>
+    /// Three officers at the hatch, the nearest; the rest stay at the guns. All eight went there at 22:32 (Legat-3) while crawlers
+    /// were at the hull — nobody was left at the turrets.
+    /// </summary>
+    private static List<Character> HatchWatch(Hull hatch) => Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated)
+        .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, hatch.WorldPosition)).Take(3).ToList();
+
     /// <summary>Our security bots to the hatch, armed (once, when the shuttle comes over us).</summary>
     private void PostOurGuards()
     {
         if (ourHatch is not null || ours is null) return;
         ourHatch = Boarding.HullAt(ours, below: true);
         if (ourHatch is null) return;
-        var posted = Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated).ToList();
+        var posted = HatchWatch(ourHatch);
         foreach (var b in posted) Boarding.Post(b, ourHatch, armed: true, () => Watching);
         if (posted.Count > 0)
             OurCommander?.Report($"СБ — к верхнему люку, с оружием: {string.Join(", ", posted.Select(p => p.Name))}.", channel: Channel.Command,
@@ -361,7 +368,7 @@ internal sealed class PatrolVisit : RkkfVisit
                     party.AddRange(Crew.Where(c => !c.IsDead && !c.IsIncapacitated));
                     foreach (var c in party) Boarding.Post(c, ourHatch, armed: c.HasJob("securityofficer"), () => phase == Phase.Docked && step == Step.Disembark);
                     // Our security back at the hatch, guns in hand, for as long as they are aboard.
-                    foreach (var b in Security.Bots().Where(b => !b.IsDead && !b.IsIncapacitated)) Boarding.Post(b, ourHatch, armed: true, () => Watching);
+                    foreach (var b in HatchWatch(ourHatch)) Boarding.Post(b, ourHatch, armed: true, () => Watching);
                     Tell("Осмотр окончен. Группа досмотра спускается к вам.", "down");
                     Print($"{Side}: наш осмотр челнока окончен, спускаются {party.Count} чел.", Color.Orange);
                     step = Step.Disembark;

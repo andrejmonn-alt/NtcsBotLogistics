@@ -29,6 +29,9 @@ internal static class Beds
         if (GameMain.NetworkMember is not { IsClient: true })
         {
             foreach (var dead in Character.CharacterList.Where(c => c.IsDead && !c.Removed && InBed(c)).ToList()) Release(dead);
+            // A medic treating someone who lies in a bed lets go of him (the twisted pose) unless he is carrying him off it; a player is left alone.
+            foreach (var holder in Character.CharacterList.Where(c => c.IsBot && c.SelectedCharacter is { } p && InBed(p)
+                         && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: NtcsBotAi.TreatPatientObjective }).ToList()) holder.DeselectCharacter();
             KeepResusOpen(sub);
         }
         foreach (var item in Item.ItemList)
@@ -61,6 +64,17 @@ internal static class Beds
         && i.Condition > 0 && i.GetComponent<Controller>() is { User: null, AllowPuttingInOtherCharacters: true });
 
     internal static bool InBed(Character c) => c.SelectedItem is { } i && IsBed(i);
+
+    /// <summary>
+    /// The medic takes hold of his patient to treat him — unless the patient lies on a bed or a table: then he is treated where he lies,
+    /// and let go if held. Held there, the game drags his arms and torso to the medic's hands while the table holds the rest of him in
+    /// its pose: he ended up crouched and twisted on the table.
+    /// </summary>
+    internal static void Touch(Character medic, Character patient)
+    {
+        if (InBed(patient)) { if (medic.SelectedCharacter == patient) medic.DeselectCharacter(); return; }
+        if (medic.SelectedCharacter != patient) medic.SelectCharacter(patient);
+    }
 
     /// <summary>
     /// Takes a patient off his bed to carry him elsewhere (a fire, the surgery): the bed lets go for a moment — it stops holding him and he

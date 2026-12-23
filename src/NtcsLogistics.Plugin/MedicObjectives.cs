@@ -607,10 +607,17 @@ internal sealed class HarvestObjective : MedicChore
     protected override void Act(float deltaTime)
     {
         if (subObjectives.Any()) return;
-        if (Donor.Removed || Donor.IsDead)
+        if (Donor.Removed)
+        {
+            IsCompleted = true;
+            return;
+        }
+        // Died once asleep (on the way, or on the table): the organs are still fresh — the harvest goes on, from the body.
+        // Before, this said «органы погибли» and dropped him, and the next sentence took his arms again.
+        if (Donor.IsDead && phase is not (Phase.Carry or Phase.Harvest))
         {
             if (character.SelectedCharacter == Donor) character.DeselectCharacter();
-            Fail($"{Donor.Name} умер раньше времени — органы погибли");
+            Fail($"{Donor.Name} умер до наркоза — тело заберут в морг");
             return;
         }
 

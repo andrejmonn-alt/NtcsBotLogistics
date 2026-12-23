@@ -84,6 +84,8 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
     /// <summary>Dispatch changed the assignment: re-evaluates the targets on the next frame.</summary>
     internal void RefreshTargets() => targetUpdateTimer = 0;
 
+    private static readonly Dictionary<ushort, double> fleeingSince = new();
+
     /// <summary>Safety checks of the base game (AIObjectiveRescueAll.IsValidTargetForAI), in the order of 02 §6.4.</summary>
     private (string Reason, bool Transient)? Veto(Character target, DutyState duty)
     {
@@ -98,7 +100,16 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
         // As in the base game, this only applies to an active patient: once incapacitated, the leftover "flee" in their manager does not count.
         if (target != character && !target.IsIncapacitated && target.AIController is HumanAIController targetAi
             && (targetAi.ObjectiveManager.HasActiveObjective<AIObjectiveCombat>() || targetAi.ObjectiveManager.HasActiveObjective<AIObjectiveFindSafety>()))
-            return ("patient in combat or fleeing", true);
+        {
+            // NTCS Bot Logistics: a badly hurt man who has been "fleeing" for 10 s is not fleeing — he is stuck (a jammed ladder
+            // shaft, a flooded room): the medic goes to him. Eastman, Lyons and Duplantier, shot and bleeding, were refused 277 times
+            // as «fleeing» while they hung in the ballast shaft, and died there (Legat-3, 22:44–22:52).
+            var now = RoundCoordinator.Now;
+            if (!fleeingSince.TryGetValue(target.ID, out var since) || now - since > 300) fleeingSince[target.ID] = since = now;
+            var serious = Runtime.Round?.AssessmentOf(target.ID)?.Category is TriageCategory.Immediate or TriageCategory.Urgent;
+            if (!serious || now - since < 10) return ("patient in combat or fleeing", true);
+        }
+        else fleeingSince.Remove(target.ID);
         if (Character.CharacterList.Any(c => c.CurrentHull == target.CurrentHull && !HumanAIController.IsFriendly(character, c) && HumanAIController.IsActive(c)))
             return ("hostile in the hull", true);
         // The base game never rescues someone who already hurt it, even by accident (grenade, stray shot). Here it only applies while the bot

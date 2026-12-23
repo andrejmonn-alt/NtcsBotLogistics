@@ -64,6 +64,18 @@ public static class Dispatcher
             if (helpers.FirstOrDefault(h => h.MedicId == patient.Owner) is { } applying && Usable(applying, patient))
                 Take(patient, applying.MedicId);
 
+        // NTCS Bot Logistics: a medic keeps the patient he is walking to while nobody more urgent is left without a medic. The greedy
+        // order below changes from second to second as threats and times to death move, and the same patient passed from hand to
+        // hand every 1–5 s (153 «reassigned» in one round, Eastman went Dollinger → Radebaugh → Dollinger → Radebaugh in 15 s).
+        var mostUrgentUnowned = patients.Where(p => !assignments.ContainsKey(p.PatientId) && !p.OptionalOnly && !p.HandsOff
+                && (p.Owner is null || p.Owner == p.PatientId))
+            .Select(TriageRank).DefaultIfEmpty(int.MaxValue).Min();
+        foreach (var patient in patients.Where(p => !assignments.ContainsKey(p.PatientId) && !p.OptionalOnly && p.Owner is { } o && o != p.PatientId
+                         && TriageRank(p) <= mostUrgentUnowned)
+                     .OrderBy(TriageRank).ThenByDescending(p => p.MaxThreat))
+            if (helpers.FirstOrDefault(h => h.MedicId == patient.Owner) is { Mandate: Mandate.Full } owner && Usable(owner, patient))
+                Take(patient, owner.MedicId);
+
         // A real player wins only a clinical tie (same group, threat and time to death), never a more urgent bot.
         foreach (var patient in patients.Where(p => !assignments.ContainsKey(p.PatientId) && !p.OptionalOnly)
                      .OrderBy(TriageRank).ThenByDescending(p => p.MaxThreat).ThenBy(p => p.SecondsToDeath).ThenBy(p => p.IsPlayer ? 0 : 1)

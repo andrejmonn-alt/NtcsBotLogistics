@@ -1,0 +1,90 @@
+using Barotrauma;
+using Barotrauma.Items.Components;
+using Microsoft.Xna.Framework;
+
+namespace NtcsLogistics;
+
+/// <summary>
+/// The reactor's safety, while no player stands at its controls. The game's automatic control is slow: it moves the fission rate by
+/// a few percent a second. A fresh rod put into an almost empty reactor running at full fission multiplies the heat at once (heat =
+/// fission × fuel): «Реактор перегрет!» came 2–3 s after each of the three refuellings of Legat-3 (22:29, 22:30, 22:33), and the
+/// engine room caught fire. So: when the fuel jumps up, the fission rate is cut to what the new fuel needs; above the safe
+/// temperature it is cut fast, below it the automatic control takes over again. The turbine is not touched (more output would mean
+/// overvoltage in the grid).
+/// </summary>
+internal static class ReactorGuard
+{
+    private const float Interval = 0.25f;
+    /// <summary>Fires start above the upper end of the optimal temperature (60% for an unskilled hand), meltdown above the allowed one.</summary>
+    private const float SafeTemperature = 56;
+    /// <summary>The heat a fresh rod may give at once: fission × fuel / 100 × 2.</summary>
+    private const float HeatAfterRefuel = 45;
+
+    private static float timer;
+    private static readonly Dictionary<Item, float> lastFuel = new();
+    private static readonly Dictionary<Item, double> lastEvent = new();
+    private static readonly Dictionary<Item, double> lastReport = new();
+
+    internal static void Reset()
+    {
+        lastFuel.Clear();
+        lastEvent.Clear();
+        lastReport.Clear();
+    }
+
+    internal static void Update(float deltaTime, Action<string, Color?> print)
+    {
+        timer -= deltaTime;
+        if (timer > 0) return;
+        timer = Interval;
+        if (Submarine.MainSub is not { } sub) return;
+        foreach (var item in Item.ItemList)
+        {
+            if (item.Removed || item.Submarine != sub || item.Condition <= 0 || item.GetComponent<Reactor>() is not { } reactor) continue;
+            var fuel = item.OwnInventory?.AllItems.Where(i => i.Condition > 0).Sum(i => i.Condition) ?? 0;
+            var before = lastFuel.TryGetValue(item, out var f) ? f : fuel;
+            lastFuel[item] = fuel;
+            // A player at the controls, or one who switched the automatic control off himself: his reactor.
+            if (!reactor.PowerOn || !reactor.AutoTemp || Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == item)) continue;
+
+            var changed = false;
+            if (fuel > before + 15 && fuel > 0)
+            {
+                var safe = MathHelper.Clamp(HeatAfterRefuel * 100 / (fuel * 2), 5, 100);
+                if (reactor.FissionRate > safe)
+                {
+                    Report(item, print, $"реактор: свежий стержень (топливо {before:0} → {fuel:0}) — деление {reactor.FissionRate:0}% → {safe:0}%, чтобы не перегреть");
+                    reactor.FissionRate = safe;
+                    reactor.TargetFissionRate = safe;
+                    changed = true;
+                }
+            }
+            if (reactor.Temperature > SafeTemperature && reactor.FissionRate > 5)
+            {
+                // Faster the hotter: 2% of fission per quarter second at the edge, up to 8% near meltdown.
+                var step = MathHelper.Lerp(2, 8, MathUtils.InverseLerp(SafeTemperature, 90, reactor.Temperature));
+                reactor.FissionRate = Math.Max(5, reactor.FissionRate - step);
+                reactor.TargetFissionRate = Math.Min(reactor.TargetFissionRate, reactor.FissionRate);
+                changed = true;
+                Report(item, print, $"реактор: температура {reactor.Temperature:0}% — гашу деление до {reactor.FissionRate:0}%");
+            }
+            if (changed) Sync(item, reactor);
+        }
+    }
+
+    private static void Report(Item item, Action<string, Color?> print, string line)
+    {
+        if (lastReport.TryGetValue(item, out var at) && Timing.TotalTime - at < 20) return;
+        lastReport[item] = Timing.TotalTime;
+        print(line, Color.Orange);
+    }
+
+    private static void Sync(Item item, Reactor reactor)
+    {
+#if SERVER
+        if (lastEvent.TryGetValue(item, out var at) && Timing.TotalTime - at < 1) return;
+        lastEvent[item] = Timing.TotalTime;
+        item.CreateServerEvent(reactor);
+#endif
+    }
+}

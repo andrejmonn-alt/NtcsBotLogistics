@@ -48,6 +48,7 @@ internal static class Justice
             }
             else if (part.Limb is { } limbName && Enum.TryParse<LimbType>(limbName, out var limbType)
                      && donor.AnimController.GetLimb(limbType) is { } limb
+                     && donor.CharacterHealth.GetAffliction("amputation_nt".ToIdentifier(), limb) is null   // not twice (arms were taken in two passes)
                      && AfflictionPrefab.Prefabs.TryGet("amputation_nt".ToIdentifier(), out var amputation))
             {
                 value += Harvest.Worth(SalePrice(prefab), part.Count, 0);
@@ -57,6 +58,9 @@ internal static class Justice
             taken.Add(prefab.Name.Value);
         }
         Blood.AddAffliction(donor, "brainremoved", 100, medic);
+        // The body does not survive it — at once, not minutes later: alive, he was handed to the medic again and again («приговор
+        // передан медику снова», Moses, Klein, Bradley) until he died between two harvests.
+        if (!donor.IsDead) donor.Kill(CauseOfDeathType.Unknown, null);
 
         DonatedInRound[donor.Name] = Round;
         var convict = Security.IsSentenced(donor);

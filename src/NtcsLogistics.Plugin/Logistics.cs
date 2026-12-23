@@ -79,6 +79,8 @@ internal sealed class Logistics
         Captain.Reset();
         Psychosis.Reset();
         Readiness.Reset();
+        ReactorGuard.Reset();
+        Ladders.Reset();
         Rkkf.OnRoundStarted();
         Treasury.Reset();
         Staffing.Reset();
@@ -121,6 +123,7 @@ internal sealed class Logistics
         AutoPulse.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
+        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Ladders.Update(deltaTime, print); Perf.Stop("реактор, трапы", t); }
         {
             var t = Perf.Start();
             for (int i = 0; i < PeriodicSlots; i++) slotDt[i] += deltaTime;
@@ -374,14 +377,19 @@ internal sealed class Logistics
         taken.UnionWith(MedicChore.GivenUp);
         var sub = Submarine.MainSub!;
         if (CorpseObjective.HasLivePatient(medic)) return null;   // the living first
+        // Under an alert the bodies wait: at the end of Legat-3 three medics kept carrying the same bodies to a flooding morgue
+        // («несу тело … в морг» five times each, 22:52–22:55) while the wounded lay in the water.
+        if (Readiness.Current >= Readiness.Grade.Повышенная) return null;
         // The bodies go to the morgue (the guardhouse room), where the sub has one; else to the medical bay.
-        if ((Brig.Room() ?? FindMedbay(medic)) is { } medbay)
+        if ((Brig.Room() ?? FindMedbay(medic)) is { } medbay && medbay.WaterPercentage < 30 && medbay.FireSources.Count == 0)
         {
             var bagAvailable = stock.Count("bodybag") > 0;
             var corpse = Character.CharacterList
                 .Where(c => c.IsDead && c.IsHuman && !c.Removed && !taken.Contains(c) && c.SelectedBy is null
                     && c.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where))
-                    && CorpseObjective.NeedsCare(c, medbay, bagAvailable))
+                    && CorpseObjective.NeedsCare(c, medbay, bagAvailable)
+                    // At the stop, a stranger's things go to the deconstructor first — security's job; the medic takes the body after.
+                    && !(Outpost.Docked() && !c.IsOurCrew() && CorpseStrip.Loot(c).Count > 0 && Security.Bots().Count > 0))
                 .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, medic.WorldPosition))
                 .FirstOrDefault();
             if (corpse is not null)

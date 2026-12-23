@@ -105,6 +105,7 @@ internal sealed class SecureStep : IStepHandler
         if (ctx.Medic.SelectedCharacter != patient)
         {
             if (!ctx.Medic.CanInteractWith(patient)) return ReachPatient(ctx);
+            if (NtcsLogistics.Beds.InBed(patient)) NtcsLogistics.Beds.Release(patient);
             ctx.Medic.SelectCharacter(patient);
             ctx.Round.Trace.Add(ctx.Medic.ID, patient.ID, $"secure: not breathing, no BVM — carry to the operating table ({table.CurrentHull?.DisplayName})");
             return StepResult.Running();
@@ -437,7 +438,9 @@ internal sealed class SecureStep : IStepHandler
         var minHeight = medic.AnimController.ColliderHeightFromFloor * SimToDisplayUnits * 2;
         return patient.CurrentHull?.GetConnectedHulls(includingThis: false, SafeHullSearchDepth)
             .Where(h => !unreachable.Contains(h.ID) && !h.IsWetRoom && h.Rect.Height >= minHeight && !UnsafeFor(patient, h, here: false))
-            .MinBy(h => Vector2.DistanceSquared(h.WorldPosition, patient.WorldPosition));
+            // NTCS Bot Logistics: the guardhouse last — Mckinley Carey was carried into the «Концлагерь» as the nearest dry room.
+            .OrderBy(h => h == NtcsLogistics.Brig.Room() ? 1 : 0)
+            .ThenBy(h => Vector2.DistanceSquared(h.WorldPosition, patient.WorldPosition)).FirstOrDefault();
     }
 
     /// <summary>Worn diving suit without any charged oxygen source.</summary>

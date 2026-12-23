@@ -192,8 +192,17 @@ internal sealed class InspectObjective : AIObjective
             return;
         }
         TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(room, character, objectiveManager),
-            onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () => { RemoveSubObjective(ref walk); unreachable.Add(rooms.Dequeue().DisplayName.Value); });
+            onCompleted: () => RemoveSubObjective(ref walk), onAbandon: () =>
+            {
+                RemoveSubObjective(ref walk);
+                // A path the game lost for a moment (a door closing, the inspector pushed aside in a scuffle): once more in 5 s
+                // before the room is written off. Vasili Klein and Edgar Whitely wrote off all 8 rooms each «in 0 s» (22:16).
+                if (retried.Add(room)) { pause = 5; return; }
+                unreachable.Add(rooms.Dequeue().DisplayName.Value);
+            });
     }
+
+    private readonly HashSet<Hull> retried = new();
 
     private void Finish()
     {

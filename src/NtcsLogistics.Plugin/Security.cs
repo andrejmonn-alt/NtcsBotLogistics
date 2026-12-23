@@ -72,6 +72,7 @@ internal static class Security
 
     internal static void Reset()
     {
+        CorpseStrip.Reset();
         lastThreatAt = double.MinValue;
         incidents.Clear();
         lastHit.Clear();
@@ -277,13 +278,14 @@ internal static class Security
         Rescue(bots, sub, print);
         Escort(bots, sub, print);
         Nest.Update(bots, sub, Busy, print);
+        CorpseStrip.Update(bots, sub, Busy, print);
         ManTurrets(bots, sub);
     }
 
     private static string Surname(Character c) => c.Info?.OriginalName?.Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective);
+        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective or StripObjective);
 
     /// <summary>
     /// Against their own crew — a player on a rampage, a bot in psychosis — officers arrest (stun, handcuffs) instead of the game's

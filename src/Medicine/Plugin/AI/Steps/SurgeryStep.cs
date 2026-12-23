@@ -283,7 +283,7 @@ internal sealed class SurgeryStep : IStepHandler
             case Supply.Missing: return Stay(ctx);
         }
         if (Approach(ctx) is { } moving) return moving;
-        ctx.Medic.SelectCharacter(ctx.Patient);
+        NtcsLogistics.Beds.Touch(ctx.Medic, ctx.Patient);
         item!.ApplyTreatment(ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, BodySite.Body));
         state.MedicatedAt = ctx.Now;
         // In the same history as first aid: the surgery's morphine counts for their window and delivery.
@@ -312,7 +312,7 @@ internal sealed class SurgeryStep : IStepHandler
         if (step.Content is { Length: > 0 } content && item is not null && Load(ctx, state, procedure, item, content) is { } loading) return loading;
         if (Approach(ctx) is { } moving) return moving;
 
-        ctx.Medic.SelectCharacter(ctx.Patient);
+        NtcsLogistics.Beds.Touch(ctx.Medic, ctx.Patient);
         if (step.Action == StepAction.KitTool)
         {
             if (!Runtime.Surgery!.UseKitTool(ctx.Medic, ctx.Patient, state.Site, step.Tools[0], out var refusal))

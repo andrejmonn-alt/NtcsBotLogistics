@@ -109,6 +109,15 @@ internal static class Navigator
         var steering = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
         if (steering is null) return;
 
+        // The bridge on fire, without air or flooding: nobody stands at the helm — he leaves (the game's own flight and fire-fighting
+        // take over) and the autopilot keeps the last course. Captain Chaney took the wheel in the burning navigation room at 22:34 and
+        // burned there within 40 s, after the navigator (Legat-3).
+        if (HelmUnsafe(steering, nav))
+        {
+            LeaveHelm(nav, steering, print);
+            return;
+        }
+        bridgeAbandoned = false;
         HandOver(nav, print);
         ReportContacts(nav, sub);
 
@@ -126,6 +135,28 @@ internal static class Navigator
         }
         if (wanted != "destination") Docking.Reset();
         Apply(nav, steering, sub, wanted, point, label, print);
+    }
+
+    private static bool bridgeAbandoned;
+
+    private static bool HelmUnsafe(Steering steering, Character nav) => steering.Item.CurrentHull is { } bridge
+        && (bridge.FireSources.Count > 0 || bridge.OxygenPercentage < 25 && !nav.IsProtectedFromPressure
+            || bridge.WaterPercentage > 60 && nav.Inventory?.FindEquippedItemByTag(Tags.HeavyDivingGear) is null);
+
+    private static void LeaveHelm(Character nav, Steering steering, Action<string, Color?> print)
+    {
+        foreach (var c in Character.CharacterList.Where(c => c.IsBot && !c.IsDead && c.IsOurCrew()))
+        {
+            if (c.CurrentOrders?.FirstOrDefault(o => o.Identifier == "steer" && o.OrderGiver is null) is { } order)
+                c.SetOrder(order.GetDismissal(), isNewOrder: true, speak: false, force: true);
+            if (c.SelectedItem == steering.Item) c.SelectedItem = null;
+        }
+        if (bridgeAbandoned) return;
+        bridgeAbandoned = true;
+        var why = steering.Item.CurrentHull is { FireSources.Count: > 0 } ? "пожар" : steering.Item.CurrentHull is { WaterPercentage: > 60 } ? "вода" : "нет воздуха";
+        Ustav.Report(nav, $"В навигационной {why} — оставляю штурвал, автопилот держит курс. Потушить и доложить!", Channel.Emergency,
+            identifier: "ntcslogistics.helmleft".ToIdentifier(), minDurationBetweenSimilar: 30);
+        print($"штурман: в навигационной {why} — у штурвала никого, автопилот держит курс", Color.Orange);
     }
 
     /// <summary>What to do now: hold (crew outside, or at a mission point), go to a mission point, or go to the destination.</summary>
