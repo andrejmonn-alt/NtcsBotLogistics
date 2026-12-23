@@ -27,7 +27,10 @@ internal static class Beds
         // The dead do not stay in bed: the bed held a body as it holds the unconscious (he is «knocked down»), so the corpses lay
         // there till the end of the round, the beds taken, and the medic could not carry them off (13:30, Melany Rolfe, Muoi Aguilar).
         if (GameMain.NetworkMember is not { IsClient: true })
+        {
             foreach (var dead in Character.CharacterList.Where(c => c.IsDead && !c.Removed && InBed(c)).ToList()) Release(dead);
+            KeepResusOpen(sub);
+        }
         foreach (var item in Item.ItemList)
         {
             if (item.Submarine != sub || item.Prefab.Identifier != "opdeco_hospitalbed" || prepared.Contains(item)) continue;
@@ -35,6 +38,21 @@ internal static class Beds
             bed.AllowPuttingInOtherCharacters = true;
             bed.ForceUserToStayAttached = true;
             prepared.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// The reanimation's inner door stays open. On the Legat it opens only from the surgery side (the button is there): a bot closed it
+    /// behind him and the reanimation was cut off for anyone coming from inside. Reopened unless water stands on either side.
+    /// </summary>
+    private static void KeepResusOpen(Submarine sub)
+    {
+        if (NtcsBotAi.MedicTeam.ResusRoomOf(sub) is not { } resus) return;
+        foreach (var door in Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Door>()).Where(d => d?.LinkedGap is { IsRoomToRoom: true } g && g.linkedTo.Contains(resus)))
+        {
+            if (door!.IsOpen || door.Item.Condition <= 0) continue;
+            if (door.LinkedGap.linkedTo.OfType<Hull>().Any(h => h.WaterPercentage > 15 || h.FireSources.Count > 0)) continue;
+            door.TrySetState(true, isNetworkMessage: false, sendNetworkMessage: true);
         }
     }
 

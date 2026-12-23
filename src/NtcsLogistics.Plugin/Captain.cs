@@ -294,7 +294,10 @@ internal static class Captain
     /// </summary>
     internal static IEnumerable<string> Supplies(CampaignMode campaign, Submarine sub, Character captain)
     {
-        var divers = Math.Max(2, Mechanic.Bots().Count() + Security.Bots().Count());
+        // The Legat's complement: a suit for every soul aboard (at full alert all must wear one); else the divers.
+        var divers = ModSettings.LegatRoster
+            ? Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOurCrew())
+            : Math.Max(2, Mechanic.Bots().Count() + Security.Bots().Count());
         var aboard = Item.ItemList.Where(i => Shop.Aboard(i, sub) && i.Condition > 10).ToList();
         void Deliver(ItemPrefab p) => Entity.Spawner?.AddItemToSpawnQueue(p, captain.WorldPosition, onSpawned: Census.MarkOwned);
         IEnumerable<string> Need(string what, int have, int want, Func<ItemPrefab, bool> match, bool urgent)

@@ -27,18 +27,20 @@ internal static class Staffing
     /// <summary>The roster of the chosen mode (none with «без ботов»).</summary>
     internal static (string Job, int Count)[] Roster => ModSettings.LegatRoster ? Legat : ModSettings.BotRoster ? Basic : [];
 
-    private static bool done;
+    private static bool done, kitted;
     private static float wait = 5;
 
     internal static void Reset()
     {
         done = false;
+        kitted = false;
         wait = 5;
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
-        if (done) return;
+        if (done && !kitted && wait <= -10) Kit(print);
+        if (done) { wait -= deltaTime; return; }
         wait -= deltaTime;
         if (wait > 0) return;
         done = true;
@@ -53,6 +55,34 @@ internal static class Staffing
             if (!JobPrefab.Prefabs.TryGet(job.ToIdentifier(), out var prefab)) continue;
             for (var n = crew.Count(c => c.IsBot && c.HasJob(job)); n < count; n++) Spawn(prefab, sub, crewManager, print);
         }
+    }
+
+    /// <summary>
+    /// The Legat's complement, ten seconds after the crew is mustered: a diving suit for every soul aboard. The Legat came with 4 suits and
+    /// 14 empty suit lockers; at full alert the rest ran about shouting for diving gear and died of the pressure (16:04). The missing
+    /// suits, each with a full oxygen tank, go into the empty lockers (and, with no locker left, by them).
+    /// </summary>
+    private static void Kit(Action<string, Color?> print)
+    {
+        kitted = true;
+        if (!ModSettings.LegatRoster || Submarine.MainSub is not { } sub || !ItemPrefab.Prefabs.TryGet("divingsuit".ToIdentifier(), out var suitPrefab)) return;
+        var diving = "diving".ToIdentifier();
+        var crew = Character.CharacterList.Count(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub);
+        var suits = Item.ItemList.Count(i => !i.Removed && i.HasTag(diving) && i.AllowedSlots.Contains(InvSlotType.OuterClothes)
+            && (i.Submarine == sub || i.GetRootInventoryOwner() is Character { } o && o.Submarine == sub));
+        var missing = crew - suits;
+        if (missing <= 0) return;
+        ItemPrefab.Prefabs.TryGet("oxygentank".ToIdentifier(), out var tank);
+        var lockers = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.Prefab.Identifier.Value.Contains("divingsuitlocker")
+            && i.OwnInventory is { } inv && inv.IsEmpty()).ToList();
+        void WithTank(Item s) { if (tank is not null && s.OwnInventory is { } si) Entity.Spawner?.AddItemToSpawnQueue(tank, si); }
+        for (var n = 0; n < missing; n++)
+        {
+            if (n < lockers.Count) Entity.Spawner?.AddItemToSpawnQueue(suitPrefab, lockers[n].OwnInventory, onSpawned: WithTank);
+            else if (lockers.Count > 0) Entity.Spawner?.AddItemToSpawnQueue(suitPrefab, lockers[n % lockers.Count].WorldPosition, onSpawned: WithTank);
+            else Entity.Spawner?.AddItemToSpawnQueue(suitPrefab, sub.WorldPosition, onSpawned: WithTank);
+        }
+        print($"штат «Легата»: скафандров {suits} на {crew} человек — выдано недостающих {missing} (в пустые шкафчики)", Color.LightGreen);
     }
 
     private static void Spawn(JobPrefab job, Submarine sub, CrewManager crewManager, Action<string, Color?> print)

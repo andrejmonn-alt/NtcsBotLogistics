@@ -36,6 +36,51 @@ internal static class Guard
     {
         formationCalled = false;
         timer = 0;
+        foreach (var i in ignored) if (!i.Removed) i.OrderedToBeIgnored = false;
+        ignored.Clear();
+        torpedoesAllowed = null;
+    }
+
+    // ---- torpedoes ----
+
+    private static readonly HashSet<Item> ignored = new();
+    private static bool? torpedoesAllowed;
+    private const float TorpedoSafe = 3000;
+    private const float TorpedoReach = 25000;
+    private const float BigMass = 300;
+
+    /// <summary>
+    /// The torpedo tube is for something big and not at the hull. A gunner fired two high-explosive torpedoes at crawlers and an ice
+    /// spire right by the Legat (16:03): the blast holed the big ballast, the sub filled, sank onto the rocks, and 19 died of the
+    /// pressure. Bots may work the tube (and its periscope) only while a large creature is 30–250 m off and nothing hostile is within
+    /// 30 m; and they never load a nuclear, supernuke or singularity torpedo — that is for a human hand.
+    /// </summary>
+    private static void Torpedoes(Submarine sub, Action<string, Color?> print)
+    {
+        foreach (var t in Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && !i.OrderedToBeIgnored
+                     && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity"))
+        {
+            t.OrderedToBeIgnored = true;
+            ignored.Add(t);
+        }
+        var tubes = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.GetComponent<Turret>() is not null
+            && i.Prefab.Identifier.Value.Contains("torpedo")).ToList();
+        if (tubes.Count == 0) return;
+        var hostile = Character.CharacterList.Where(c => !c.IsDead && !c.Removed && c.IsHostile() && !c.IsHuman && c.Submarine is null)
+            .Select(c => (c, d: Mechanic.DistanceToHull(sub, c.WorldPosition))).ToList();
+        var allowed = !hostile.Any(h => h.d < TorpedoSafe) && hostile.Any(h => h.d < TorpedoReach && h.c.AnimController.Mass >= BigMass);
+        if (torpedoesAllowed == allowed) return;
+        torpedoesAllowed = allowed;
+        foreach (var tube in tubes)
+        {
+            var controls = tube.GetConnectedComponents<Controller>(recursive: true).Select(c => c.Item).Prepend(tube);
+            foreach (var item in controls)
+            {
+                if (allowed) { if (ignored.Remove(item)) item.OrderedToBeIgnored = false; }
+                else if (!item.OrderedToBeIgnored) { item.OrderedToBeIgnored = true; ignored.Add(item); }
+            }
+        }
+        print(allowed ? "СБ: крупная цель на дистанции — торпедный аппарат разрешён" : "СБ: торпедный аппарат закрыт для ботов (цель мелкая или у самого корпуса)", Color.Orange);
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -44,6 +89,7 @@ internal static class Guard
         if (timer > 0) return;
         timer = 3;
         if (Submarine.MainSub is not { } sub) return;
+        Torpedoes(sub, print);
         var bots = Security.Bots();
         if (bots.Count == 0) return;
         var monsters = Character.CharacterList.Any(c => c.IsHostile() && !c.IsHuman

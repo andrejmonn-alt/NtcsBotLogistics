@@ -276,6 +276,9 @@ internal static class MedicTeam
     /// <summary>The trauma room by name (the Legat's «Отделение Неотложной Травматологии»), or <c>null</c>: where the dead are brought.</summary>
     internal static Hull? TraumaRoomOf(Submarine sub) => Named(sub, TraumaRoom);
 
+    /// <summary>The reanimation by name (the Legat's «Реанимация»), or <c>null</c>.</summary>
+    internal static Hull? ResusRoomOf(Submarine sub) => Named(sub, ResusRoom);
+
     /// <summary>One of the medical department's rooms by name (reanimation, surgery, trauma).</summary>
     internal static bool IsMedicalRoom(Hull? hull) => hull?.Submarine is { } sub && (hull == Named(sub, ResusRoom) || hull == Named(sub, SurgeryRoom) || hull == Named(sub, TraumaRoom));
 
