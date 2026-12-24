@@ -68,6 +68,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         StartMedicine();
         Suits.Patch();
         Wanted.Patch();
+        Amputation.Patch();
         Ranks.Patch();
 #if CLIENT
         Chatter.Patch();
@@ -87,7 +88,8 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             onRoundStarted = _ => Safe("round", () =>
             {
                 loop.OnRoundStarted();
-                PrintStock();
+                // Only into the log file: thirty lines of what is short filled the console every round (ntcslog stock shows them).
+                PrintStock(quiet: true);
             });
             hooks.RegisterHook(onRoundStarted);
 
@@ -173,6 +175,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Chatter.Unpatch();
 #endif
         Wanted.Unpatch();
+        Amputation.Unpatch();
         Ranks.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
 #if CLIENT
@@ -376,8 +379,14 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
     /// <summary>Plans shown in full; the rest of the shortages are only counted, to keep the console readable.</summary>
     private const int PlansShown = 6;
 
-    private void PrintStock()
+    private void PrintStock(bool quiet = false)
     {
+        void Print(string message, Color? color)
+        {
+            if (quiet) FileLog(LogPath, message);
+            else this.Print(message, color);
+        }
+
         var stock = Census.CountOwnSub();
         if (stock is null)
         {

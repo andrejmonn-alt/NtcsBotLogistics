@@ -4,15 +4,15 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// The outpost's inspection: every time we dock, a squad of the outpost's guards (up to three of its armed people) comes aboard,
-/// walks every room of our sub and leaves. What they look for: things stolen at this outpost (the game marks them) and calyx extract;
-/// whatever they find, in the rooms, in containers or on people, is confiscated. Starts 20 s after docking, once per stop.
+/// The outpost's inspection: once per stop a squad of the outpost's guards (up to three of its armed people) comes aboard, walks
+/// every room of our sub one after another, says what it sees there, and leaves. They take only what was stolen at this very outpost
+/// (<see cref="Forbidden"/>), in the rooms, in containers or on people. Starts 3 minutes after docking: at 20 s nobody could have
+/// stolen anything yet.
 /// </summary>
 internal static class Inspection
 {
-    private const double StartAfter = 20;
+    private const double StartAfter = 180;
     private const int SquadSize = 3;
-    internal static readonly string[] Contraband = ["huskeggs"];
 
     private static double? dockedSince;
     private static bool done;
@@ -73,11 +73,11 @@ internal static class Inspection
             Boarding.Bridge(port, print);
         for (var i = 0; i < squad.Count; i++)
         {
-            var mine = rooms.Where((_, k) => k % squad.Count == i).ToList();
+            var mine = Share(rooms, i, squad.Count);
             if (squad[i].AIController is HumanAIController ai)
                 ai.ObjectiveManager.AddObjective(new InspectObjective(squad[i], ai.ObjectiveManager, mine, print, Outpost.Docked, "Досмотр аванпоста"));
         }
-        var line = $"Досмотр аванпоста: на борт поднимается военный отряд ({squad.Count} чел.). Ищут краденое и экстракт каликса.";
+        var line = $"Досмотр аванпоста: на борт поднимается военный отряд ({squad.Count} чел.). Ищут только краденое с этого аванпоста.";
         Ustav.Banner(line);
         Captain.Bot()?.Report(line, channel: Channel.Emergency, identifier: "ntcslogistics.inspection".ToIdentifier(), minDurationBetweenSimilar: 60);
         print($"досмотр: {string.Join(", ", squad.Select(c => c.Name))} — {rooms.Count} отсеков", Color.Orange);
@@ -88,12 +88,21 @@ internal static class Inspection
         .Where(h => h.Submarine == sub && !h.IsWetRoom && h.WaterPercentage < 50 && !h.RoomName.Contains("ballast", StringComparison.OrdinalIgnoreCase))
         .OrderBy(h => h.WorldPosition.X).ToList();
 
+    /// <summary>The share of one of <paramref name="of"/> inspectors: a run of neighbouring rooms, not every third one of the whole sub.</summary>
+    internal static List<Hull> Share(List<Hull> rooms, int index, int of) =>
+        rooms.Skip(index * rooms.Count / of).Take((index + 1) * rooms.Count / of - index * rooms.Count / of).ToList();
+
     internal static bool Armed(Character c) =>
         c.Inventory?.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null || i.HasTag("weapon".ToIdentifier())
             || i.HasTag(Tags.StunnerItem), recursive: true) is not null || c.HasJob("securityofficer");
 
-    /// <summary>Stolen here (the game's mark) or contraband by kind.</summary>
-    internal static bool Forbidden(Item i) => i.StolenDuringRound || Contraband.Contains(i.Prefab.Identifier.Value);
+    /// <summary>
+    /// Stolen at this outpost: taken during this stop, the outpost's own property (not bought, not free to take), and from here.
+    /// The game's mark alone (StolenDuringRound) is not enough: it puts it on everything a player moves into his pockets, from his
+    /// own cabinets too — the guards carried off our ammunition and whatever else someone had picked up.
+    /// </summary>
+    internal static bool Forbidden(Item i) => i.StolenDuringRound && i.Illegitimate
+        && GameMain.GameSession?.LevelData?.Seed is { Length: > 0 } here && i.OriginalLocationSeed == here;
 
     /// <summary>Takes away everything forbidden in the room: lying there, in its containers, on the people in it.</summary>
     internal static void Search(Character guard, Hull room)
@@ -108,10 +117,37 @@ internal static class Inspection
             Seized.Add(item.Name);
             Entity.Spawner?.AddEntityToRemoveQueue(item);
         }
-        if (found.Count > 0)
-            guard.Speak($"Изъято в отсеке {room.DisplayName}: {string.Join(", ", found.Select(f => f.Name).Distinct())}.",
-                identifier: $"ntcslogistics.inspection.{room.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
+        guard.Speak(found.Count > 0
+                ? $"{room.DisplayName}: нашёл краденое — {string.Join(", ", found.Select(f => f.Name).Distinct())}. Изымаю."
+                : Remark(room),
+            identifier: $"ntcslogistics.inspection.{room.ID}".ToIdentifier(), minDurationBetweenSimilar: 10);
     }
+
+    private static string? lastRemark;
+
+    /// <summary>What an inspector says of a room with nothing stolen in it: by what stands there, else a general word.</summary>
+    private static string Remark(Hull room)
+    {
+        var things = Item.ItemList.Where(i => !i.Removed && i.CurrentHull == room).ToList();
+        var lines = new List<string>(Clean);
+        if (room.WaterPercentage > 5) lines = ["{0}: у вас тут вода. Чините, моряки.", "{0}: сапоги промочил. Краденого нет."];
+        else if (Character.CharacterList.Any(c => c.IsDead && c.IsHuman && c.CurrentHull == room)) lines = ["{0}: тут покойник. Приберите, люди всё-таки.", "{0}: тело. Соболезную. Краденого нет."];
+        else if (things.Any(i => i.GetComponent<Barotrauma.Items.Components.Reactor>() is not null)) lines = ["{0}: реактор. Руками ничего не трогаю. Чисто.", "{0}: гудит ровно. Стержни ваши, претензий нет."];
+        else if (things.Any(i => i.GetComponent<Barotrauma.Items.Components.Steering>() is not null)) lines = ["{0}: рубка. Капитан, у вас порядок.", "{0}: приборы на месте, краденого нет."];
+        else if (things.Any(i => i.Prefab.Identifier.Value.Contains("medcabinet"))) lines = ["{0}: лекарства ваши, не трогаем.", "{0}: медотсек чистый. Во всех смыслах."];
+        else if (things.Any(i => i.HasTag("turretammosource".ToIdentifier()) || i.HasTag("weaponcabinet".ToIdentifier()) || i.Prefab.Identifier.Value.Contains("weaponholder")))
+            lines = ["{0}: боеприпасы свои, вопросов нет.", "{0}: арсенал в порядке. Оружие ваше — пусть лежит."];
+        else if (things.Any(i => i.GetComponent<Barotrauma.Items.Components.Fabricator>() is not null)) lines = ["{0}: мастерская. Детали не наши, чисто.", "{0}: станки, железо. Ничего краденого."];
+        var pick = lines.Where(l => l != lastRemark).OrderBy(_ => Random.Shared.Next()).First();
+        lastRemark = pick;
+        return string.Format(pick, room.DisplayName);
+    }
+
+    private static readonly string[] Clean =
+    [
+        "{0}: чисто.", "{0}: осмотрел, краденого нет.", "{0}: порядок, иду дальше.", "{0}: ничего нашего.",
+        "{0}: пусто. Следующий отсек.", "{0}: всё ваше, претензий нет.",
+    ];
 }
 
 /// <summary>An outpost guard walks his share of our rooms, searches each, then goes back to where he stood.</summary>
@@ -122,7 +158,7 @@ internal sealed class InspectObjective : AIObjective
     // team's sub unless told otherwise — without this it was dropped the moment they crossed the hatch (0 rooms searched in 0 s).
     protected override bool AllowInAnySub => true;
     public override bool IgnoreUnsafeHulls => true;
-    private readonly Queue<Hull> rooms;
+    private readonly List<Hull> rooms;
     private readonly Hull? homeHull;
     private readonly Action<string, Color?> log;
     private readonly Func<bool> stillOn;
@@ -146,7 +182,7 @@ internal sealed class InspectObjective : AIObjective
         Func<bool> stillOn, string title, bool seize = true, Hull? home = null)
         : base(character, manager, priorityModifier: 1)
     {
-        this.rooms = new Queue<Hull>(rooms);
+        this.rooms = new List<Hull>(rooms);
         total = this.rooms.Count;
         this.seize = seize;
         homeHull = home ?? character.CurrentHull;
@@ -171,7 +207,15 @@ internal sealed class InspectObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (elapsed > 420 || !stillOn()) { Finish(); return; }
+        if (!stillOn()) { Finish(); return; }
+        // Out of time: whatever is left unsearched, they leave.
+        if (elapsed > 420 && !returning)
+        {
+            foreach (var o in subObjectives.ToList()) o.Abandon = true;
+            Leave();
+            return;
+        }
+        if (returning && (leaving += deltaTime) > 100) { Out(); return; }
         if (subObjectives.Any()) return;
         if (pause > 0) { pause -= deltaTime; return; }
 
@@ -179,17 +223,25 @@ internal sealed class InspectObjective : AIObjective
         {
             if (homeHull is null || character.CurrentHull == homeHull) { Finish(); return; }
             TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(homeHull, character, objectiveManager),
-                onCompleted: () => { RemoveSubObjective(ref walk); Finish(); }, onAbandon: () => { RemoveSubObjective(ref walk); Finish(); });
+                onCompleted: () => { RemoveSubObjective(ref walk); Finish(); }, onAbandon: () =>
+                {
+                    RemoveSubObjective(ref walk);
+                    // The way out lost for a moment: three tries, then he is put out (an outpost guard left aboard sailed away with us).
+                    if (++outTries >= 3) Out(); else pause = 5;
+                });
             return;
         }
-        if (rooms.Count == 0) { returning = true; return; }
-        var room = rooms.Peek();
+        if (rooms.Count == 0) { Leave(); return; }
+        // The nearest of his rooms next.
+        current ??= rooms.OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).First();
+        var room = current;
         if (character.CurrentHull == room)
         {
-            rooms.Dequeue();
+            rooms.Remove(room);
+            current = null;
             searched.Add(room.DisplayName.Value);
             if (seize) Inspection.Search(character, room);
-            pause = 3;
+            pause = 4;
             return;
         }
         TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(room, character, objectiveManager),
@@ -199,11 +251,33 @@ internal sealed class InspectObjective : AIObjective
                 // A path the game lost for a moment (a door closing, the inspector pushed aside in a scuffle): once more in 5 s
                 // before the room is written off. Vasili Klein and Edgar Whitely wrote off all 8 rooms each «in 0 s» (22:16).
                 if (retried.Add(room)) { pause = 5; return; }
-                unreachable.Add(rooms.Dequeue().DisplayName.Value);
+                rooms.Remove(room);
+                current = null;
+                unreachable.Add(room.DisplayName.Value);
             });
     }
 
     private readonly HashSet<Hull> retried = new();
+    private Hull? current;
+    private float leaving;
+    private int outTries;
+
+    private void Leave()
+    {
+        returning = true;
+        if (seize) character.Speak("Осмотр закончил, выхожу.", identifier: "ntcslogistics.inspection.leave".ToIdentifier(), minDurationBetweenSimilar: 5);
+    }
+
+    /// <summary>Could not walk out: an outpost guard is set back where he stood; the others' own logic gathers them at the hatch.</summary>
+    private void Out()
+    {
+        if (homeHull is { Removed: false, Submarine.Info.IsOutpost: true } && character.Submarine != homeHull.Submarine && !character.IsIncapacitated)
+        {
+            character.TeleportTo(homeHull.WorldPosition);
+            log($"досмотр: {character.Name} не нашёл выхода с подлодки — возвращён на аванпост", Color.Gray);
+        }
+        Finish();
+    }
 
     private void Finish()
     {
@@ -225,5 +299,6 @@ internal sealed class InspectObjective : AIObjective
     {
         base.Reset();
         walk = null;
+        current = null;
     }
 }

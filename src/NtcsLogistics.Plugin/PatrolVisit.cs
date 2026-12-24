@@ -270,7 +270,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 Tell(hunted.Count > 0
                     ? $"Принято, «{Ustav.CallSign(us)}». Основание: ордер на арест — {string.Join(", ", hunted)}. Разыскиваемым оставаться на месте. "
                       + "Открыть верхний стыковочный узел, экипажу собраться, оружие убрать. Сопротивление будет пресечено."
-                    : $"Принято, «{Ustav.CallSign(us)}». Основание: плановый досмотр — краденое и экстракт каликса. "
+                    : $"Принято, «{Ustav.CallSign(us)}». Основание: плановый досмотр — краденое. "
                       + "Открыть верхний стыковочный узел, экипажу собраться, оружие убрать.", "reason");
                 break;
             }
@@ -424,12 +424,12 @@ internal sealed class PatrolVisit : RkkfVisit
         for (var i = 0; i < guards.Count; i++)
         {
             if (guards[i].AIController is not HumanAIController ai) continue;
-            var job = new InspectObjective(guards[i], ai.ObjectiveManager, rooms.Where((_, k) => k % guards.Count == i), Print,
+            var job = new InspectObjective(guards[i], ai.ObjectiveManager, Inspection.Share(rooms, i, guards.Count), Print,
                 () => phase == Phase.Hover && !gathering, $"Досмотр патруля {Of}", home: ourHatch);
             search.Add(job);
             ai.ObjectiveManager.AddObjective(job);
         }
-        Ustav.Banner($"Досмотр патруля {Of}: {guards.Count} чел. осматривают отсеки. Ищут краденое и экстракт каликса.");
+        Ustav.Banner($"Досмотр патруля {Of}: {guards.Count} чел. осматривают отсеки. Ищут только краденое.");
         Print($"{Side}: досмотр — {string.Join(", ", guards.Select(g => g.Name))}, отсеков {rooms.Count}", Color.Orange);
     }
 

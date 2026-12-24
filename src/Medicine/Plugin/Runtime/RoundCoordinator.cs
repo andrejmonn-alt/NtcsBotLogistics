@@ -105,9 +105,9 @@ internal sealed class RoundCoordinator
         usesProfileHandler = id => ActiveCatalog.Find(id)?.UsesProfileHandler == true;
         Report = report;
         if (report.DisabledConditions.Count + report.DisabledInterventions.Count > 0)
-            Log.Warn("catalog", $"disabled for missing content: {string.Join(", ", report.DisabledConditions.Concat(report.DisabledInterventions))}");
+            Log.WarnMissing("catalog", $"disabled for missing content: {string.Join(", ", report.DisabledConditions.Concat(report.DisabledInterventions))}");
         // A disabled observation rule only means the finding is treated as usual: worth knowing, not worth a degraded catalog.
-        foreach (var message in report.Messages.Where(m => m.StartsWith("observation of", StringComparison.Ordinal))) Log.Warn("catalog", message);
+        foreach (var message in report.Messages.Where(m => m.StartsWith("observation of", StringComparison.Ordinal))) Log.WarnMissing("catalog", message);
         // With the contents (the BVM tank): the empty item can be prepared (03 §4).
         ItemIds = ActiveCatalog.Interventions.SelectMany(i => i.ItemIds.Concat(i.RequiredContent.Values.SelectMany(v => v))).ToHashSet();
         itemClasses = ItemIds.ToDictionary(id => id, id => ActiveCatalog.Interventions.Any(i => i.Supply == SupplyClass.Lifesaving

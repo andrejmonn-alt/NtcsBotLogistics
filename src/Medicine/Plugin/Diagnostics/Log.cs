@@ -1,4 +1,5 @@
 using Barotrauma.Plugins;
+using Barotrauma;
 using NtcsBotAi.Core;
 using Microsoft.Xna.Framework;
 
@@ -26,6 +27,16 @@ internal static class Log
     internal static void Info(string area, string message) => Write(area, message, null);
 
     internal static void Warn(string area, string message) => Write(area, message, Color.Orange);
+
+    /// <summary>
+    /// What the vanilla game lacks of Neurotrauma (its items and afflictions) is no fault there: only into the log file. With
+    /// Neurotrauma on, a warning in the console as before.
+    /// </summary>
+    internal static void WarnMissing(string area, string message)
+    {
+        if (Barotrauma.ItemPrefab.Prefabs.ContainsKey("surgerysaw".ToIdentifier())) Warn(area, message);
+        else NtcsLogistics.NtcsLogisticsPlugin.FileLog(NtcsLogistics.NtcsLogisticsPlugin.MedicLogPath, $"[ИИ медика] [{area}] {message}");
+    }
 
     internal static void Error(string area, string message, Exception? ex = null)
     {

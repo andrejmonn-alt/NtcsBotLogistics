@@ -168,6 +168,8 @@ internal static class Ustav
     /// </summary>
     internal static bool Hurt(Character attacker, AttackResult result)
     {
+        // The game's own amputation (a bone saw in the health window) is treatment, though the game deals it as wounds.
+        if (Amputation.By(attacker)) return false;
         // A medical item in hand excuses only when no weapon is held: a knife in one hand and a bandage in the other is still a knife.
         static bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier());
         var weapon = attacker.HeldItems.Any(i => !Medical(i) && (i.Prefab.Category.HasFlag(MapEntityCategory.Weapon)
