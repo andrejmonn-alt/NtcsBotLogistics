@@ -75,7 +75,16 @@ internal static class Guard
         for (int i = 0; i < turrets.Count; i++)
         {
             var item = turrets[i].Item;
-            if (!item.Removed && Explosive(item)) tubes.Add(item);
+            if (item.Removed || !Explosive(item)) continue;
+            // The Legat's torpedo tube is always the bots' (the nuclear torpedoes stay ignored, and a nuclear round in the tube closes it).
+            if (FreeTube(sub, item))
+            {
+                if (!nuked.Contains(item))
+                    foreach (var c in item.GetConnectedComponents<Controller>(recursive: true).Select(c => c.Item).Prepend(item))
+                        if (ignored.Remove(c)) c.OrderedToBeIgnored = false;
+                continue;
+            }
+            tubes.Add(item);
         }
         NukeTurrets(turrets, print);
         if (tubes.Count == 0) return;
@@ -104,6 +113,9 @@ internal static class Guard
         print(allowed ? "СБ: крупная цель на дистанции — торпеды и ракеты разрешены" : "СБ: торпеды, ракеты и глубинные бомбы закрыты для ботов (цель мелкая или у самого корпуса)", Color.Orange);
     }
 
+    /// <summary>A torpedo tube of the Legat: not closed by the distance rule.</summary>
+    internal static bool FreeTube(Submarine sub, Item tube) => Hydrophone.IsLegat(sub) && tube.Prefab.Identifier.Value.Contains("torpedo", StringComparison.OrdinalIgnoreCase);
+
     private static readonly HashSet<Item> nuked = new();
 
     /// <summary>
@@ -131,7 +143,7 @@ internal static class Guard
                     if (bot.SelectedItem is { } at && controls.Contains(at)) bot.SelectedItem = null;
                 print($"СБ: «{item.Name}» заряжен ядерным снарядом — ботам за него нельзя", Color.Orange);
             }
-            else if (nuked.Remove(item) && !(Explosive(item) && torpedoesAllowed != true))
+            else if (nuked.Remove(item) && !(Explosive(item) && torpedoesAllowed != true && !(item.Submarine is { } ts && FreeTube(ts, item))))
             {
                 foreach (var c in controls) if (ignored.Remove(c)) c.OrderedToBeIgnored = false;
                 print($"СБ: «{item.Name}» — ядерного снаряда в очереди нет, орудие снова у ботов", null);

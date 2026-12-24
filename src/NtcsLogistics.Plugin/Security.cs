@@ -469,8 +469,10 @@ internal static class Security
         {
             var ready = post.Guns.Where(g => !g.Item.Removed && g.Item.Condition > 0 && !g.Item.IgnoreByAI(bot)).ToList();
             if (ready.Count == 0) return null;
+            // A big creature 30 m off and more: the tube first (the Legat's torpedo); else the plain gun.
+            var big = threat is not null && threat.AnimController.Mass >= 300 && Mechanic.DistanceToHull(sub, threat.WorldPosition) >= 3000;
             return ready.OrderBy(g => threat is not null && g.Turret.IsWithinAimingRadius(threat.WorldPosition) ? 0 : 1)
-                .ThenBy(g => Guard.Explosive(g.Item) ? 1 : 0).First();
+                .ThenBy(g => Guard.Explosive(g.Item) == big ? 0 : 1).First();
         }
         bool Aims(SecurityTeam.Post p, Character bot, Character? threat) =>
             threat is not null && Gun(p, bot, threat) is { } g && g.Turret.IsWithinAimingRadius(threat.WorldPosition);
