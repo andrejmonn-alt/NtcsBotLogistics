@@ -50,8 +50,14 @@ internal static class Storm
         .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, from.WorldPosition))
         .FirstOrDefault();
 
+    // Medics stay aboard and treat: round 5 sent all of them into the storm (02:01:28) — "busy with StormObjective" — and three of
+    // the wounded died on the table a minute after it ended, the chief medic one of them. A fighter badly hurt drops out too, so
+    // the medics can reach him (the veto "patient in combat" held them off for minutes).
     private static IEnumerable<Character> Fighters() => Character.CharacterList
-        .Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.Removed && !c.IsIncapacitated && c.IsOurCrew());
+        .Where(c => c.IsBot && c.IsHuman && !c.IsDead && !c.Removed && !c.IsIncapacitated && c.IsOurCrew()
+            && !NtcsBotAi.DutyReader.IsMedic(c) && !Hurt(c));
+
+    internal static bool Hurt(Character c) => c.HealthPercentage < 60 || c.Bleeding > 15;
 
     /// <summary>A player put an item into the captain bot's inventory.</summary>
     internal static void OnHandover(Character giver, Character captain, Item item)
@@ -126,6 +132,10 @@ internal static class Storm
         var fighters = Fighters().ToList();
         if (fighters.Count == 0) { Stop("бойцов не осталось"); return; }
 
+        // Medics and the badly hurt off the storm (they may have been in it before).
+        foreach (var bot in Character.CharacterList.Where(c => c.IsBot && c.IsOurCrew() && !fighters.Contains(c)))
+            if (bot.AIController is HumanAIController quit && quit.ObjectiveManager.Objectives.RemoveAll(o => o is StormObjective) > 0)
+                log($"штурм: {bot.Name} выходит из боя — {(Hurt(bot) ? "ранен, к медикам" : "медик, остаётся лечить")}", null);
         foreach (var bot in fighters)
         {
             if (issued.Add(bot)) Arm(bot);
@@ -147,8 +157,8 @@ internal static class Storm
         bool Stored(Item i) => !i.Removed && i.GetRootInventoryOwner() is not Character && (i.Submarine ?? i.GetRootInventoryOwner()?.Submarine) is { } s
             && (s == sub || sub.DockedTo.Contains(s) && s.Info.Type == SubmarineType.Player);
         bool Medical(Item i) => i.Prefab.Category.HasFlag(MapEntityCategory.Medical) || i.HasTag("medical".ToIdentifier());
-        var has = inv.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null && !Medical(i), recursive: true);
-        var gun = has ?? Item.ItemList.Where(i => Stored(i) && !Medical(i) && i.HasTag("weapon".ToIdentifier())
+        var has = inv.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null && !Medical(i) && !Blasts.Forbidden(i), recursive: true);
+        var gun = has ?? Item.ItemList.Where(i => Stored(i) && !Medical(i) && !Blasts.Forbidden(i) && i.HasTag("weapon".ToIdentifier())
                 && i.GetComponent<Barotrauma.Items.Components.Holdable>() is not null && i.GetComponent<Barotrauma.Items.Components.Turret>() is null)
             .OrderBy(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null ? 0 : 1)
             .ThenByDescending(i => i.Prefab.DefaultPrice?.Price ?? 0).FirstOrDefault();
@@ -162,7 +172,8 @@ internal static class Storm
         if (gun.GetComponent<Barotrauma.Items.Components.ItemContainer>() is { } magazine)
         {
             var want = Math.Max(1, magazine.Capacity * magazine.MaxStackSize) * 2;
-            foreach (var ammo in Item.ItemList.Where(i => Stored(i) && magazine.CanBeContained(i)).Take(want).ToList())
+            foreach (var ammo in Item.ItemList.Where(i => Stored(i) && magazine.CanBeContained(i) && !Blasts.BlastAmmo(i.Prefab)
+                         && i.GetComponent<Barotrauma.Items.Components.LightComponent>() is null).Take(want).ToList())
                 if (inv.TryPutItem(ammo, bot, CharacterInventory.AnySlot)) rounds++;
         }
         log($"штурм: {bot.Name} получил «{gun.Name}»{(rounds > 0 ? $" и патронов: {rounds}" : "")}", null);
@@ -199,7 +210,7 @@ internal sealed class StormObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted || !Storm.Active ? 0 : StormPriority;
+        Priority = Abandon || IsCompleted || !Storm.Active || Storm.Hurt(character) ? 0 : StormPriority;
         return Priority;
     }
 

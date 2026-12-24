@@ -61,7 +61,7 @@ internal static class Guard
     private static void Torpedoes(Submarine sub, Action<string, Color?> print)
     {
         foreach (var t in Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && !i.OrderedToBeIgnored
-                     && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity" or "nucleardepthcharge" or "40mmnuke"))
+                     && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity" or "nucleardepthcharge" or "40mmnuke" or "nuclearshell" or "nuclearshellcheap"))
         {
             t.OrderedToBeIgnored = true;
             ignored.Add(t);

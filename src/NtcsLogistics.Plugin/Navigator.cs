@@ -296,7 +296,8 @@ internal static class Navigator
             if (prey is not null)
             {
                 var away = Vector2.Distance(prey.WorldPosition, sub.WorldPosition) - sub.Borders.Width / 2f;
-                if (away < 4500 || !Clear(sub, prey.WorldPosition))
+                // Hold within 45 m, chase again only past 60 m: no flipping between the two at the edge.
+                if (away < (mode == "point-hold" ? 6000 : 4500) || !Clear(sub, prey.WorldPosition))
                     return ("point-hold", mode == "point-hold" && target is { } here ? here : sub.WorldPosition, next.Label);
                 // The prey moves: the point follows it only when it has gone 15 m from the last one (no re-announcing every tick).
                 var chase = target is { } last && mode == "point-close" && Vector2.Distance(last, prey.WorldPosition) < 1500 ? last : prey.WorldPosition;
@@ -379,6 +380,13 @@ internal static class Navigator
                 isNewOrder: true, speak: false, force: true);
         }
         if (!changed) return;
+        // A new point for the same task (the prey moved): steer to it without a word. Round 5: «схожу с прохода» 64 times in
+        // ten minutes, every 4 s, as the shrimp swam about.
+        if (wanted == mode && label == targetLabel)
+        {
+            target = point;
+            return;
+        }
 
         var line = wanted switch
         {

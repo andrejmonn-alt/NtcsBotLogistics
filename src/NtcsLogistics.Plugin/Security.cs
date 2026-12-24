@@ -628,10 +628,15 @@ internal static class Security
             foreach (var gun in person.Inventory.FindAllItems(i => i.GetComponent<RangedWeapon>() is not null && i.OwnInventory is not null, recursive: true))
             {
                 if (gun.GetComponent<ItemContainer>() is not { } magazine) continue;
+                // A bot's blast gun is taken off him (Blasts); and only rounds count — the grenade launcher's flashlight slot bought
+                // three flashlights as "ammunition" (round 5, 02:01:22).
+                if (person.IsBot && Blasts.BlastGun(gun)) continue;
+                bool Round(ItemPrefab p) => magazine.CanBeContained(p) && IsRound(p) && !(person.IsBot && Blasts.BlastAmmo(p));
+                if (!ItemPrefab.Prefabs.Any(Round)) continue;
                 var want = Math.Max(1, magazine.Capacity * magazine.MaxStackSize) * HandLoads;
-                var have = person.Inventory.FindAllItems(i => i != gun && magazine.CanBeContained(i.Prefab), recursive: true).Count;
+                var have = person.Inventory.FindAllItems(i => i != gun && Round(i.Prefab), recursive: true).Count;
                 if (have >= want) continue;
-                var bought = Shop.Buy(campaign, p => magazine.CanBeContained(p), want - have, urgent: have == 0,
+                var bought = Shop.Buy(campaign, Round, want - have, urgent: have == 0,
                     p => Entity.Spawner?.AddItemToSpawnQueue(p, person.Inventory), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
                 if (bought is { Count: > 0 } b)
                 {
@@ -642,6 +647,17 @@ internal static class Security
                     yield return $"стоянка, оружие: {person.Name} — к «{gun.Name}» нужно ещё {want - have}, но в Фонде обороны не хватает ({Defense.Fund} мк)";
             }
         }
+    }
+
+    private static readonly Dictionary<ItemPrefab, bool> rounds = new();
+
+    /// <summary>Something a gun fires (it has a projectile part): not a flashlight or a scope that also fits in the gun.</summary>
+    private static bool IsRound(ItemPrefab p)
+    {
+        if (rounds.TryGetValue(p, out var r)) return r;
+        r = p.ConfigElement?.Descendants().Any(e => e.Name.LocalName.Equals("Projectile", StringComparison.OrdinalIgnoreCase)) == true;
+        rounds[p] = r;
+        return r;
     }
 
     /// <summary>What was bought at this stop, for one short line in chat (in multiplayer the console is on the server).</summary>

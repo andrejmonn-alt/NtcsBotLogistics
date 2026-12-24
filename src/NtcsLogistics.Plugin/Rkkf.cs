@@ -432,6 +432,7 @@ internal static class Rkkf
         }
         if (active is not null)
         {
+            active.WatchDeaths();
             active.Update(deltaTime);
             active.Doorman();
             Executions.Update(deltaTime, active, active is PatrolVisit p ? p.Faction : "rkkf", print);
@@ -598,6 +599,7 @@ internal static class Rkkf
         };
         if (visit is null) return $"РККФ: поведение для «{mission.Prefab.Identifier}» ещё не написано";
         if (!visit.Start()) return $"РККФ: «{visit.Name}» не удалось вывести на уровень — {visit.Failure}";
+        visit.Revive();
         active = visit;
         visitedThisRound = true;
         // Firing on it from our sub costs us with its faction (as a crew, not a person).
@@ -697,6 +699,42 @@ internal static class Rkkf
 /// <summary>One RKKF sub in play: brought into the level, run, and hidden again when it has left.</summary>
 internal abstract class RkkfVisit
 {
+    private readonly HashSet<Character> deathLogged = new();
+
+    /// <summary>
+    /// Why the visitors die: each death once, with the cause and the room's water and air. The Kapsul-56B crew died 24 s after
+    /// coming out (round 5, 02:09:48) with nothing in the log to say why.
+    /// </summary>
+    internal void WatchDeaths()
+    {
+        foreach (var c in Crew)
+        {
+            if (!c.IsDead || !deathLogged.Add(c)) continue;
+            var cause = c.CauseOfDeath is { } d ? $"{d.Type}{(d.Affliction is { } a ? $": {a.Name.Value}" : "")}{(d.Killer is { } k ? $", убийца {k.Name}" : "")}" : "неизвестно";
+            var h = c.CurrentHull;
+            Print($"{Name}: погиб {c.Name} — {cause}; отсек {h?.DisplayName.Value ?? "за бортом"}, вода {(int)(h?.WaterPercentage ?? 100)}%, кислород {(int)(h?.OxygenPercentage ?? 0)}%, глубина {(int)(c.WorldPosition.Y < 0 ? -c.WorldPosition.Y / 100 : 0)} м", Color.Orange);
+        }
+    }
+
+    /// <summary>
+    /// Out of hiding: the rooms full of air and dry, and the crew rid of what the wait above the level may have left in them
+    /// (lack of oxygen, its brain damage), so they do not drop dead as they arrive.
+    /// </summary>
+    internal void Revive()
+    {
+        foreach (var h in Hull.HullList.Where(h => h.Submarine == Sub))
+        {
+            h.OxygenPercentage = 100;
+            if (h.WaterVolume > 0) h.WaterVolume = 0;
+        }
+        foreach (var c in Crew.Where(c => !c.IsDead && !c.Removed))
+        {
+            c.Oxygen = 100;
+            foreach (var id in new[] { "oxygenlow", "hypoxemia", "cerebralhypoxia", "respiratoryarrest", "cardiacarrest", "barotrauma" })
+                c.CharacterHealth.ReduceAfflictionOnAllLimbs(id.ToIdentifier(), 1000);
+        }
+    }
+
     protected readonly SubmarineEncounterMission Mission;
     internal readonly Submarine Sub;
     internal readonly Action<string, Color?> Print;

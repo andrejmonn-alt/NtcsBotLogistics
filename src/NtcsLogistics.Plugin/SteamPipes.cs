@@ -221,7 +221,10 @@ internal sealed class SteamWeldObjective : AIObjective
             return;
         }
         var toJet = burst.WorldPos - character.WorldPosition;
-        if (toJet.Length() > 160)
+        // On foot only the horizontal distance can be closed: a pipe under the ceiling stayed 2 m above him, the old check
+        // (160 px straight-line) never passed, and he stood under it for 150 s without lighting the torch (round 5, 02:12–02:15).
+        var far = character.InWater || character.CurrentHull != burst.Hull ? toJet.Length() > 160 : Math.Abs(toJet.X) > 70;
+        if (far)
         {
             if (burst.Hull is { } hull && character.CurrentHull != hull)
             {

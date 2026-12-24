@@ -98,7 +98,8 @@ internal static class Inspection
     /// <summary>Takes away everything forbidden in the room: lying there, in its containers, on the people in it.</summary>
     internal static void Search(Character guard, Hull room)
     {
-        var found = Item.ItemList.Where(i => !i.Removed && Forbidden(i)
+        // Never out of the running reactor: a sub without fuel at 1500 m is a dead sub (stolen or not, the rods stay in it).
+        var found = Item.ItemList.Where(i => !i.Removed && Forbidden(i) && i.Container?.GetComponent<Barotrauma.Items.Components.Reactor>() is null
                 && (i.CurrentHull == room || i.GetRootInventoryOwner() is Character owner && owner.CurrentHull == room
                     || i.GetRootInventoryOwner() is Item box && box.CurrentHull == room))
             .ToList();
