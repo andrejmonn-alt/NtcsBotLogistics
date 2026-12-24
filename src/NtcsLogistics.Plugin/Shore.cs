@@ -224,7 +224,7 @@ internal static class Shore
     private static List<(Character, string)> Scene(string[] lines, Character a, Character b) =>
         lines.Select((l, i) => (i % 2 == 0 ? a : b, l)).ToList();
 
-    private static bool StolenThisStop() => Item.ItemList.Any(i => i.StolenDuringRound && !i.Removed);
+    private static bool StolenThisStop() => Item.ItemList.Any(i => !i.Removed && Inspection.Forbidden(i));
 
     private static void CrewWithResident(Character ours, Character local, Action<string, Color?> print)
     {
