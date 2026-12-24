@@ -21,6 +21,44 @@ internal static class Ladders
     {
         watch.Clear();
         reported.Clear();
+        foreach (var d in kept.Keys.ToList()) KeepOpen(d, false);
+        kept.Clear();
+    }
+
+    // ---- hatches over a man carrying another ----
+
+    /// <summary>Hatches held open for a carrier, and when one was last near.</summary>
+    private static readonly Dictionary<Barotrauma.Items.Components.Door, double> kept = new();
+    private static readonly System.Reflection.MethodInfo? keepOpenSetter =
+        typeof(Barotrauma.Items.Components.Door).GetProperty("BotsShouldKeepOpen")?.GetSetMethod(true);
+
+    private static void KeepOpen(Barotrauma.Items.Components.Door door, bool on)
+    {
+        try { keepOpenSetter?.Invoke(door, new object[] { on }); }
+        catch { /* the game changed: nothing held */ }
+    }
+
+    /// <summary>
+    /// A bot carrying someone up or down a ladder: the hatches within 3 m of him stay open until he is through. The game's bots shut a
+    /// hatch behind them as soon as their own body is past it — on the patient's legs, and both hang under it (Corinne Suarez,
+    /// Legat-3, twice in a minute at the trauma room's hatch). Given back 3 s after the last carrier leaves.
+    /// </summary>
+    private static void Carriers(double now)
+    {
+        foreach (var c in Character.CharacterList)
+        {
+            if (!c.IsBot || c.IsDead || c.SelectedCharacter is null || !c.IsClimbing || c.Submarine is null) continue;
+            foreach (var item in Item.ItemList)
+            {
+                if (item.Submarine != c.Submarine || item.GetComponent<Barotrauma.Items.Components.Door>() is not { LinkedGap: { IsHorizontal: false } } door) continue;
+                if (Math.Abs(item.WorldPosition.X - c.WorldPosition.X) > 150 || Math.Abs(item.WorldPosition.Y - c.WorldPosition.Y) > 300) continue;
+                if (!kept.ContainsKey(door)) KeepOpen(door, true);
+                kept[door] = now;
+                if (!door.IsOpen && !door.IsBroken && !door.IsStuck) door.TrySetState(true, isNetworkMessage: false, sendNetworkMessage: true);
+            }
+        }
+        foreach (var (door, at) in kept.ToList())
+            if (now - at > 3 || door.Item.Removed) { KeepOpen(door, false); kept.Remove(door); }
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -29,6 +67,7 @@ internal static class Ladders
         if (timer > 0) return;
         timer = Interval;
         var now = Timing.TotalTime;
+        Carriers(now);
         foreach (var c in Character.CharacterList)
         {
             if (!c.IsBot || c.IsDead || c.IsIncapacitated || !c.IsOurCrew() || !c.IsClimbing || c.AIController is not HumanAIController ai
