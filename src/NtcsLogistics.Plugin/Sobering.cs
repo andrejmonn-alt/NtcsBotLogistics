@@ -71,7 +71,7 @@ internal static class Sobering
             if (Security.Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.OfType<DrunkArrestObjective>().Any(o => o.Target == drunk)))
                 continue;
             var officer = Security.Bots().Where(b => b != drunk && !b.IsIncapacitated && b.HasBothHands)
-                .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
+                .OrderBy(SecurityTeam.GuardRank).ThenBy(b => Vector2.DistanceSquared(b.WorldPosition, drunk.WorldPosition)).FirstOrDefault();
             if (officer?.AIController is not HumanAIController ai) continue;
             ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, drunk, print, "пьян на службе", sedate: true, counts: false));
             Esteem.Deed(drunk, -4, "drunk", "напился на вахте", everyone: true, cap: 8);
@@ -113,7 +113,7 @@ internal static class Sobering
             if (Security.Bots().Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.OfType<DrunkArrestObjective>().Any(o => o.Target == attacker)))
             { assaults.Remove(id); continue; }
             var officer = Security.Bots().Where(b => b != attacker && !b.IsIncapacitated && b.HasBothHands)
-                .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
+                .OrderBy(SecurityTeam.GuardRank).ThenBy(b => Vector2.DistanceSquared(b.WorldPosition, attacker.WorldPosition)).FirstOrDefault();
             if (officer?.AIController is not HumanAIController ai) continue;
             assaults.Remove(id);
             ai.ObjectiveManager.AddObjective(new DrunkArrestObjective(officer, ai.ObjectiveManager, attacker, print, $"напал на нашего — {victimName}", sedate: false));

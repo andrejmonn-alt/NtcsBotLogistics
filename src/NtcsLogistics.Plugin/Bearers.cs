@@ -55,10 +55,17 @@ internal static class Bearers
         var bag = Census.CountOwnSub(["bodybag"])?.Count("bodybag") > 0;
         foreach (var body in bodies.OrderBy(b => deadSince[b]))
         {
-            var bearer = bearers.OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, body.WorldPosition)).FirstOrDefault();
-            if (bearer?.AIController is not HumanAIController ai) return;
-            var room = Brig.Room() ?? Logistics.FindMedbay(bearer);
-            if (room is null || room.WaterPercentage >= 30 || room.FireSources.Count > 0) return;
+            // The morgue for one whose card opens the doors on the way; else the medical bay; else nobody of them.
+            var morgue = Brig.Room();
+            Hull? room = null;
+            Character? bearer = null;
+            foreach (var b in bearers.OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, body.WorldPosition)))
+            {
+                if (morgue is not null && Access.CanReach(b, morgue) && Access.CanReach(b, body.CurrentHull)) { bearer = b; room = morgue; break; }
+                if (Logistics.FindMedbay(b) is { } bay && Access.CanReach(b, bay) && Access.CanReach(b, body.CurrentHull)) { bearer = b; room = bay; break; }
+            }
+            if (bearer?.AIController is not HumanAIController ai || room is null) continue;
+            if (room.WaterPercentage >= 30 || room.FireSources.Count > 0) return;
             if (!CorpseObjective.NeedsCare(body, room, bag)) continue;
             ai.ObjectiveManager.AddObjective(new CorpseObjective(bearer, ai.ObjectiveManager, body, room, m => print(m, Color.LightBlue)));
             print($"тела: {bearer.Name} несёт {body.Name} в {(room == Brig.Room() ? "морг" : "медотсек")} — медики заняты живыми", Color.LightBlue);

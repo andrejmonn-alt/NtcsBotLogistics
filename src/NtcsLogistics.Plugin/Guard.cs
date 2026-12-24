@@ -246,7 +246,9 @@ internal static class Guard
         var caps = Item.ItemList.Where(i => i.Submarine == sub && !i.Removed && i.Prefab.Identifier.Value.Contains("supercapacitor")
                 && i.GetComponent<PowerContainer>() is not null && i.ConditionPercentage < 70 && !repairing.Contains(i))
             .OrderBy(i => i.ConditionPercentage).ToList();
-        foreach (var bot in bots.Where(b => !gunners.Contains(b) && !Engaged(b)))
+        // Only the guard (or anyone off the guns where there is no guard) — not the hydrophone operator at his sonar.
+        foreach (var bot in bots.Where(b => !gunners.Contains(b) && !Engaged(b) && SecurityTeam.Of(b) != SbRole.Hydro
+                     && (SecurityTeam.Of(b) is SbRole.Guard or SbRole.All || !SecurityTeam.HasGuard())))
         {
             if (caps.Count == 0) break;
             if (bot.AIController is not HumanAIController ai || ai.ObjectiveManager.Objectives.Any(o => o is AIObjectiveRepairItem)) continue;

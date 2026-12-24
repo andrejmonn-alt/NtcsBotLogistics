@@ -115,9 +115,23 @@ internal static class Hydrophone
     {
         var bots = Security.Bots().Where(b => b.Submarine == sub && Life.Able(b)).ToList();
         var current = bots.FirstOrDefault(b => b.ID == operatorId);
+        // The watch bill names the operator (SecurityTeam): a gunner or a guard sitting at the sonar gives it up to him.
+        var named = SecurityTeam.HydroOperator() is { } h && bots.Contains(h) ? h : null;
+        if (named is not null && current is not null && current != named && current.AIController is HumanAIController was)
+        {
+            was.ObjectiveManager.Objectives.RemoveAll(o => o is HydrophoneObjective);
+            current = null;
+        }
+        // Duties dealt and nobody named for the sonar (two officers: both at the guns): no post.
+        if (named is null && SecurityTeam.Dealt)
+        {
+            if (current?.AIController is HumanAIController off) off.ObjectiveManager.Objectives.RemoveAll(o => o is HydrophoneObjective);
+            operatorId = 0;
+            return null;
+        }
         if (current?.AIController is HumanAIController cai && cai.ObjectiveManager.Objectives.OfType<HydrophoneObjective>().Any(o => !o.Abandon && !o.IsCompleted))
             return current;
-        var pick = current ?? bots.Where(b => b.AIController is HumanAIController a
+        var pick = current ?? named ?? bots.Where(b => b.AIController is HumanAIController a
                 && !a.ObjectiveManager.Objectives.Any(o => o is DrunkArrestObjective or RescueObjective or AIObjectiveCombat))
             .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, station.WorldPosition)).FirstOrDefault();
         if (pick?.AIController is not HumanAIController ai) return null;
