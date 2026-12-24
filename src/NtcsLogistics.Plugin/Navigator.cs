@@ -142,6 +142,7 @@ internal static class Navigator
         if (Character.CharacterList.Any(c => !c.IsBot && !c.IsDead && c.SelectedItem == steering.Item)) return;
         if (nav.CurrentOrders is { } orders && orders.Any(o => o.Identifier != "dismissed" && o.Identifier != "steer")) return;
 
+        atHelm = Character.CharacterList.Any(c => !c.IsDead && c.SelectedItem == steering.Item);
         var (wanted, point, label) = Decide(sub);
         // A creature at the hull and no gun can reach it: turn the sub so that one can (a point for the autopilot, kept 20 s).
         if (wanted != "hold" && mode != "docking" && Maneuver(nav, steering, sub, print)) return;
@@ -159,6 +160,8 @@ internal static class Navigator
     }
 
     private static double idleSince = double.MaxValue;
+    private static double modeSince;
+    private static bool atHelm;
 
     /// <summary>
     /// The steer order given, and he stands idle away from the helm: the order is given afresh (dismissed first, so the game builds a
@@ -172,7 +175,7 @@ internal static class Navigator
         if (!idle) { idleSince = double.MaxValue; return; }
         var now = Timing.TotalTime;
         if (idleSince == double.MaxValue) { idleSince = now; return; }
-        if (now - idleSince < 8) return;
+        if (now - idleSince < 15) return;
         idleSince = now;
         if (nav.CurrentOrders?.FirstOrDefault(o => o.Identifier == "steer") is not { } order) return;
         nav.SetOrder(order.GetDismissal(), isNewOrder: true, speak: false, force: true);
@@ -332,14 +335,19 @@ internal static class Navigator
 
         // Holding at a point: stay while a label is still there.
         // (Not for a monster to kill: there the creatures, not the marker, decide — below.)
-        if (mode == "point-hold" && target is { } held && points.Any(p => !p.Standoff && Vector2.Distance(p.Pos, held) < 1500)) return ("point-hold", held, targetLabel);
+        // A hold far from the point (150 m+, the way in was not found) is tried again after a minute along the passages.
+        if (mode == "point-hold" && target is { } held && points.Any(p => !p.Standoff && Vector2.Distance(p.Pos, held) < 1500)
+            && !(Vector2.Distance(held, sub.WorldPosition) > 15000 && Timing.TotalTime - modeSince > 60))
+            return ("point-hold", held, targetLabel);
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
         // Closing in: keep to the point chosen (with several labels — mines — the nearest kept changing, and he re-announced it every 4 s).
         if (mode == "point-close" && target is { } chosen && points.Where(p => Vector2.Distance(p.Pos, chosen) < 1500).FirstOrDefault() is { Label: not null } same)
             next = same;
         var dist = Vector2.Distance(next.Pos, sub.WorldPosition);
-        stuckSeconds = sub.Velocity.Length() < 0.3f ? stuckSeconds + Interval : 0;
+        // Stopped counts only while someone stands at the helm: at the start of round 9 the navigator was still walking to it, the sub
+        // stood, and 12 s later he gave up on «Цель» 765 m off — «ближе не пройти» — and held there for good.
+        stuckSeconds = sub.Velocity.Length() < 0.3f && atHelm ? stuckSeconds + Interval : 0;
         // A monster to kill: not the mission's marker but the creatures themselves. Within 45 m of the nearest one — hold and let the
         // guns work (the maneuver turns the hull for them); further — close in on it slowly. Holding 35 m from the marker, the Legat
         // stood 20 minutes while the barracudas it was sent for circled 130 m away out of every gun's reach (Legat-3, 01:08–01:28).
@@ -389,6 +397,8 @@ internal static class Navigator
         if (Vector2.Distance(OnMainPath(next.Pos), sub.WorldPosition) < 5000 || (mode == "point-go" && stuckSeconds > 10))
         {
             stuckSeconds = 0;   // a fresh count for getting wedged on the way in
+            // Far off with rock between: on along the passages (the autopilot's path goes round), not a hold 765 m short.
+            if (!next.Standoff && !Clear(sub, next.Pos) && dist > 15000) return ("point-go", next.Pos, next.Label);
             if (next.Standoff || !Clear(sub, next.Pos)) return ("point-hold", next.Pos, next.Label);
             return ("point-close", next.Pos, next.Label);
         }
@@ -470,6 +480,7 @@ internal static class Navigator
         nav.Report(line, identifier: "ntcslogistics.nav".ToIdentifier(), minDurationBetweenSimilar: 1);
         print($"{nav.Name}, штурман: {line}", Color.LightBlue);
         mode = wanted;
+        modeSince = Timing.TotalTime;
         target = point;
         targetLabel = label;
         stuckSeconds = 0;
