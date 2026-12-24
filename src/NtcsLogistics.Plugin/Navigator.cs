@@ -112,6 +112,7 @@ internal static class Navigator
         target = null;
         helm = 0;
         stuckSeconds = 0;
+        idleSince = double.MaxValue;
         reported.Clear();
     }
 
@@ -153,7 +154,31 @@ internal static class Navigator
         }
         if (wanted != "destination") Docking.Reset();
         Apply(nav, steering, sub, wanted, point, label, print);
+        Nudge(nav, steering, print);
         Status(nav, steering, sub, print);
+    }
+
+    private static double idleSince = double.MaxValue;
+
+    /// <summary>
+    /// The steer order given, and he stands idle away from the helm: the order is given afresh (dismissed first, so the game builds a
+    /// new objective for it). Round 8: «за штурвалом никого (… — idle)» for a minute and a half from the start, the order in his list
+    /// all the while; the autopilot drove the sub without him.
+    /// </summary>
+    private static void Nudge(Character nav, Steering steering, Action<string, Color?> print)
+    {
+        var idle = nav.SelectedItem != steering.Item && nav.AIController is HumanAIController ai
+            && ai.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle;
+        if (!idle) { idleSince = double.MaxValue; return; }
+        var now = Timing.TotalTime;
+        if (idleSince == double.MaxValue) { idleSince = now; return; }
+        if (now - idleSince < 8) return;
+        idleSince = now;
+        if (nav.CurrentOrders?.FirstOrDefault(o => o.Identifier == "steer") is not { } order) return;
+        nav.SetOrder(order.GetDismissal(), isNewOrder: true, speak: false, force: true);
+        nav.SetOrder(new Order(order.Prefab, order.Option, steering.Item, steering).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
+            isNewOrder: true, speak: false, force: true);
+        print($"штурман: {nav.Name} стоял без дела, штурвал свободен — приказ «к штурвалу» отдан заново", Color.LightBlue);
     }
 
     private static double statusAt;
@@ -435,6 +460,8 @@ internal static class Navigator
         var line = wanted switch
         {
             "point-go" => $"Идём к точке задания «{label}», {(int)(Vector2.Distance(point!.Value, sub.WorldPosition) / 100)} м.",
+            "point-hold" when point is { } h && Vector2.Distance(h, sub.WorldPosition) > Arrive + 1500
+                => $"До точки «{label}» {(int)(Vector2.Distance(h, sub.WorldPosition) / 100)} м, ближе лодке не пройти — держу позицию здесь.",
             "point-hold" => $"На точке «{label}». Держу позицию, пока задание там не выполнено.",
             "point-close" => $"У точки «{label}»: схожу с прохода, подхожу ближе малым ходом.",
             "destination" => mode is "point-hold" or "point-go" ? "Точек заданий больше нет — идём к пункту назначения." : "Идём к пункту назначения.",
