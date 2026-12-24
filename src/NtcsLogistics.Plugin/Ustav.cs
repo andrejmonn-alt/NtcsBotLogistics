@@ -67,10 +67,16 @@ internal static class Ustav
         float minDurationBetweenSimilar = 0)
     {
         var ch = channel ?? ChannelOf(c);
-        // Someone not of our crew (an RKKF sub's mechanic on a mining trip): marked as such, so nobody takes him for one of ours.
-        var who = c.IsOurCrew() ? $"{Title(c)} {c.Name}" : $"РККФ, {Title(c).ToLowerInvariant()} {c.Name}";
+        // Someone not of our crew (an RKKF sub's mechanic on a mining trip): marked with whose he is, so nobody takes him for one of ours.
+        var who = c.IsOurCrew() ? $"{Title(c)} {c.Name}" : $"{Whose(c)}, {Title(c).ToLowerInvariant()} {c.Name}";
         return Radio(c, $"[К{(int)ch}] {who}: {text}", (int)ch, delay, identifier, minDurationBetweenSimilar);
     }
+
+    /// <summary>Whose man a stranger is: the visiting sub's side, the RKKF by his own type, the station, or simply another crew.</summary>
+    private static string Whose(Character c) =>
+        Rkkf.Active is { } visit && visit.Crew.Contains(c) ? visit is PatrolVisit p ? $"патруль {p.Of}" : "РККФ"
+        : (c.Info?.HumanPrefabIds.NpcIdentifier.Value ?? "").Contains("rkkf", StringComparison.OrdinalIgnoreCase) ? "РККФ"
+        : c.TeamID == CharacterTeamType.FriendlyNPC ? "станция" : "чужой экипаж";
 
     private static readonly Dictionary<(ushort, Identifier), double> lastSaid = new();
 

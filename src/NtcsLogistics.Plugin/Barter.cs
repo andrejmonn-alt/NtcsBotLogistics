@@ -510,7 +510,7 @@ internal static class Barter
     private static readonly string[] AfterBlow = ["Вот тебе и мена.", "Ещё раз сунешься — получишь больше.", "Запомни, {0}.", "Заслужил."];
 }
 
-/// <summary>Takes one small thing from an outpost container where nobody of the outpost sees, quietly, and goes on.</summary>
+/// <summary>Takes one small thing from an outpost container where nobody of the outpost sees, quietly, then carries it aboard (<see cref="Collective.CarryHome"/>).</summary>
 internal sealed class PilferObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics pilfer".ToIdentifier();
@@ -557,6 +557,7 @@ internal sealed class PilferObjective : AIObjective
             Rkkf.Log($"мена: {character.Name} тихо прихватил на станции «{item.Name}»", null);
             Barter.Acquired(character, item);
             Barter.Row(character, character.WorldPosition, item.Name);
+            Collective.CarryHome(character, item);
         }
         IsCompleted = true;
     }

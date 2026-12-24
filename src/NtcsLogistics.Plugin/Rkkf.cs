@@ -424,9 +424,8 @@ internal static class Rkkf
             diagnosed = true;
             if (Diagnose() is { } problem)
             {
-                print($"РККФ, диагностика: {problem}", Color.Orange);
-                (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
-                    ?.Speak($"[РККФ, диагностика] {problem}.", identifier: "ntcslogistics.rkkfdiag".ToIdentifier(), minDurationBetweenSimilar: 60);
+                // For the developer, not the crew: the log file only (a bot used to read it out in the chat at every crossing).
+                NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"визиты, диагностика: {problem}");
             }
             else print($"{(PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста", Color.LightBlue);
         }
@@ -439,7 +438,7 @@ internal static class Rkkf
             ReportStatus(deltaTime);
             if (active.Done)
             {
-                (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} ушла с уровня.", channel: Channel.Command,
+                (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — уход с уровня.", channel: Channel.Command,
                     identifier: "ntcslogistics.rkkfgone".ToIdentifier(), minDurationBetweenSimilar: 30);
                 active = null;
             }
@@ -458,11 +457,8 @@ internal static class Rkkf
             visitedThisRound = true;
             return;
         }
-        // It did not come out: say why — on the radio too, since in multiplayer the console that prints it is the server's —
-        // and try again in a minute.
-        print(result, Color.Orange);
-        (Captain.Bot() ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman))
-            ?.Speak($"[РККФ, диагностика] {result}", identifier: "ntcslogistics.rkkfspawnfail".ToIdentifier(), minDurationBetweenSimilar: 120);
+        // It did not come out: why goes to the log file, and another try in a minute.
+        NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"визиты, диагностика: {result}");
         clock = Due - 60;
     }
 
@@ -532,7 +528,7 @@ internal static class Rkkf
         if (statusTimer > 0 || active is null || Submarine.MainSub is not { } us) return;
         statusTimer = 180;
         var dist = (int)(Mechanic.DistanceToHull(us, active.Position) / 100);
-        (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: подлодка РККФ «{active.Name}» — {active.State}, {dist} м от нас.", channel: Channel.Command,
+        (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — {active.State}, {dist} м от нас.", channel: Channel.Command,
             identifier: "ntcslogistics.rkkfstatus".ToIdentifier(), minDurationBetweenSimilar: 60);
     }
 
@@ -752,8 +748,9 @@ internal abstract class RkkfVisit
     /// <summary>The language spoken aboard (drawn once per sub).</summary>
     protected RkkfLanguage Lang => RkkfLang.Of(Sub);
 
-    // deploy.ps1 adds " РККФ" to the copy's own name (so it never clashes with a player's sub of the same name); not shown on the radio.
-    internal string Name => (Sub.Info?.Name ?? Mission.Prefab.Identifier.Value) is var n && n.EndsWith(" РККФ", StringComparison.Ordinal) ? n[..^5] : n;
+    // deploy.ps1 adds " РККФ" (or, for a sub that is not the RKKF's, a hull number: " №7" — content/Rkkf/subs.txt) to the copy's own
+    // name, so it never clashes with a player's sub of the same name; not shown on the radio.
+    internal string Name => System.Text.RegularExpressions.Regex.Replace(Sub.Info?.Name ?? Mission.Prefab.Identifier.Value, " (РККФ|№\\d+)$", "");
     internal Vector2 Position => Sub.WorldPosition;
     internal abstract string State { get; }
     internal abstract bool HoldsUs { get; }

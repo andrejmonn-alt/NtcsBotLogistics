@@ -29,7 +29,7 @@ internal sealed class PatrolVisit : RkkfVisit
     /// <summary>Whose patrol: the Coalition's (its patrol sub) or the separatists' (the Kapsul-56B), from the mission's faction.</summary>
     internal string Faction { get; }
     /// <summary>"Коалиции" / "сепаратистов": whose patrol, in the genitive.</summary>
-    private string Of => Faction == "separatists" ? "сепаратистов" : "Коалиции";
+    internal string Of => Faction == "separatists" ? "сепаратистов" : "Коалиции";
     /// <summary>Its name at the head of a console line.</summary>
     private string Side => Faction == "separatists" ? "Сепаратисты" : "Коалиция";
 
@@ -40,7 +40,16 @@ internal sealed class PatrolVisit : RkkfVisit
 
     protected override bool Rkkfish => false;
     internal override string Who => $"патруль {Of} «{Name}»";
-    internal override string State => phase.ToString();
+    internal override string State => phase switch
+    {
+        Phase.Approach => "идёт к нам",
+        Phase.Hail => "требует остановиться",
+        Phase.Align or Phase.Descend => "заходит на стыковку",
+        Phase.Docked => "досматривает нас",
+        Phase.Hover or Phase.Redock or Phase.Pickup => "ждёт своих людей",
+        Phase.Attack => "атакует нас",
+        _ => "уходит",
+    };
     internal override bool HoldsUs => phase is Phase.Hail or Phase.Align or Phase.Descend or Phase.Docked or Phase.Hover or Phase.Redock or Phase.Pickup;
 
     private double Elapsed => Timing.TotalTime - phaseStart;

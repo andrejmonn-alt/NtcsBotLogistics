@@ -431,7 +431,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         FileLog(LogPath, message);
     }
 
-    private static readonly string LogPath = $"NtcsLogistics_{Side}.log";
+    internal static readonly string LogPath = $"NtcsLogistics_{Side}.log";
     /// <summary>The medic AI's decisions, one line each (NtcsLogistics_Medic_Server.log).</summary>
     internal static readonly string MedicLogPath = $"NtcsLogistics_Medic_{Side}.log";
     private static readonly HashSet<string> started = new();

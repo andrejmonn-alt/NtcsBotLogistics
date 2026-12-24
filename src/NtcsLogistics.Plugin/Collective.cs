@@ -96,6 +96,8 @@ internal static class Collective
         gatherings.Clear();
         worriedFor.Clear();
         avoidedAt.Clear();
+        haul.Clear();
+        offeredAt.Clear();
         Ideology.Reset();
         docked = false;
     }
@@ -143,6 +145,8 @@ internal static class Collective
         mentoredThisStop.Clear();
         bonded.Clear();
         pilferedThisStop.Clear();
+        haul.Clear();
+        offeredAt.Clear();
         foreach (var c in Crew()) served[c.Name] = Served(c) + 1;
         foreach (var c in Crew().Where(Esteem.Respected)) congratulated.Add("r:" + c.Name);
         // Three stops served: one of us, proven or not.
@@ -897,33 +901,99 @@ internal static class Collective
     {
         proposeTimer -= step;
         if (proposeTimer > 0) return;
-        proposeTimer = 180 + random.Next(180);
-        var players = Crew().Where(c => !c.IsBot && Able(c)).ToList();
-        foreach (var b in bots.Where(b => Able(b) && Morale.Free(b)).OrderBy(_ => random.Next()))
+        proposeTimer = 120 + random.Next(120);
+        foreach (var b in bots.Where(b => Able(b) && Aboard(b) && Morale.Free(b)).OrderBy(_ => random.Next()))
+            if (Barter.Offerable(b) is { } item && OfferToPlayer(b, item)) return;
+    }
+
+    /// <summary>On our own sub: stolen things are traded there, not under the noses of the outpost's people.</summary>
+    private static bool Aboard(Character c) => c.Submarine is not null && c.Submarine == Submarine.MainSub;
+
+    /// <summary>When each player was last offered something: two bots do not queue up to one man (45 s apart).</summary>
+    private static readonly Dictionary<ushort, double> offeredAt = new();
+
+    /// <summary>Sends him to a player aboard with an offer; false when there is nobody to offer it to now.</summary>
+    private static bool OfferToPlayer(Character b, Item item)
+    {
+        if (b.AIController is not HumanAIController ai) return false;
+        // Nobody walks up to a man who has just been shooting the crew (it happened: a swap offered to the gunman mid-massacre).
+        var p = Crew().Where(p => !p.IsBot && Able(p) && Aboard(p) && Of(b, p) > -10 && !Security.Violent(p)
+                && (!offeredAt.TryGetValue(p.ID, out var at) || Timing.TotalTime - at > 45))
+            .OrderBy(_ => random.Next()).FirstOrDefault();
+        if (p is null) return false;
+        offeredAt[p.ID] = Timing.TotalTime;
+        var obj = new GatherObjective(b, ai.ObjectiveManager, null, p, priority: 16, maxTime: 60);
+        obj.OnArrive = () =>
         {
-            // Nobody walks up to a man who has just been shooting the crew (it happened: a swap offered to the gunman mid-massacre).
-            var p = players.Where(p => p.Submarine == b.Submarine && Of(b, p) > -10 && !Security.Violent(p)).OrderBy(_ => random.Next()).FirstOrDefault();
-            if (p is null || Barter.Offerable(b) is not { } item || b.AIController is not HumanAIController ai) continue;
-            var obj = new GatherObjective(b, ai.ObjectiveManager, null, p, priority: 16, maxTime: 60);
-            obj.OnArrive = () =>
+            if (item.Removed || item.GetRootInventoryOwner() != b || Security.Violent(p) || p.IsIncapacitated) return;
+            Barter.Propose(b, p, item);
+            obj.ReleaseAt(Timing.TotalTime + 17);   // stands by while he waits
+        };
+        ai.ObjectiveManager.AddObjective(obj);
+        return true;
+    }
+
+    // ---- what was just taken: straight aboard, and there offered
+
+    private sealed class Haul
+    {
+        public Character Bot = null!;
+        public Item Item = null!;
+        public double Until;
+        public int Tries;
+        public GatherObjective? Walk;
+    }
+
+    private static readonly List<Haul> haul = new();
+
+    /// <summary>He has just taken this at the outpost: he brings it aboard at once and offers it there.</summary>
+    internal static void CarryHome(Character bot, Item item) => haul.Add(new Haul { Bot = bot, Item = item, Until = Timing.TotalTime + 600 });
+
+    private static void Hauls(List<Character> bots)
+    {
+        for (var i = haul.Count - 1; i >= 0; i--)
+        {
+            var h = haul[i];
+            var b = h.Bot;
+            // Taken off him (a search, a swap), dead, or ten minutes gone: from here on it is ordinary trade goods.
+            if (b.IsDead || b.Removed || h.Item.Removed || h.Item.GetRootInventoryOwner() != b || Timing.TotalTime > h.Until) { haul.RemoveAt(i); continue; }
+            if (!Able(b) || b.AIController is not HumanAIController ai) continue;
+            if (h.Walk is { } w && !w.Abandon && !w.IsCompleted && ai.ObjectiveManager.Objectives.Contains(w)) continue;   // on his way
+            if (!Aboard(b))
             {
-                if (item.Removed || item.GetRootInventoryOwner() != b || Security.Violent(p) || p.IsIncapacitated) return;
-                Barter.Propose(b, p, item);
-                obj.ReleaseAt(Timing.TotalTime + 17);   // stands by while he waits
-            };
-            ai.ObjectiveManager.AddObjective(obj);
-            return;
+                if (h.Tries >= 4 || Submarine.MainSub is not { } sub) { haul.RemoveAt(i); continue; }
+                // To the room where one of the players is, else to the hall.
+                var room = h.Tries == 0 ? Crew().Where(p => !p.IsBot && Able(p) && Aboard(p) && p.CurrentHull is not null).Select(p => p.CurrentHull).FirstOrDefault() : null;
+                room ??= MeetingHall(sub);
+                if (room is null) { haul.RemoveAt(i); continue; }
+                h.Tries++;
+                var walk = new GatherObjective(b, ai.ObjectiveManager, room, null, priority: 18, maxTime: 150);
+                walk.OnArrive = walk.Finish;
+                h.Walk = walk;
+                ai.ObjectiveManager.AddObjective(walk);
+                if (h.Tries == 1) log($"мена: {b.Name} несёт «{h.Item.Name}» на подлодку", null);
+                continue;
+            }
+            if (!Morale.Free(b)) continue;
+            if (OfferToPlayer(b, h.Item)) { haul.RemoveAt(i); continue; }
+            // No player at hand: one of ours who has something to give in return.
+            if (bots.FirstOrDefault(o => o != b && Able(o) && Aboard(o) && Morale.Free(o) && Barter.HasLoot(o) && Of(b, o) > -10) is not { } mate) continue;
+            var go = new GatherObjective(b, ai.ObjectiveManager, null, mate, priority: 16, maxTime: 60);
+            go.OnArrive = () => { Barter.Swap(b, mate); go.ReleaseAt(Timing.TotalTime + 6); };
+            ai.ObjectiveManager.AddObjective(go);
+            haul.RemoveAt(i);
         }
     }
 
     private static void Swaps(List<Character> bots, bool atStop, float step)
     {
         Stale(step);
+        Hauls(bots);
         Propose(bots, step);
         swapTimer -= step;
         if (swapTimer > 0 || Morale.Busy) return;
         swapTimer = atStop ? 70 + random.Next(60) : 150 + random.Next(120);
-        var free = bots.Where(b => Able(b) && Morale.Free(b)).ToList();
+        var free = bots.Where(b => Able(b) && Aboard(b) && Morale.Free(b)).ToList();
         foreach (var a in free.OrderBy(_ => random.Next()))
         {
             var b = free.Where(o => o != a && Near(o, a, 500)).OrderBy(_ => random.Next()).FirstOrDefault();
@@ -936,6 +1006,7 @@ internal static class Collective
     {
         pilferTimer -= step;
         if (pilferTimer > 0) return;
+        if (Captain.SecondsToDepart is < 400) return;   // the meeting and the way back: no time left to carry it aboard
         pilferTimer = 40 + random.Next(40);
         if (bots.Any(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is PilferObjective))) return;
         var thief = bots.Where(b => Able(b) && Morale.Free(b) && !pilferedThisStop.Contains(b.Name) && b.Inventory is not null && Barter.Willing(b))
