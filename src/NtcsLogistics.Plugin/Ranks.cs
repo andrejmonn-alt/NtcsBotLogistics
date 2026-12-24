@@ -323,7 +323,12 @@ internal static class Ranks
         return titled.Replace(message, "$1 ");
     }
 
-    private static void SpeakPrefix(ref string message) => message = Tidy(message);
+    private static bool SpeakPrefix(Character __instance, ref string message)
+    {
+        if (CultVisit.Mute(__instance)) return false;
+        message = Tidy(message);
+        return true;
+    }
 
     internal static void Patch()
     {

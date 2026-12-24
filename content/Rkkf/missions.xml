@@ -505,4 +505,51 @@
     <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
+
+  <!--
+    Квизах — the Church of Husk: sails from the start of the level to its end without a word and is gone there (CultVisit). Robes are the
+    game's own cultists'; the syringe guns with calyx extract are given by the plugin. The sub file is copied by tools/deploy.ps1.
+  -->
+  <SubmarineEncounterMission
+    type="Encounter"
+    team="FriendlyNPC"
+    identifier="ntcshuskcult"
+    tags="ntcscult,ntcsvisit"
+    faction="huskcult"
+    difficulty="1"
+    commonness="100"
+    reward="0"
+    sonarlabel="submarine"
+    EncounterType="Transport"
+    WinCondition="CrewEliminated"
+    FailureCondition="Never"
+    ShouldSubmarineStartHidden="true"
+    IgnoreFactionHostility="true"
+    DenyBoarding="false"
+    ShowStartMessage="false"
+    ShowEndMessage="Never"
+    ShowCompletionState="false"
+    ShowOnMap="false"
+    ShowInMenus="false"
+    SonarMarkerBehavior="Hide"
+    CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="%ModDir%/Rkkf/Subs/Квизах.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="cultleader" minamount="1" maxamount="1"/>
+      <Character typeidentifier="cultist" minamount="5" maxamount="5"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="cultleader">
+        <Character identifier="huskcultecclesiast" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="cultist">
+        <Character identifier="huskcultist" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="120,170,90"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
 </Missions>

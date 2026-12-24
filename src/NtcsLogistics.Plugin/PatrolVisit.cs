@@ -27,7 +27,7 @@ internal sealed class PatrolVisit : RkkfVisit
     private static PatrolVisit? current;
 
     /// <summary>Whose patrol: the Coalition's (its patrol sub) or the separatists' (the Kapsul-56B), from the mission's faction.</summary>
-    internal string Faction { get; }
+    internal override string Faction { get; }
     /// <summary>"Коалиции" / "сепаратистов": whose patrol, in the genitive.</summary>
     internal string Of => Faction == "separatists" ? "сепаратистов" : "Коалиции";
     /// <summary>Its name at the head of a console line.</summary>
@@ -98,6 +98,7 @@ internal sealed class PatrolVisit : RkkfVisit
     /// <summary>Takes the fire handlers off the patrol's walls (round end and unload: a handler left on a wall keeps the plugin in memory).</summary>
     internal static void ClearWalls()
     {
+        CultVisit.ClearWalls();
         foreach (var (wall, handler) in watchedWalls)
         {
             try { wall.OnHealthChanged -= handler; }

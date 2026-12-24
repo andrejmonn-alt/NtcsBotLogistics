@@ -76,7 +76,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Rkkf.PatchMissionMode();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn] | storm [start/stop] | auto on/off | stop — логистика ботов",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn/cult] | storm [start/stop] | auto on/off | stop — логистика ботов",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -280,6 +280,11 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         {
             if (args.Length > 1 && args[1].Equals("spawn", StringComparison.OrdinalIgnoreCase))
                 Print(Rkkf.Spawn(args.Length > 2 ? string.Join(" ", args.Skip(2)) : null, Print), null);
+            else if (args.Length > 1 && args[1].Equals("cult", StringComparison.OrdinalIgnoreCase))
+            {
+                Rkkf.CultCalled = true;
+                Print("Церковь Хаска: «Квизах» выйдет на следующем переходе (в режиме миссий — в следующем раунде)", null);
+            }
             else foreach (var line in Rkkf.Describe()) Print(line, null);
         }
         else if (verb == "storm")

@@ -40,7 +40,29 @@ internal static class Rkkf
     /// <summary>When the patrol comes out on this level (2–6 minutes in).</summary>
     private static float patrolDue = 240;
 
-    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag);
+    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag) || m.Tags.Contains(CultVisit.Tag);
+
+    /// <summary>Chance that a crossing gets the Church of Husk's sub instead of any other; more often to or from its own outposts.</summary>
+    private const double CultChance = 0.15, CultChanceAtHome = 0.4;
+    /// <summary>Asked for from the console («ntcslog rkkf cult»): the next crossing gets it for sure.</summary>
+    internal static bool CultCalled;
+
+    private static MissionPrefab? Cult() => MissionPrefab.Prefabs.FirstOrDefault(m => m.Tags.Contains(CultVisit.Tag));
+
+    private static MissionPrefab? DrawCult(bool home)
+    {
+        if (Cult() is not { } cult) return null;
+        if (!CultCalled && random.NextDouble() >= (home ? CultChanceAtHome : CultChance)) return null;
+        CultCalled = false;
+        return cult;
+    }
+
+    /// <summary>A line about a visitor nobody is to know of goes to the log file, any other to the console.</summary>
+    private static void LogVisit(MissionPrefab m, string text)
+    {
+        if (m.Tags.Contains(CultVisit.Tag)) NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, text);
+        else Log(text, Color.LightBlue);
+    }
 
     private static float clock;
     private static RkkfVisit? active;
@@ -187,10 +209,15 @@ internal static class Rkkf
         var patrolFaction = patrol is null ? "coalition" : FactionOf(patrol);
         var uboat = UBoat();
         if (prefabs.Count == 0 && patrol is null && uboat is null) return;
-        if (drawnFor != (here, next) || drawn is null || !(prefabs.Contains(drawn) || patrols.Contains(drawn) || drawn == uboat))
+        var cult = Cult();
+        if (drawnFor != (here, next) || drawn is null || CultCalled && drawn != cult
+            || !(prefabs.Contains(drawn) || patrols.Contains(drawn) || drawn == uboat || drawn == cult))
         {
             drawnFor = (here, next);
-            drawn = Draw(prefabs, patrols, patrol, patrolFaction, biome, uboat);
+            // Not on the campaign's first crossing, nor when the patrol hunts one of us or the union is awaited — unless asked for.
+            var free = PatrolSeen && !UnionCalled && !Wanted.AnyWanted(patrolFaction, Wanted.Hunted);
+            drawn = (free || CultCalled ? DrawCult(new[] { here, next }.Any(l => l.Faction?.Prefab.Identifier == CultVisit.Church || l.SecondaryFaction?.Prefab.Identifier == CultVisit.Church)) : null)
+                ?? Draw(prefabs, patrols, patrol, patrolFaction, biome, uboat);
             if (drawn is null) return;
         }
         foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
@@ -204,7 +231,7 @@ internal static class Rkkf
             mission = here.ForceUnlockMission(drawn, route);
             if (mission is null) return;
             changed = true;
-            Log($"{(patrols.Contains(mission.Prefab) ? (patrolFaction == "separatists" ? "Сепаратисты" : "Коалиция") : "РККФ")}: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})", Color.LightBlue);
+            LogVisit(mission.Prefab, $"{(mission.Prefab == cult ? "Церковь Хаска" : patrols.Contains(mission.Prefab) ? (patrolFaction == "separatists" ? "Сепаратисты" : "Коалиция") : "РККФ")}: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})");
         }
         if (!here.SelectedMissions.Contains(mission))
         {
@@ -373,7 +400,7 @@ internal static class Rkkf
         {
             if (!CoOp(mode)) return;   // PvP: two crews, no third party
             // The menu's «шанс корабля на миссию» (10% by default): most levels have nobody else at all.
-            var chance = ModSettings.VisitChance;
+            var chance = CultCalled ? 1 : ModSettings.VisitChance;
             if (random.NextDouble() >= chance)
             {
                 Log($"режим миссий: в этот раз чужих подлодок нет (шанс {chance:P0})", Color.LightBlue);
@@ -386,11 +413,11 @@ internal static class Rkkf
             var holder = random.Next(2) == 0 ? "separatists" : "coalition";
             var patrol = PatrolOf(patrols, holder, biome);
             var uboat = UBoat();
-            var pick = uboat is not null && random.NextDouble() < UBoatChance ? uboat
+            var pick = DrawCult(false) is { } cult ? cult : uboat is not null && random.NextDouble() < UBoatChance ? uboat
                 : patrol is not null && random.NextDouble() < PatrolChance ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
             if (pick is null) return;
             Add(mode, pick);
-            Log($"режим миссий: на уровень добавлена подлодка ({pick.Identifier}), биом {biome + 1}", Color.LightBlue);
+            LogVisit(pick, $"режим миссий: на уровень добавлена подлодка ({pick.Identifier}), биом {biome + 1}");
         });
     }
 
@@ -427,18 +454,18 @@ internal static class Rkkf
                 // For the developer, not the crew: the log file only (a bot used to read it out in the chat at every crossing).
                 NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"визиты, диагностика: {problem}");
             }
-            else print($"{(PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста", Color.LightBlue);
+            else if (Waiting().FirstOrDefault()?.Prefab is { } p) LogVisit(p, $"{(p.Tags.Contains(CultVisit.Tag) ? "Церковь Хаска: на уровне есть подлодка" : PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста");
         }
         if (active is not null)
         {
             active.WatchDeaths();
             active.Update(deltaTime);
             active.Doorman();
-            Executions.Update(deltaTime, active, active is PatrolVisit p ? p.Faction : "rkkf", print);
+            Executions.Update(deltaTime, active, active.Faction, print);
             ReportStatus(deltaTime);
             if (active.Done)
             {
-                (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — уход с уровня.", channel: Channel.Command,
+                if (!active.Silent) (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — уход с уровня.", channel: Channel.Command,
                     identifier: "ntcslogistics.rkkfgone".ToIdentifier(), minDurationBetweenSimilar: 30);
                 active = null;
             }
@@ -464,8 +491,8 @@ internal static class Rkkf
 
     private static bool PatrolWaiting => Waiting().Any(m => m.Prefab.Tags.Contains(PatrolTag));
 
-    /// <summary>The RKKF comes out 10 minutes into the level, the Coalition patrol 2–6 minutes in.</summary>
-    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : PatrolWaiting ? patrolDue : SpawnInterval;
+    /// <summary>The RKKF comes out 10 minutes into the level, the patrols and the Church of Husk 2–6 minutes in.</summary>
+    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : PatrolWaiting || Waiting().Any(m => m.Prefab.Tags.Contains(CultVisit.Tag)) ? patrolDue : SpawnInterval;
 
     private static readonly Identifier IdCardTag = "identitycard".ToIdentifier();
 
@@ -527,6 +554,7 @@ internal static class Rkkf
         statusTimer -= deltaTime;
         if (statusTimer > 0 || active is null || Submarine.MainSub is not { } us) return;
         statusTimer = 180;
+        if (active.Silent) return;
         var dist = (int)(Mechanic.DistanceToHull(us, active.Position) / 100);
         (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — {active.State}, {dist} м от нас.", channel: Channel.Command,
             identifier: "ntcslogistics.rkkfstatus".ToIdentifier(), minDurationBetweenSimilar: 60);
@@ -583,7 +611,8 @@ internal static class Rkkf
         var pool = hidden.Count > 0 ? hidden : waiting;
         var mission = pool[random.Next(pool.Count)];
         // The patrol by its tag: the game may number an identifier (it named ours "coalitionpatrol1").
-        RkkfVisit? visit = mission.Prefab.Tags.Contains(PatrolTag) ? new PatrolVisit(mission, print) : mission.Prefab.Identifier.Value switch
+        RkkfVisit? visit = mission.Prefab.Tags.Contains(CultVisit.Tag) ? new CultVisit(mission, print)
+            : mission.Prefab.Tags.Contains(PatrolTag) ? new PatrolVisit(mission, print) : mission.Prefab.Identifier.Value switch
         {
             "rkkfkomarik" => new KomarikVisit(mission, print),
             "rkkfzhuchara" => new ZhucharaVisit(mission, print),
@@ -599,11 +628,12 @@ internal static class Rkkf
         active = visit;
         visitedThisRound = true;
         // Firing on it from our sub costs us with its faction (as a crew, not a person).
-        Wanted.WatchHull(visit.Sub, visit is PatrolVisit pv ? pv.Faction : "rkkf");
+        Wanted.WatchHull(visit.Sub, visit.Faction);
         if (visit is PatrolVisit) PatrolSeen = true;
-        var line = visit is PatrolVisit pp ? $"{(pp.Faction == "separatists" ? "Сепаратисты" : "Коалиция")}: на уровне появился патруль «{visit.Name}»"
+        var line = visit.Silent ? $"на уровне появилась {visit.Who}" : visit is PatrolVisit pp ? $"{(pp.Faction == "separatists" ? "Сепаратисты" : "Коалиция")}: на уровне появился патруль «{visit.Name}»"
             : $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
-        print(line, Color.LightBlue);
+        if (visit.Silent) visit.Print(line, null);
+        else print(line, Color.LightBlue);
         return line;
     }
 
@@ -758,13 +788,17 @@ internal abstract class RkkfVisit
     internal virtual string Who => $"подлодка РККФ «{Name}»";
     /// <summary>An RKKF crew: their own names and languages, rifles for all, relations with the RKKF.</summary>
     protected virtual bool Rkkfish => true;
+    /// <summary>Nobody is told of it: nothing on the radio, on the screens or in the console — only in the log file.</summary>
+    internal virtual bool Silent => false;
+    /// <summary>Whose people they are.</summary>
+    internal virtual string Faction => "rkkf";
     internal bool Done { get; private protected set; }
 
     protected RkkfVisit(SubmarineEncounterMission mission, Action<string, Color?> print)
     {
         Mission = mission;
         Sub = mission.MissionSub!;
-        Print = print;
+        Print = Silent ? (text, _) => NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, text) : print;
     }
 
     internal bool Start()
@@ -832,7 +866,7 @@ internal abstract class RkkfVisit
     /// <summary>A line on the radio from the sub's commander, by the charter: «[К1] Челнок «Комарик»: …».</summary>
     protected void Say(string key, params object[] args)
     {
-        if (Commander is not { } cmd) return;
+        if (Silent || Commander is not { } cmd) return;
         var text = RkkfLang.T(Lang, key, args);
         if (Ustav.Radio(cmd, $"[К1] «{Name}», {Rank(cmd)} {cmd.Name}: {text}", 1, identifier: $"ntcslogistics.rkkf.{key}".ToIdentifier(), minDurationBetweenSimilar: 20))
             Ustav.Banner($"РККФ «{Name}», {Rank(cmd)} {cmd.Name}: {text}");
@@ -1237,7 +1271,7 @@ internal abstract class RkkfVisit
     }
 
     /// <summary>Every working turret within 60 m swings at the prey's nearest room and fires when it points there (never across our sub).</summary>
-    private void Gunnery(Submarine target)
+    protected void Gunnery(Submarine target)
     {
         if (TurretTarget is null || Timing.TotalTime < fireAt) return;
         fireAt = (float)Timing.TotalTime + 0.5f;
@@ -1419,7 +1453,7 @@ internal abstract class RkkfVisit
     /// </summary>
     protected void ArmTurrets()
     {
-        var foe = Character.CharacterList.FirstOrDefault(c => !c.IsDead && !c.Removed && c.TeamID != CharacterTeamType.FriendlyNPC
+        var foe = Character.CharacterList.FirstOrDefault(c => !c.IsDead && !c.Removed && Threat(c) && c.TeamID != CharacterTeamType.FriendlyNPC
             && (c.AIController is EnemyAIController { PetBehavior: null } || (c.IsHuman && c.TeamID is CharacterTeamType.Team2 or CharacterTeamType.None))
             && Mechanic.DistanceToHull(Sub, c.WorldPosition) < 5000);
         if (foe is null || !OrderPrefab.Prefabs.TryGet("operateweapons".ToIdentifier(), out var prefab)) return;
@@ -1445,6 +1479,9 @@ internal abstract class RkkfVisit
                 isNewOrder: true, speak: false, force: true);
         }
     }
+
+    /// <summary>Whether they fear this enemy at all (the Church does not shoot husks).</summary>
+    protected virtual bool Threat(Character c) => true;
 
     /// <summary>At war the sub turns on us the moment it appears.</summary>
     protected bool StartWar()
