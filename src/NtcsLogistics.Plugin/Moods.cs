@@ -79,8 +79,7 @@ internal static class Moods
 
     // ---------------------------------------------------------------- the abyss, husks, stress
 
-    private static bool AbyssCreature(Character m) => !m.IsDead && !m.IsHuman && m.SpeciesName.Value.ToLowerInvariant() is var s
-        && (s.Contains("charybdis") || s.Contains("endworm") || s.Contains("latcher") || s.Contains("abyss"));
+    private static bool AbyssCreature(Character m) => AbyssWatch.Is(m);
 
     private static void Abyss(Submarine sub, List<Character> bots)
     {

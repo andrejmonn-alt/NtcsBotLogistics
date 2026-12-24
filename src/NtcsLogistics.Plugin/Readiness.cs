@@ -13,7 +13,6 @@ internal static class Readiness
     internal enum Grade { Отбой, Боевая, Повышенная, Полная }
 
     private static readonly string[] Names = ["«Отбой»", "«Боевая готовность»", "«Повышенная боевая готовность»", "«Полная боевая готовность»"];
-    private static readonly string[] AbyssSpecies = ["charybdis", "endworm", "latcher"];
 
     private static float timer;
     private static Grade level = Grade.Отбой;
@@ -103,7 +102,7 @@ internal static class Readiness
             && (c.CharacterHealth?.GetAfflictionStrengthByIdentifier("huskinfection".ToIdentifier()) ?? 0) > 20);
         Plan(cmd, "Шприц", infected is not null, $"заражение хаском — {infected?.Name}",
             "Медблоку — изоляция и санитарный контроль; экипажу — подчиняться командам медиков; гвардии — охрана изолятора.", print);
-        var abyss = enemies.FirstOrDefault(c => AbyssSpecies.Any(s => c.SpeciesName.Value.Contains(s, StringComparison.OrdinalIgnoreCase))
+        var abyss = enemies.FirstOrDefault(c => AbyssWatch.Is(c)
             && Mechanic.DistanceToHull(sub, c.WorldPosition) < 20000);
         Plan(cmd, "Бездна", abyss is not null || abyssState == 2, abyss is not null ? $"существо бездны — {abyss.DisplayName}" : "лодка в бездне",
             "Навигатору — манёвр уклонения; гвардии — огонь по готовности; механикам — герметизация; медикам — эвакуация раненых.", print);

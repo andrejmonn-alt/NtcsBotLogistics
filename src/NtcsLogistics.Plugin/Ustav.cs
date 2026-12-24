@@ -275,6 +275,8 @@ internal static class Ustav
         internal const string DepartMarker = "До отстыковки";
         /// <summary>A plan of art. 39 («ПЛАН «Щит»» …): its own alarm (content/Sounds/plan.ogg), played to the end.</summary>
         internal const string PlanMarker = "ПЛАН «";
+        /// <summary>An abyss creature within 200 m with a captain aboard (<see cref="AbyssWatch"/>): content/Sounds/abyss.ogg.</summary>
+        internal const string AbyssMarker = AbyssWatch.Marker;
 
         /// <summary>The plugin's console output (set by the plugin).</summary>
         internal static Action<string, Microsoft.Xna.Framework.Color?>? Print;
@@ -287,6 +289,9 @@ internal static class Ustav
         /// <summary>The plan alarm: a local file (kept out of the public repository); without it the horn sounds instead.</summary>
         private static Barotrauma.Sounds.Sound? planSound;
         private static bool planLoaded;
+        /// <summary>The abyss alarm: a local file too; without it the horn.</summary>
+        private static Barotrauma.Sounds.Sound? abyssSound;
+        private static bool abyssLoaded;
 
         private static string status = "звук ещё не загружался";
 
@@ -300,6 +305,7 @@ internal static class Ustav
         {
             if (sound is null && status == "звук ещё не загружался") Load();
             if (!planLoaded) PlanSound();
+            if (!abyssLoaded) AbyssSound();
             var now = Timing.TotalTime;
             if (pendingUntil > 0)
             {
@@ -317,12 +323,17 @@ internal static class Ustav
             {
                 if (!seen.Add(box) || box is not GUIMessageBox mb) continue;
                 var text = $"{mb.Header?.Text.SanitizedValue} {mb.Text?.Text.SanitizedValue}";
-                if (text.Contains(PlanMarker) && PlanSound() is { } ps)
+                if (text.Contains(AbyssMarker) && AbyssSound() is { } abs)
+                {
+                    StartPlan(abs);
+                    Print?.Invoke($"тревога, бездна: {status}", Microsoft.Xna.Framework.Color.Orange);
+                }
+                else if (text.Contains(PlanMarker) && PlanSound() is { } ps)
                 {
                     StartPlan(ps);
                     Print?.Invoke($"тревога, план: {status}", Microsoft.Xna.Framework.Color.Orange);
                 }
-                else if (text.Contains(Marker) || text.Contains(DepartMarker) || text.Contains(PlanMarker))
+                else if (text.Contains(Marker) || text.Contains(DepartMarker) || text.Contains(PlanMarker) || text.Contains(AbyssMarker))
                 {
                     Play();
                     Print?.Invoke($"тревога: {status}", Microsoft.Xna.Framework.Color.Orange);
@@ -336,9 +347,12 @@ internal static class Ustav
         {
             try { sound?.Dispose(); } catch { /* closing */ }
             try { planSound?.Dispose(); } catch { /* closing */ }
+            try { abyssSound?.Dispose(); } catch { /* closing */ }
             sound = null;
             planSound = null;
             planLoaded = false;
+            abyssSound = null;
+            abyssLoaded = false;
             pendingUntil = 0.0;
             nextBoxScan = 0.0;
             seen.Clear();
@@ -371,6 +385,23 @@ internal static class Ustav
                 status = $"ошибка загрузки звука плана: {ex.GetType().Name}: {ex.Message}";
             }
             return null;   // loads in the background: ready from the next plan on (loaded ahead in Update)
+        }
+
+        private static Barotrauma.Sounds.Sound? AbyssSound()
+        {
+            if (abyssLoaded) return abyssSound is { Loading: false } ? abyssSound : null;
+            abyssLoaded = true;
+            try
+            {
+                var path = ModDir() is { } dir ? System.IO.Path.Combine(dir, "Sounds", "abyss.ogg") : null;
+                if (path is not null && System.IO.File.Exists(path) && GameMain.SoundManager is { Disabled: false } manager)
+                    abyssSound = manager.LoadSound(path);
+            }
+            catch (Exception ex)
+            {
+                status = $"ошибка загрузки звука бездны: {ex.GetType().Name}: {ex.Message}";
+            }
+            return null;   // loaded ahead in Update
         }
 
         private static void StartPlan(Barotrauma.Sounds.Sound s)

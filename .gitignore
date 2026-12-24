@@ -17,3 +17,6 @@ content/Rkkf/Music/
 
 # The plan alarm (content/Sounds/plan.ogg): a downloaded sound effect, kept local, never committed.
 content/Sounds/plan.ogg
+
+# The abyss alarm (content/Sounds/abyss.ogg): a downloaded sound effect, kept local, never committed.
+content/Sounds/abyss.ogg
