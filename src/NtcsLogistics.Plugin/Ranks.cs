@@ -125,12 +125,6 @@ internal static class Ranks
         var nowDocked = Outpost.Docked();
         if (nowDocked && !docked) Arrive();
         docked = nowDocked;
-        // The review a minute into the stop, once the crew has come aboard and the rites have begun.
-        if (nowDocked && !reviewDone && Timing.TotalTime - dockedAt > 60 && !Morale.Busy)
-        {
-            reviewDone = true;
-            Review();
-        }
     }
 
     private static Record Ensure(Character c)
@@ -226,61 +220,56 @@ internal static class Ranks
     private static bool SkillEnough(Character c, Record r) =>
         !c.IsBot || c.Info?.Job?.PrimarySkill?.Identifier is not { } id || c.GetSkillLevel(id) >= 35 + 5 * r.Rank;
 
-    private static void Review()
+    /// <summary>
+    /// For the crew meeting (<see cref="Collective"/>): the one up for the next rank — rank, stops in it, the crew's standing and his
+    /// trade's skill all enough — the most respected of those; else nobody.
+    /// </summary>
+    internal static (Character Subject, int Next)? PromotionCandidate()
     {
-        var bots = Life.Bots().Where(Life.Able).ToList();
-        if (bots.Count < 2) return;
         var candidate = Life.Crew()
             .Select(c => (c, r: Ensure(c), s: Esteem.Standing(c.Name) ?? 0))
             .Where(x => x.r.Rank >= 3 && x.r.Rank < Cap(x.c) && x.r.Stops >= StopsNeeded(x.r) && x.s >= StandingNeeded(x.r) && SkillEnough(x.c, x.r)
                 && x.c.Name != Esteem.StrikeTarget && !x.c.IsHandcuffed)
             .OrderByDescending(x => x.s + x.r.Merit * 10).FirstOrDefault();
-        if (candidate.c is null) return;
-        var (subject, rec, standing) = candidate;
-        var next = rec.Rank + 1;
-        var place = Collective.MeetingPlace(bots);
-        if (place is null) return;
-        var who = bots.Where(b => b.Submarine == place.Submarine).Take(8).ToList();
-        if (subject.IsBot && Life.Able(subject) && !who.Contains(subject)) who.Add(subject);
-        Collective.Call(place, who, $"собрание: представление {subject.Name} к званию {Genitive[next]}", here =>
+        return candidate.c is null ? null : (candidate.c, candidate.r.Rank + 1);
+    }
+
+    /// <summary>The one the crew may vote to bring down a rank: the worst standing (−25 and lower), above the lowest rank, not the captain.</summary>
+    internal static Character? DemotionCandidate(Character? not = null) => Life.Crew()
+        .Where(c => c != not && !c.HasJob("captain") && Ensure(c).Rank > 1 && (Esteem.Standing(c.Name) ?? 0) <= -25)
+        .OrderBy(c => Esteem.Standing(c.Name) ?? 0).FirstOrDefault();
+
+    internal static int StopsIn(Character c) => Ensure(c).Stops;
+
+    /// <summary>The meeting's decision on a promotion.</summary>
+    internal static void Decided(Character subject, int next, bool passed, int yes, int no)
+    {
+        var name = Bare(subject);
+        if (passed)
         {
-            var chair = Collective.ChairOf(here, subject) ?? here.FirstOrDefault(h => h != subject);
-            if (chair is null) return;
-            var name = Bare(subject);
-            var script = new List<(Character, string)>
-            {
-                (chair, string.Format(Talk.Pick(random, TalkLife.PromotionOpen), name, Genitive[next], Esteem.DeedOf(subject.Name) ?? "служба без замечаний")),
-            };
-            int yes = 0, no = 0, spoke = 0;
-            foreach (var v in Life.Bots().Where(b => b != subject).OrderBy(b => here.Contains(b) ? 0 : 1))
-            {
-                var op = Esteem.Of(v.Name, subject.Name);
-                var bar = Nature.Has(v, "grumbler") ? 25 : Nature.Has(v, "comrade") ? 0 : 10;
-                var vote = op >= bar ? 1 : op <= -10 ? -1 : 0;
-                if (vote > 0) yes++; else if (vote < 0) no++;
-                if (spoke < 3 && here.Contains(v) && v != chair && vote != 0)
-                {
-                    spoke++;
-                    script.Add((v, string.Format(Talk.Pick(random, vote > 0 ? TalkLife.PromotionFor : TalkLife.PromotionAgainst), name)));
-                }
-            }
-            var passed = yes > no && yes >= 2;
-            script.Add((chair, string.Format(Talk.Pick(random, passed ? TalkLife.PromotionPassed : TalkLife.PromotionFailed), name, Genitive[next], yes, no)));
-            if (subject.IsBot && here.Contains(subject))
-                script.Add((subject, Talk.Pick(random, passed ? TalkLife.PromotionThanks : TalkLife.PromotionShrug)));
-            Morale.Play(script, $"собрание: {name} к званию {Genitive[next]} — {(passed ? "присвоено" : "отказано")} ({yes}/{no})", log);
-            if (passed)
-            {
-                Set(subject, next, $"собрание: за {yes}, против {no}");
-                Ustav.Banner($"Собрание экипажа присвоило {name} звание {Genitive[next]} (за {yes}, против {no}).");
-                foreach (var b in Life.Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 1);
-            }
-            else
-            {
-                rec.Stops = Math.Max(0, rec.Stops - 1);   // another try at a later stop
-                Ustav.Banner($"Собрание экипажа отклонило представление {name} к званию {Genitive[next]} (за {yes}, против {no}).");
-            }
-        });
+            Set(subject, next, $"собрание: за {yes}, против {no}");
+            Ustav.Banner($"Собрание экипажа присвоило {name} звание {Genitive[next]} (за {yes}, против {no}).");
+            foreach (var b in Life.Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 1);
+        }
+        else
+        {
+            var r = Ensure(subject);
+            r.Stops = Math.Max(0, r.Stops - 1);   // another try at a later stop
+            Ustav.Banner($"Собрание экипажа отклонило представление {name} к званию {Genitive[next]} (за {yes}, против {no}).");
+        }
+    }
+
+    /// <summary>The meeting's decision on a demotion.</summary>
+    internal static void Demoted(Character subject, bool passed, int yes, int no)
+    {
+        var name = Bare(subject);
+        var r = Ensure(subject);
+        if (passed)
+        {
+            Set(subject, r.Rank - 1, $"собрание понизило: за {yes}, против {no}");
+            Ustav.Banner($"Собрание экипажа понизило {name} до звания {Genitive[r.Rank]} (за {yes}, против {no}).");
+        }
+        else Ustav.Banner($"Собрание экипажа не стало понижать {name} в звании (за {yes}, против {no}).");
     }
 
     /// <summary>The meeting thanked him: the next review comes a stop sooner.</summary>

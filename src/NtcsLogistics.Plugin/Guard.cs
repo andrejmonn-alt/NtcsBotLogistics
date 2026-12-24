@@ -175,7 +175,8 @@ internal static class Guard
             return;
         }
         if (FormationRoom(sub) is not { } room) return;
-        var line = bots.Where(b => b.Submarine == sub && !Engaged(b) && !(b.CurrentOrders ?? []).Any(o => o.Identifier != "dismissed" && o.OrderGiver is not null))
+        // Those still at the crew meeting (five minutes before undocking) join the line when it is over.
+        var line = bots.Where(b => b.Submarine == sub && !Engaged(b) && !AtMeeting(b) && !(b.CurrentOrders ?? []).Any(o => o.Identifier != "dismissed" && o.OrderGiver is not null))
             .OrderByDescending(b => Ranks.Of(b)).ThenBy(b => b.ID).ToList();
         for (var n = 0; n < line.Count; n++)
         {
@@ -197,6 +198,9 @@ internal static class Guard
     /// <summary>Busy with something that must not be dropped for the line-up: an arrest, a rescue, a disarming, a confiscation.</summary>
     private static bool Engaged(Character b) => b.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o =>
         o is ConfiscateObjective or RescueObjective or DisarmObjective or DrunkArrestObjective or AIObjectiveCombat);
+
+    private static bool AtMeeting(Character b) => b.AIController is HumanAIController ai
+        && ai.ObjectiveManager.Objectives.Any(o => o is GatherObjective g && !g.IsCompleted && !g.Abandon);
 
     internal static Hull? FormationRoom(Submarine sub)
     {

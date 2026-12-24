@@ -336,7 +336,7 @@ internal static class Morale
     /// Says a script line by line (each waits for the one before), marks the speakers as talking until it ends, logs it. Returns how
     /// long it takes. Used by conversations, meetings, rituals and rumours alike.
     /// </summary>
-    internal static float Play(List<(Character Who, string Line)> script, string what, Action<string, Color?> print, float start = 0)
+    internal static float Play(List<(Character Who, string Line)> script, string what, Action<string, Color?> print, float start = 0, float? gap = null)
     {
         // A conversation happens in one room: whoever is not in the first speaker's room is not part of it (his lines are not said);
         // with nobody left to answer, there is no conversation. They used to talk through walls, from one end of the sub to the other.
@@ -352,7 +352,7 @@ internal static class Morale
         {
             if (who.IsDead || who.Removed) continue;
             who.Speak(line, delay: delay, identifier: $"ntcslogistics.talk.{who.ID}.{delay}".ToIdentifier(), minDurationBetweenSimilar: 1);
-            delay += 4.5f + Math.Min(5, line.Length / 30f);
+            delay += gap ?? 4.5f + Math.Min(5, line.Length / 30f);
         }
         busyUntil = Math.Max(busyUntil, Timing.TotalTime + delay + 5);
         var talkers = script.Select(s => s.Who).Distinct().ToList();

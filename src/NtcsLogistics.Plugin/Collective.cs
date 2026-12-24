@@ -43,7 +43,17 @@ internal static class Collective
         public double Until;
         public Action<List<Character>> Run = _ => { };
         public string What = "";
+        /// <summary>Everyone sits down first (the crew meeting): the words wait till most are seated.</summary>
+        public bool Sit;
     }
+
+    /// <summary>A chair, stool, bench or sofa to sit on at a meeting — not a bed, bunk or operating table.</summary>
+    internal static bool IsMeetingSeat(Item i) => Seats.IsSeat(i) && !Beds.IsBed(i)
+        && !i.Prefab.Identifier.Value.Contains("bed", StringComparison.OrdinalIgnoreCase) && !i.Prefab.Identifier.Value.Contains("bunk", StringComparison.OrdinalIgnoreCase)
+        && !i.HasTag("bed".ToIdentifier());
+
+    /// <summary>Set by a gathering's rite: how long its words take, so nobody walks off mid-meeting.</summary>
+    private static float holdFor;
 
     // Kept in the save.
     private static readonly Dictionary<string, int> served = new();
@@ -163,13 +173,13 @@ internal static class Collective
     // ---------------------------------------------------------------- gatherings
 
     /// <summary>Calls people to one room; when most are there (or 40 s pass) the rite runs with whoever came.</summary>
-    private static void Gather(Hull place, IEnumerable<Character> who, string what, Action<List<Character>> run)
+    private static void Gather(Hull place, IEnumerable<Character> who, string what, Action<List<Character>> run, bool sit = false)
     {
-        var g = new Gathering { Place = place, Until = Timing.TotalTime + 40, Run = run, What = what };
+        var g = new Gathering { Place = place, Until = Timing.TotalTime + (sit ? 60 : 40), Run = run, What = what, Sit = sit };
         foreach (var c in who.Distinct())
         {
             if (c.AIController is not HumanAIController ai) continue;
-            var obj = new GatherObjective(c, ai.ObjectiveManager, place, null, priority: 30, maxTime: 150);
+            var obj = new GatherObjective(c, ai.ObjectiveManager, place, null, priority: 30, maxTime: sit ? 420 : 150) { Sit = sit };
             ai.ObjectiveManager.AddObjective(obj);
             g.Who.Add((c, obj));
         }
@@ -185,11 +195,17 @@ internal static class Collective
             var g = gatherings[i];
             var here = g.Who.Where(w => !w.Who.IsDead && w.Who.CurrentHull == g.Place).Select(w => w.Who).ToList();
             if (here.Count < Math.Ceiling(g.Who.Count * 0.7) && Timing.TotalTime < g.Until) continue;
+            // A sitting meeting: most of the seats there taken first (as many as there are seats, or people).
+            if (g.Sit && Timing.TotalTime < g.Until)
+            {
+                var seats = Item.ItemList.Count(it => !it.Removed && it.CurrentHull == g.Place && IsMeetingSeat(it));
+                if (here.Count(Seats.Sitting) < Math.Floor(Math.Min(seats, here.Count) * 0.8)) continue;
+            }
             gatherings.RemoveAt(i);
-            var took = 0f;
-            if (here.Count > 0) took = Guarded(() => { g.Run(here); return 0f; });
+            holdFor = 0;
+            if (here.Count > 0) Guarded(() => { g.Run(here); return 0f; });
             // Let them go once the words are said.
-            var release = Timing.TotalTime + 60;
+            var release = Timing.TotalTime + Math.Max(60, holdFor + 10);
             foreach (var (_, o) in g.Who) o.ReleaseAt(release);
         }
     }
@@ -200,8 +216,24 @@ internal static class Collective
         catch (Exception ex) { log($"коллектив: ошибка — {ex.GetType().Name}: {ex.Message}", Color.Red); return 0; }
     }
 
+    /// <summary>
+    /// Where the crew meets: the Legat's «Зал Съездов» (any room with «съезд» in its name), else the largest dry room of the sub
+    /// (no ballast, airlock or wet room, not flooded).
+    /// </summary>
+    internal static Hull? MeetingHall(Submarine? sub)
+    {
+        if (sub is null) return null;
+        var hulls = Hull.HullList.Where(h => h.Submarine == sub && !h.IsWetRoom && h.WaterPercentage < 30 && h.FireSources.Count == 0).ToList();
+        bool Named(Hull h, params string[] w) => w.Any(x => (h.RoomName ?? "").Contains(x, StringComparison.OrdinalIgnoreCase)
+            || h.DisplayName.Value.Contains(x, StringComparison.OrdinalIgnoreCase));
+        return hulls.FirstOrDefault(h => Named(h, "съезд"))
+            ?? hulls.Where(h => !Named(h, "балласт", "ballast", "шлюз", "airlock", "docking"))
+                .OrderByDescending(h => h.Rect.Width * h.Rect.Height).FirstOrDefault();
+    }
+
     private static Hull? PlaceFor(List<Character> bots)
     {
+        if (MeetingHall(Submarine.MainSub) is { } hall) return hall;
         if (Captain.Bot() is { CurrentHull: { } ch } cap && cap.Submarine == Submarine.MainSub) return ch;
         return bots.Where(b => b.CurrentHull is not null && b.Submarine == Submarine.MainSub).GroupBy(b => b.CurrentHull)
             .OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
@@ -226,7 +258,8 @@ internal static class Collective
         if (!funeralDone && t >= 30) { funeralDone = true; Funeral(bots); return; }
         if (Victory && t >= 50) { Victory = false; Toast(bots); return; }
         if (!anniversaryDone && t >= 65) { anniversaryDone = true; Anniversaries(bots); return; }
-        if (!meetingDone && t >= 90) { meetingDone = true; Meeting(bots); return; }
+        // The crew meeting five minutes before undocking (by the captain's countdown; without a captain bot, at the same time of the stop).
+        if (!meetingDone && (Captain.SecondsToDepart is { } left ? left <= 300 : t >= Captain.StopSeconds - 300)) { meetingDone = true; CrewMeeting(bots); return; }
         if (!medsDone && t >= 110) { medsDone = true; MedsToMedic(bots); }
     }
 
@@ -257,7 +290,7 @@ internal static class Collective
         foreach (var d in dead) mourned.Add(d.Victim);
         var who = bots.Where(b => Able(b) && b.Submarine == place.Submarine).Take(8).ToList();
         var names = string.Join(", ", dead.Select(d => d.Victim));
-        Gather(place, who, $"поминки по {names}", here =>
+        Gather(place, who, $"поминки по {names}", sit: true, run: here =>
         {
             var chair = Chair(here) ?? here[0];
             var script = new List<(Character, string)> { (chair, P(TalkCollective.WakeOpen, names)) };
@@ -308,75 +341,109 @@ internal static class Collective
         }
     }
 
-    /// <summary>The crew's meeting: a complaint against its worst member (vote: reprimand or forgive), or thanks to its best.</summary>
-    private static void Meeting(List<Character> bots)
+    /// <summary>
+    /// The crew meeting, five minutes before undocking, at every stop, in the meeting hall (<see cref="MeetingHall"/>), everyone
+    /// seated. First a promotion: whoever thinks best of the candidate proposes him, then each one present says yes or no and why,
+    /// four seconds apart; the chair counts the votes. Then a demotion: whoever thinks worst of the crew's worst proposes bringing him
+    /// down a rank, and the same. No candidate — that part is not held; neither — no meeting.
+    /// </summary>
+    private static void CrewMeeting(List<Character> bots)
     {
         if (bots.Count < 3 || PlaceFor(bots) is not { } place) return;
-        var ranked = Crew().Where(c => c.Name != Esteem.StrikeTarget).Select(c => (c, s: Esteem.Standing(c.Name) ?? 0)).OrderBy(x => x.s).ToList();
-        if (ranked.Count == 0) return;
-        var (subject, standing) = ranked[0].s <= -25 ? ranked[0] : ranked[^1].s >= 35 ? ranked[^1] : (null!, 0f);
-        if (subject is null) return;
-        var complaint = standing < 0;
-        var who = bots.Where(b => Able(b) && b.Submarine == place.Submarine).Take(8).ToList();
-        if (subject.IsBot && Able(subject) && !who.Contains(subject)) who.Add(subject);
-        Gather(place, who, complaint ? $"собрание: жалоба на {subject.Name}" : $"собрание: благодарность {subject.Name}", here =>
+        var promo = Ranks.PromotionCandidate();
+        var demote = Ranks.DemotionCandidate(promo?.Subject);
+        if (promo is null && demote is null) { log("собрание: кандидатов на повышение и понижение нет — собрания нет", null); return; }
+        var who = bots.Where(b => Able(b) && b.Submarine == place.Submarine).ToList();
+        foreach (var s in new[] { promo?.Subject, demote })
+            if (s is { IsBot: true } && Able(s) && !who.Contains(s)) who.Add(s);
+        var what = string.Join("; ", new[] { promo is { } p0 ? $"повышение {p0.Subject.Name}" : null, demote is { } d0 ? $"понижение {d0.Name}" : null }.Where(x => x is not null));
+        Gather(place, who, $"собрание: {what}", sit: true, run: here =>
         {
-            var chair = Chair(here, subject) ?? here.FirstOrDefault(h => h != subject);
+            var chair = Chair(here, promo?.Subject) ?? here.FirstOrDefault();
             if (chair is null) return;
-            var script = new List<(Character, string)> { (chair, P(complaint ? TalkCollective.MeetingComplaint : TalkCollective.MeetingThanks, subject.Name, Esteem.DeedOf(subject.Name) ?? "")) };
-            // Both camps at one table: a jab each.
-            var red = here.FirstOrDefault(h => h != chair && Morale.Of(h).Side == "rkkf");
-            var blue = here.FirstOrDefault(h => h != chair && Morale.Of(h).Side is "coalition" or "separatists");
-            if (red is not null && blue is not null)
-            {
-                script.Add((red, Talk.Pick(random, TalkCollective.MeetingRed)));
-                script.Add((blue, Talk.Pick(random, TalkCollective.MeetingBlue)));
-            }
-            if (!complaint)
-            {
-                foreach (var b in here.Where(h => h != chair && h != subject).OrderBy(_ => random.Next()).Take(2)) script.Add((b, P(TalkCollective.MeetingThanksCheer, subject.Name)));
-                if (subject.IsBot) script.Add((subject, Talk.Pick(random, TalkCollective.MeetingThanksReply)));
-                Morale.Play(script, $"собрание: благодарность {subject.Name}", log);
-                foreach (var b in Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 3);
-                Ranks.Thanked(subject);
-                Ustav.Banner($"Собрание экипажа: благодарность от коллектива — {subject.Name}.");
-                return;
-            }
-            int yes = 0, no = 0, abstain = 0, spoke = 0;
-            foreach (var v in Bots().Where(b => b != subject).OrderBy(b => here.Contains(b) ? 0 : 1))
-            {
-                var op = Of(v, subject);
-                var vote = op <= -10 ? 1 : op >= 10 ? -1 : 0;
-                if (vote > 0) yes++; else if (vote < 0) no++; else abstain++;
-                if (spoke < 4 && here.Contains(v) && v != chair)
-                {
-                    spoke++;
-                    script.Add((v, P(vote > 0 ? TalkCollective.VoteFor : vote < 0 ? TalkCollective.VoteAgainst : TalkCollective.VoteAbstain, subject.Name)));
-                }
-            }
-            // Once respected, forgiven the first time: the crew remembers what he was.
-            var credit = congratulated.Contains("r:" + subject.Name) && congratulated.Add("f:" + subject.Name);
-            var punish = yes > no && !credit;
-            script.Add((chair, P(punish ? TalkCollective.VerdictReprimand : TalkCollective.VerdictForgive, subject.Name, yes, no, abstain)));
-            var repents = Esteem.Standing(subject.Name) > -50 || random.NextDouble() < 0.3;
-            if (subject.IsBot && here.Contains(subject))
-                script.Add((subject, Talk.Pick(random, punish ? (repents ? TalkCollective.Repent : TalkCollective.Resent) : TalkCollective.Forgiven)));
-            Morale.Play(script, $"собрание: жалоба на {subject.Name} — {(punish ? "выговор" : "простили")} ({yes}/{no}/{abstain})", log);
-            Ustav.Banner($"Собрание экипажа: {subject.Name} — {(punish ? "строгий выговор" : "прощён")} (за {yes}, против {no}, воздержались {abstain}).");
-            if (!subject.IsBot) Ustav.Notice(subject, punish ? "Собрание экипажа объявило вам строгий выговор." : "Собрание экипажа вас простило. Не подведите.");
-            if (punish)
-            {
-                Moods.AddStress(subject, 15);
-                Ranks.Reprimanded(subject);
-                if (subject.IsBot && !repents) Escalate(subject, chair, 1);
-                else foreach (var b in Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 2);   // owned up
-            }
-            else
-            {
-                foreach (var b in Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 5);
-                Esteem.Solidarity(1, "собрание простило");
-            }
+            var script = new List<(Character, string)> { (chair, Talk.Pick(random, TalkCollective.AgendaOpen)) };
+            if (promo is { } p) Vote(script, here, chair, p.Subject, promote: true, p.Next);
+            if (demote is { } d) Vote(script, here, chair, d, promote: false, 0);
+            script.Add((chair, Talk.Pick(random, TalkCollective.AgendaClose)));
+            holdFor = Morale.Play(script, $"собрание: {what}", log, gap: 4f);
         });
+    }
+
+    /// <summary>One question of the meeting: the proposal, everyone's word (yes/no and why), the count, the decision, the subject's answer.</summary>
+    private static void Vote(List<(Character, string)> script, List<Character> here, Character chair, Character subject, bool promote, int next)
+    {
+        var name = Ranks.Bare(subject);
+        var rank = promote ? Ranks.Genitive[next] : Ranks.Genitive[Math.Max(1, Ranks.Of(subject) - 1)];
+        // Who proposes: the one who thinks best (worst) of him; else the chair.
+        var proposer = (promote
+                ? here.Where(h => h != subject && Of(h, subject) >= 15).OrderByDescending(h => Of(h, subject))
+                : here.Where(h => h != subject && Of(h, subject) <= -15).OrderBy(h => Of(h, subject))).FirstOrDefault() ?? chair;
+        script.Add((proposer, promote
+            ? P(TalkCollective.ProposeUp, name, rank, Reason(proposer, subject, true, true))
+            : P(TalkCollective.ProposeDown, name, rank, Reason(proposer, subject, false, true))));
+        int yes = 0, no = 0, spoke = 0;
+        foreach (var v in Bots().Where(b => b != subject).OrderBy(b => here.Contains(b) ? 0 : 1).ThenBy(_ => random.Next()))
+        {
+            var op = Of(v, subject);
+            // Up: for a friend or one he respects; down: for a man he can't stand. Character bends the bar.
+            var bar = Nature.Has(v, "grumbler") ? 25 : Nature.Has(v, "comrade") ? 0 : 10;
+            var vote = v == proposer ? 1 : promote ? (op >= bar ? 1 : op <= -10 ? -1 : 0) : (op <= -15 ? 1 : op >= 10 ? -1 : 0);
+            if (vote > 0) yes++; else if (vote < 0) no++;
+            if (v == proposer || v == chair || !here.Contains(v) || spoke >= 10) continue;
+            spoke++;
+            script.Add((v, vote == 0 ? Talk.Pick(random, TalkCollective.VoteAbstain) : Reason(v, subject, promote, vote > 0, opener: true)));
+        }
+        var passed = yes > no && yes >= 2;
+        script.Add((chair, promote
+            ? string.Format(Talk.Pick(random, passed ? TalkLife.PromotionPassed : TalkLife.PromotionFailed), name, rank, yes, no)
+            : P(passed ? TalkCollective.DownPassed : TalkCollective.DownFailed, name, rank, yes, no)));
+        if (subject.IsBot && here.Contains(subject))
+            script.Add((subject, Talk.Pick(random, promote ? (passed ? TalkLife.PromotionThanks : TalkLife.PromotionShrug) : (passed ? TalkCollective.Resent : TalkCollective.Forgiven))));
+        if (promote) Ranks.Decided(subject, next, passed, yes, no);
+        else Ranks.Demoted(subject, passed, yes, no);
+        if (!subject.IsBot) Ustav.Notice(subject, promote
+            ? passed ? $"Собрание присвоило вам звание {rank}." : "Собрание пока не поддержало ваше повышение."
+            : passed ? $"Собрание понизило вас до звания {rank}." : "Собрание не стало понижать вас в звании. Не подведите.");
+        log($"собрание: {name} — {(promote ? "повышение" : "понижение")} {(passed ? "принято" : "отклонено")} (за {yes}, против {no})", passed ? Color.LightGreen : Color.Orange);
+    }
+
+    /// <summary>
+    /// Why he says yes or no — from what there is: the man's last deed (good or bad), what the speaker thinks of him, his skill in his
+    /// trade, how long he has served in his rank.
+    /// </summary>
+    private static string Reason(Character speaker, Character subject, bool promote, bool yes, bool opener = false)
+    {
+        var name = Ranks.Bare(subject);
+        var deed = Esteem.FullDeedOf(subject.Name);
+        var good = deed is { } dg && !Esteem.IsBad(dg.Kind) ? dg.Why.Replace("о нём хорошо говорят: ", "") : null;
+        var bad = deed is { } db && Esteem.IsBad(db.Kind) ? db.Why : null;
+        var op = Of(speaker, subject);
+        var skill = subject.Info?.Job?.PrimarySkill?.Identifier is { } id ? (int)subject.GetSkillLevel(id) : 0;
+        var stops = Ranks.StopsIn(subject);
+        string because;
+        if (promote == yes)   // for the promotion, or against the demotion: in his favour
+        {
+            var options = new List<string>();
+            if (good is not null) options.Add(P(TalkCollective.WhyDeedGood, name, good));
+            if (op >= 30) options.Add(P(TalkCollective.WhyFriend, name));
+            if (skill >= 60) options.Add(P(TalkCollective.WhySkilled, name, skill));
+            if (stops >= 3) options.Add(P(TalkCollective.WhyServed, name, stops));
+            if (options.Count == 0) options.Add(P(TalkCollective.WhyNothingBad, name));
+            because = options[random.Next(options.Count)];
+        }
+        else                  // against the promotion, or for the demotion
+        {
+            var options = new List<string>();
+            if (bad is not null) options.Add(P(TalkCollective.WhyDeedBad, name, bad));
+            if (op <= -15) options.Add(P(TalkCollective.WhyDislike, name));
+            if (promote && skill > 0 && skill < 50) options.Add(P(TalkCollective.WhyWeak, name, skill));
+            if (promote && stops < 3) options.Add(P(TalkCollective.WhyTooSoon, name));
+            if (options.Count == 0) options.Add(P(promote ? TalkCollective.WhyTooSoon : TalkCollective.WhyNoRespect, name));
+            because = options[random.Next(options.Count)];
+        }
+        if (!opener) return because;
+        var start = promote ? (yes ? TalkCollective.SayUpYes : TalkCollective.SayUpNo) : (yes ? TalkCollective.SayDownYes : TalkCollective.SayDownNo);
+        return $"{Talk.Pick(random, start)} {because}";
     }
 
     /// <summary>A respected medic: the crew hands him the medicines they carry beyond their own two bandages.</summary>
@@ -990,7 +1057,11 @@ internal sealed class GatherObjective : AIObjective
     }
 
     internal void ReleaseAt(double at) => releaseAt = Math.Min(releaseAt, at);
-    internal void Finish() => IsCompleted = true;
+    internal void Finish() { IsCompleted = true; if (Sit) Seats.Release(character); }
+    /// <summary>Sit down in the room (a meeting): a free chair, stool, bench there.</summary>
+    internal bool Sit;
+    private float seatRetry;
+    private AIObjectiveGoTo? toSeat;
 
     protected override float GetPriority()
     {
@@ -1003,6 +1074,7 @@ internal sealed class GatherObjective : AIObjective
     {
         if (target is { } t && (t.IsDead || t.Removed)) IsCompleted = true;
         if (Timing.TotalTime >= releaseAt) IsCompleted = true;
+        if (IsCompleted && Sit) Seats.Release(character);
         return IsCompleted;
     }
 
@@ -1022,6 +1094,7 @@ internal sealed class GatherObjective : AIObjective
                 try { OnArrive?.Invoke(); } catch { /* a rite failing must not break the bot */ }
                 if (OnArrive is not null && releaseAt == double.MaxValue) releaseAt = Timing.TotalTime + 20;
             }
+            if (Sit && place is not null) TakeSeat(deltaTime);
             return;
         }
         if (subObjectives.Any()) return;
@@ -1033,9 +1106,37 @@ internal sealed class GatherObjective : AIObjective
             onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
     }
 
+    /// <summary>To a free seat in the room and onto it (as the cabin does); none left — he stands. Every 3 s while not seated.</summary>
+    private void TakeSeat(float deltaTime)
+    {
+        if (Seats.Sitting(character)) return;
+        if (subObjectives.Any()) return;
+        seatRetry -= deltaTime;
+        if (seatRetry > 0) return;
+        seatRetry = 3;
+        var seat = Item.ItemList.Where(i => !i.Removed && i.CurrentHull == place && Collective.IsMeetingSeat(i)
+                && !Character.CharacterList.Any(c => c != character && c.IsAnySelectedItem(i)))
+            .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, character.WorldPosition)).FirstOrDefault();
+        if (seat is null) { character.AIController.SteeringManager.Reset(); return; }
+        if (Vector2.Distance(character.WorldPosition, seat.WorldPosition) > 80)
+        {
+            TryAddSubObjective(ref toSeat, constructor: () => new AIObjectiveGoTo(seat, character, objectiveManager) { CloseEnough = 50 },
+                onCompleted: () => RemoveSubObjective(ref toSeat), onAbandon: () => RemoveSubObjective(ref toSeat));
+            return;
+        }
+        seat.TryInteract(character, ignoreRequiredItems: true, forceSelectKey: true);
+    }
+
+    public override void OnDeselected()
+    {
+        if (Sit) Seats.Release(character);
+        base.OnDeselected();
+    }
+
     public override void Reset()
     {
         base.Reset();
         walk = null;
+        toSeat = null;
     }
 }
