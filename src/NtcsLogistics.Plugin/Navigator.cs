@@ -153,6 +153,22 @@ internal static class Navigator
         }
         if (wanted != "destination") Docking.Reset();
         Apply(nav, steering, sub, wanted, point, label, print);
+        Status(nav, steering, sub, print);
+    }
+
+    private static double statusAt;
+
+    /// <summary>
+    /// Every 30 s in the log: what he is doing, how far the point is, how fast the sub goes and who stands at the helm — round 7 left
+    /// nothing to say why the Legat stood still for minutes.
+    /// </summary>
+    private static void Status(Character nav, Steering steering, Submarine sub, Action<string, Color?> print)
+    {
+        if (Timing.TotalTime - statusAt < 30) return;
+        statusAt = Timing.TotalTime;
+        var at = Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.SelectedItem == steering.Item);
+        var to = target is { } t ? $", до точки {(int)(Vector2.Distance(t, sub.WorldPosition) / 100)} м" : "";
+        print($"штурман: режим «{mode}»{(targetLabel is { Length: > 0 } ? $" («{targetLabel}»)" : "")}{to}, скорость {sub.Velocity.Length():0.0}, за штурвалом: {(at is null ? $"никого ({nav.Name} — {(nav.AIController as HumanAIController)?.ObjectiveManager?.CurrentObjective?.DebugTag ?? "?"})" : at.Name)}", null);
     }
 
     private static bool bridgeAbandoned;
@@ -384,7 +400,10 @@ internal static class Navigator
                 // speed). Stops 8 m short.
                 var toward = closeIn - sub.WorldPosition;
                 steering.SetMaintainPosition();
-                steering.PosToMaintain = toward.Length() > 800 ? sub.WorldPosition + Vector2.Normalize(toward) * Math.Min(600, toward.Length() - 800) : sub.WorldPosition;
+                // Far from the point (60 m+) the held position runs 25 m ahead: with 6 m the heavy Legat crept at a walking pace and
+                // took the 515 m to «Цель» for a standstill (round 7, 12:39–12:46). Within 60 m — the old crawl, 6 m.
+                var step = toward.Length() > 6000 ? 2500 : 600;
+                steering.PosToMaintain = toward.Length() > 800 ? sub.WorldPosition + Vector2.Normalize(toward) * Math.Min(step, toward.Length() - 800) : sub.WorldPosition;
                 break;
             case "maintainposition":
                 if (changed) steering.PosToMaintain = null;   // hold where the sub is now, not at the point (it may be inside a wall)

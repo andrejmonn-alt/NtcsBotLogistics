@@ -39,6 +39,9 @@ internal static class Hydrophone
         .OrderByDescending(i => i.CurrentHull!.RoomName?.Contains("СБ") == true ? 1 : 0).FirstOrDefault();
 
     /// <summary>The officer at the hydrophone (only he has the post).</summary>
+    /// <summary>The officer at the hydrophone now, if any.</summary>
+    internal static Character? Listener(Submarine sub) => Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.Submarine == sub && IsOperator(c));
+
     internal static bool IsOperator(Character c) => c.ID == operatorId && c.AIController is HumanAIController ai
         && ai.ObjectiveManager.Objectives.Any(o => o is HydrophoneObjective);
 

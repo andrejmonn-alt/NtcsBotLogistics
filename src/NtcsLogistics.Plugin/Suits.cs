@@ -62,7 +62,7 @@ internal static class Suits
     /// on a ladder (a bot turning back on a ladder jams the shaft for everyone behind him).
     /// </summary>
     private static bool Occupied(Character c, HumanAIController ai) =>
-        ai.ObjectiveManager.CurrentObjective is NtcsBotAi.TreatPatientObjective or AIObjectiveCombat or AIObjectiveOperateItem or DragObjective
+        ai.ObjectiveManager.CurrentObjective is NtcsBotAi.TreatPatientObjective or NtcsBotAi.MedicRescueAllObjective or AIObjectiveCombat or AIObjectiveOperateItem or DragObjective
         || c.SelectedCharacter is not null || c.SelectedItem is not null || c.IsClimbing;
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -93,6 +93,10 @@ internal static class Suits
             var manager = ai.ObjectiveManager;
             if (manager.Objectives.Any(o => o is AIObjectiveFindDivingGear)) continue;
             if (Occupied(c, ai)) continue;
+            // A medic is not sent for a suit while his room is dry: the suit run outranked the urgent care (65) again and again —
+            // "outranked: busy with FindDivingGear" fifteen times, both doctors, 12:48–12:56 (round 7). In water he takes one; and the
+            // game's own walk gives him one when the way leads through water.
+            if (NtcsBotAi.DutyReader.IsMedic(c) && !c.InWater && (c.CurrentHull?.WaterPercentage ?? 100) < 20) continue;
             // Sent for a suit not long ago and still without one: someone took it first — again in a minute, not every 5 s.
             if (tried.TryGetValue(c.ID, out var at) && now - at < 60) continue;
             var again = tried.ContainsKey(c.ID);

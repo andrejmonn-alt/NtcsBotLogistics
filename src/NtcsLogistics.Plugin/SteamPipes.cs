@@ -61,7 +61,12 @@ internal static class SteamPipes
     }
 
     /// <summary>A burst pipe: the node object (its identity), where the jet comes out, the room.</summary>
-    internal sealed record Burst(object Node, Vector2 WorldPos, Hull? Hull);
+    /// <summary>WorldPos — where the jet is drawn (turned with the tilted sub); Local/Sub — where the game checks the weld.</summary>
+    internal sealed record Burst(object Node, Vector2 WorldPos, Hull? Hull, Vector2 Local, Submarine Sub)
+    {
+        /// <summary>The pipe in the unturned frame the torch's ray is tested in (SubmarineTilt: the ray must pass within 92 px of it).</summary>
+        internal Vector2 PhysicsWorld => Sub.WorldPosition + Local;
+    }
 
     internal static List<Burst> Bursts(Submarine sub)
     {
@@ -79,7 +84,7 @@ internal static class SteamPipes
                     if (node is null || Convert.ToInt32(stateField!.GetValue(node)) != 2) continue;   // Ruptured
                     var local = (Vector2)localPosField!.GetValue(node)!;
                     var world = worldPos?.Invoke(null, [s, local, false]) is Vector2 w ? w : s.WorldPosition + local;
-                    list.Add(new Burst(node, world, hullField?.GetValue(node) as Hull));
+                    list.Add(new Burst(node, world, hullField?.GetValue(node) as Hull, local, s));
                 }
             }
         }
@@ -220,7 +225,9 @@ internal sealed class SteamWeldObjective : AIObjective
                 onCompleted: () => RemoveSubObjective(ref suitUp), onAbandon: () => RemoveSubObjective(ref suitUp));
             return;
         }
-        var toJet = burst.WorldPos - character.WorldPosition;
+        // Distances and aim in the unturned frame the weld is checked in: aimed at the drawn jet, the torch missed it whenever the
+        // sub was tilted — 150 s of welding at progress 0 (round 7, 12:49–12:52), and 2 s when she lay level.
+        var toJet = burst.PhysicsWorld - character.WorldPosition;
         // On foot only the horizontal distance can be closed: a pipe under the ceiling stayed 2 m above him, the old check
         // (160 px straight-line) never passed, and he stood under it for 150 s without lighting the torch (round 5, 02:12–02:15).
         var far = character.InWater || character.CurrentHull != burst.Hull ? toJet.Length() > 160 : Math.Abs(toJet.X) > 70;
@@ -251,7 +258,7 @@ internal sealed class SteamWeldObjective : AIObjective
             return;
         }
         // Aim at the jet and hold the trigger, as the game's own bots weld a breach.
-        character.CursorPosition = burst.WorldPos;
+        character.CursorPosition = burst.PhysicsWorld;
         if (character.Submarine is { } s) character.CursorPosition -= s.Position;
         character.SetInput(InputType.Aim, false, true);
         character.SetInput(InputType.Shoot, false, true);
