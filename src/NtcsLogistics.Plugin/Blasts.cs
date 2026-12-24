@@ -48,7 +48,17 @@ internal static class Blasts
         return result;
     }
 
-    internal static bool Forbidden(Item i) => BlastGun(i) || BlastAmmo(i.Prefab);
+    /// <summary>
+    /// A blast weapon or round in the bot's things — not one sealed inside something else that is no gun: every fuel rod carries the
+    /// nuclear gun's hidden bolt (nucleargunbolt) for the engineers' talent, and the first build took it out of each rod a bot held
+    /// (it vanishes out of the rod: "сдал «nucleargunbolt» на пол", round 6).
+    /// </summary>
+    internal static bool Forbidden(Item i) => (BlastGun(i) || BlastAmmo(i.Prefab))
+        && (i.Container is null || i.Container.GetComponent<RangedWeapon>() is not null);
+
+    /// <summary>A nuclear round (a railgun shell, a torpedo, a charge).</summary>
+    internal static bool Nuclear(ItemPrefab p) => p.Identifier.Value.ToLowerInvariant() is var id && (id.Contains("nuclear") || id.Contains("nuke"))
+        && !id.Contains("emitter") && id != "nucleargunbolt";
 
     internal static void Reset() => timer = 0;
 

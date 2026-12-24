@@ -332,12 +332,18 @@ internal static class Security
     /// A crew member unconscious (or dead) outside the sub: the nearest free officer — the escort first — swims out and drags him
     /// to the medical bay. Out there it is too dangerous for the medic.
     /// </summary>
+    private static readonly Dictionary<Character, double> rescueTried = new();
+
     private static void Rescue(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
+        foreach (var gone in rescueTried.Keys.Where(c => c.Removed).ToList()) rescueTried.Remove(gone);
         var rescuing = bots.SelectMany(b => b.AIController is HumanAIController ai
             ? ai.ObjectiveManager.Objectives.OfType<RescueObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
         var down = Character.CharacterList.Where(c => c.IsHuman && !c.Removed && c.IsOurCrew() && c.Submarine is null
             && (c.IsDead || c.IsIncapacitated) && c.SelectedBy is null && !rescuing.Contains(c)
+            // A rescue that gave up (no path out, the walk dropped) is not handed to the next officer 2 s later: round 6 sent three
+            // of them after Maurice Banks one after another, every 2 s for a minute, between them and the capacitors.
+            && !(rescueTried.TryGetValue(c, out var at) && Timing.TotalTime - at < 30)
             && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000)
             .OrderBy(c => c.IsDead ? 1 : 0);
         foreach (var victim in down)
@@ -348,6 +354,7 @@ internal static class Security
                 .FirstOrDefault();
             if (rescuer?.AIController is not HumanAIController ai) return;
             ai.ObjectiveManager.Objectives.RemoveAll(o => o is EscortObjective e && e.Target == victim);
+            rescueTried[victim] = Timing.TotalTime;
             ai.ObjectiveManager.AddObjective(new RescueObjective(rescuer, ai.ObjectiveManager, victim, Logistics.FindMedbay(rescuer), print));
             rescuer.Report(victim.IsDead ? $"Забираю тело {victim.Name} на борт." : $"{victim.Name} без сознания снаружи — иду за ним!",
                 identifier: $"ntcslogistics.rescue.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
@@ -950,7 +957,7 @@ internal sealed class RescueObjective : AIObjective
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 60 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); log($"СБ: {character.Name} не нашёл пути к {Target.Name} — повтор через 30 с", Color.Orange); Abandon = true; });
             return;
         }
         grabFails = 0;

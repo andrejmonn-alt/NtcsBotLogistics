@@ -22,6 +22,21 @@ internal static class Navigator
     internal static bool Enabled = true;
 
     private static float timer;
+    private static System.Reflection.FieldInfo? monstersField;
+    private static bool monstersLooked;
+
+    /// <summary>The creatures a monster mission was given for (the game keeps them in a private list), or null if it cannot be read.</summary>
+    private static IEnumerable<Character>? MissionMonsters(Mission mission)
+    {
+        if (!monstersLooked)
+        {
+            monstersLooked = true;
+            monstersField = mission.GetType().GetField("allMonsters", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        }
+        try { return monstersField?.GetValue(mission) as IEnumerable<Character>; }
+        catch { return null; }
+    }
+
     private static string mode = "";
     private static Vector2? target;
     private static string targetLabel = "";
@@ -269,7 +284,7 @@ internal static class Navigator
         // faction subs, encounters) — their sonar markers are not our task.
         var points = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
             .Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed)
-            .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value, Standoff: m.GetType().Name == "MonsterMission")))
+            .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value, Standoff: m.GetType().Name == "MonsterMission", Mission: m)))
             .Where(p => Hull.FindHull(p.Pos, null, useWorldCoordinates: true)?.Submarine is not { } on || on != sub) // a cargo carried aboard
             .ToList();
         if (points.Count == 0) return ("destination", null, "");
@@ -280,7 +295,7 @@ internal static class Navigator
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
         // Closing in: keep to the point chosen (with several labels — mines — the nearest kept changing, and he re-announced it every 4 s).
-        if (mode == "point-close" && target is { } chosen && points.Where(p => Vector2.Distance(p.Pos, chosen) < 1500).Select(p => (p.Pos, p.Label, p.Standoff)).FirstOrDefault() is { Label: not null } same)
+        if (mode == "point-close" && target is { } chosen && points.Where(p => Vector2.Distance(p.Pos, chosen) < 1500).FirstOrDefault() is { Label: not null } same)
             next = same;
         var dist = Vector2.Distance(next.Pos, sub.WorldPosition);
         stuckSeconds = sub.Velocity.Length() < 0.3f ? stuckSeconds + Interval : 0;
@@ -289,16 +304,26 @@ internal static class Navigator
         // stood 20 minutes while the barracudas it was sent for circled 130 m away out of every gun's reach (Legat-3, 01:08–01:28).
         if (next.Standoff)
         {
-            var prey = SubCache.GetHostiles().Where(c => !c.IsDead && !c.Removed && c.Submarine is null
-                    && !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase)
-                    && Vector2.Distance(c.WorldPosition, next.Pos) < 30000)
+            // The mission's own monsters (the hammerhead it was taken for), not any creature: with "any hostile within 300 m of
+            // the marker" a raptor at our hull made him hold where he stood, and the Legat never left the start (round 6, 02:44 and
+            // 02:52 — "На точке «Молотоглав»" from the first second). Without the mission's list: creatures within 60 m of the marker.
+            var targets = MissionMonsters(next.Mission);
+            var prey = (targets ?? SubCache.GetHostiles().Where(c => Vector2.Distance(c.WorldPosition, next.Pos) < 6000))
+                .Where(c => !c.IsDead && !c.Removed && c.Submarine is null
+                    && !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).FirstOrDefault();
             if (prey is not null)
             {
                 var away = Vector2.Distance(prey.WorldPosition, sub.WorldPosition) - sub.Borders.Width / 2f;
                 // Hold within 45 m, chase again only past 60 m: no flipping between the two at the edge.
-                if (away < (mode == "point-hold" ? 6000 : 4500) || !Clear(sub, prey.WorldPosition))
+                if (away < (mode == "point-hold" ? 6000 : 4500))
                     return ("point-hold", mode == "point-hold" && target is { } here ? here : sub.WorldPosition, next.Label);
+                // Far off (150 m+) or rock between: along the passages towards it (re-planned only when it has moved 30 m).
+                if (away > 15000 || !Clear(sub, prey.WorldPosition))
+                {
+                    var go = target is { } was && mode == "point-go" && Vector2.Distance(was, prey.WorldPosition) < 3000 ? was : prey.WorldPosition;
+                    return ("point-go", go, next.Label);
+                }
                 // The prey moves: the point follows it only when it has gone 15 m from the last one (no re-announcing every tick).
                 var chase = target is { } last && mode == "point-close" && Vector2.Distance(last, prey.WorldPosition) < 1500 ? last : prey.WorldPosition;
                 return ("point-close", chase, next.Label);

@@ -97,7 +97,11 @@ internal static class Suits
             if (tried.TryGetValue(c.ID, out var at) && now - at < 60) continue;
             var again = tried.ContainsKey(c.ID);
             tried[c.ID] = now;
-            manager.AddObjective(new AIObjectiveFindDivingGear(c, needsDivingSuit: true, manager));
+            // With its own priority: the game gives a diving-gear objective added on its own a base priority of 0, below every
+            // chore — "надевают скафандры" was printed and nobody went (round 6: full alert at 02:54:31, at 02:55:11 twelve died in
+            // the water without a suit, the medic still taking blood samples). 78: above the posts, chores and the steam weld, below
+            // leaving a steam room, the storm and the game's own emergencies.
+            manager.AddObjective(new AIObjectiveFindDivingGear(c, needsDivingSuit: true, manager) { BasePriority = 78 });
             free--;
             if (again) { if (missing.Add(c.ID)) print($"готовность: {c.Name} не дошёл до скафандра — пробую снова", Color.Orange); }
             else dressing.Add(c.Name);

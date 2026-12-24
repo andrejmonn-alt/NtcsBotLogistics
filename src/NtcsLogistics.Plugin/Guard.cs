@@ -38,6 +38,7 @@ internal static class Guard
         timer = 0;
         foreach (var i in ignored) if (!i.Removed) i.OrderedToBeIgnored = false;
         ignored.Clear();
+        nuked.Clear();
         torpedoesAllowed = null;
     }
 
@@ -76,6 +77,7 @@ internal static class Guard
             var item = turrets[i].Item;
             if (!item.Removed && Explosive(item)) tubes.Add(item);
         }
+        NukeTurrets(turrets, print);
         if (tubes.Count == 0) return;
         var hostiles = SubCache.GetHostiles();
         bool near = false, big = false;
@@ -100,6 +102,41 @@ internal static class Guard
             }
         }
         print(allowed ? "СБ: крупная цель на дистанции — торпеды и ракеты разрешены" : "СБ: торпеды, ракеты и глубинные бомбы закрыты для ботов (цель мелкая или у самого корпуса)", Color.Orange);
+    }
+
+    private static readonly HashSet<Item> nuked = new();
+
+    /// <summary>
+    /// A gun whose next shot is nuclear is not for bots, whatever the target. Round 6 (02:54:47): a security bot at the railgun
+    /// fired a nuclear shell at the cyber-raptors 30 m off — explosion, radiation and EMP through fifteen of our people, the hull
+    /// opened, and 25 s later twelve died of the pressure at once. The nuclear shells on the racks were already ignored; the ones
+    /// in the loader still fired. Now the gun and its controls are ignored while a nuclear round is next in line (security leaves
+    /// that post), and given back when it is not.
+    /// </summary>
+    private static void NukeTurrets(List<(Item Item, Turret Turret)> turrets, Action<string, Color?> print)
+    {
+        for (int i = 0; i < turrets.Count; i++)
+        {
+            var (item, turret) = turrets[i];
+            if (item.Removed) continue;
+            bool nuke;
+            try { nuke = turret.GetLoadedProjectiles().Any(p => Blasts.Nuclear(p.Item.Prefab)); }
+            catch { nuke = false; }
+            var controls = item.GetConnectedComponents<Controller>(recursive: true).Select(c => c.Item).Prepend(item).ToList();
+            if (nuke)
+            {
+                if (!nuked.Add(item)) continue;
+                foreach (var c in controls) if (!c.OrderedToBeIgnored) { c.OrderedToBeIgnored = true; ignored.Add(c); }
+                foreach (var bot in Security.Bots())
+                    if (bot.SelectedItem is { } at && controls.Contains(at)) bot.SelectedItem = null;
+                print($"СБ: «{item.Name}» заряжен ядерным снарядом — ботам за него нельзя", Color.Orange);
+            }
+            else if (nuked.Remove(item) && !(Explosive(item) && torpedoesAllowed != true))
+            {
+                foreach (var c in controls) if (ignored.Remove(c)) c.OrderedToBeIgnored = false;
+                print($"СБ: «{item.Name}» — ядерного снаряда в очереди нет, орудие снова у ботов", null);
+            }
+        }
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)

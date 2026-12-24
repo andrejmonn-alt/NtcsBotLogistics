@@ -339,7 +339,8 @@ internal sealed class Logistics
 
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && !c.Removed).ToList();
         // 2. Blood types of the crew, once the analyzer is on board.
-        if (Blood.GameHasBloodTypes && stock.Count("bloodanalyzer") > 0)
+        // Not under an alert: the medic walked the sub taking blood samples through the full alert and the flooding (round 6).
+        if (Blood.GameHasBloodTypes && stock.Count("bloodanalyzer") > 0 && Readiness.Current < Readiness.Grade.Повышенная)
         {
             var patient = crew
                 .Where(c => !Blood.IsKnown(c) && !taken.Contains(c))
