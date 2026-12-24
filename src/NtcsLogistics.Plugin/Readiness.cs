@@ -29,6 +29,17 @@ internal static class Readiness
         level = Grade.Отбой;
         announced = false;
         plans.Clear();
+        abyssState = 0;
+    }
+
+    /// <summary>0 — far above the abyss; 1 — within 50 m above its line; 2 — below it.</summary>
+    private static int abyssState;
+
+    private static int Abyss(Submarine sub)
+    {
+        if (Level.Loaded is not { } level || Level.IsLoadedOutpost) return 0;
+        var y = sub.WorldPosition.Y - sub.Borders.Height / 2f;
+        return y < level.AbyssStart ? 2 : y < level.AbyssStart + 5000 ? 1 : 0;
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -52,6 +63,28 @@ internal static class Readiness
         else if (movers >= 3 || leaks >= 3) { wanted = Grade.Полная; reason = movers >= 3 ? $"массированная атака — целей {movers}" : $"пробоин {leaks}"; }
         else if (near.Count > 0 || leaks > 0) { wanted = Grade.Повышенная; reason = near.Count > 0 ? $"контакт — {Ustav.ContactName(near[0])}, {(int)(Mechanic.DistanceToHull(sub, near[0].WorldPosition) / 100)} м" : "пробоина"; }
         else { wanted = Grade.Боевая; reason = "штатный заплыв"; }
+        // The abyss itself is an alert, creature or not: below the abyss line «Полная» (suits on, everyone at his post), within
+        // 50 m above it «Повышенная». Entering and leaving are announced on the radio and on every screen.
+        var depth = Abyss(sub);
+        if (depth == 2 && wanted < Grade.Полная) { wanted = Grade.Полная; reason = "мы в бездне"; }
+        else if (depth == 1 && wanted < Grade.Повышенная) { wanted = Grade.Повышенная; reason = "подходим к бездне — до неё меньше 50 м"; }
+        if (depth != abyssState)
+        {
+            var line = depth switch
+            {
+                2 => "Внимание всем! Вошли в бездну. Полная боевая готовность: скафандры, все по постам. Здесь давление и твари бездны.",
+                1 when abyssState == 2 => "Вышли из бездны. До неё меньше 50 м — повышенная готовность.",
+                1 => "До бездны меньше 50 м. Повышенная готовность, механикам и инженерам — скафандры.",
+                _ => abyssState == 0 ? null : "Отошли от бездны.",
+            };
+            abyssState = depth;
+            if (line is not null)
+            {
+                Ustav.Banner(line);
+                cmd.Report(line, channel: Channel.Emergency, identifier: "ntcslogistics.abyss".ToIdentifier(), minDurationBetweenSimilar: 10);
+                print($"готовность, бездна: {line}", Color.Orange);
+            }
+        }
 
         if (wanted >= level) calmSince = now;
         var change = !announced || wanted > level || (wanted < level && now - calmSince > 30);
@@ -72,7 +105,7 @@ internal static class Readiness
             "Медблоку — изоляция и санитарный контроль; экипажу — подчиняться командам медиков; гвардии — охрана изолятора.", print);
         var abyss = enemies.FirstOrDefault(c => AbyssSpecies.Any(s => c.SpeciesName.Value.Contains(s, StringComparison.OrdinalIgnoreCase))
             && Mechanic.DistanceToHull(sub, c.WorldPosition) < 20000);
-        Plan(cmd, "Бездна", abyss is not null, $"существо бездны — {abyss?.DisplayName}",
+        Plan(cmd, "Бездна", abyss is not null || abyssState == 2, abyss is not null ? $"существо бездны — {abyss.DisplayName}" : "лодка в бездне",
             "Навигатору — манёвр уклонения; гвардии — огонь по готовности; механикам — герметизация; медикам — эвакуация раненых.", print);
     }
 
