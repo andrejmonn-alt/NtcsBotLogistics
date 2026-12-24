@@ -189,7 +189,7 @@ internal static class SecurityTeam
         }
     }
 
-    private static string Short(Character c) => c.Info?.OriginalName?.Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
+    private static string Short(Character c) => Ranks.Bare(c).Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
 
     private static void Announce(List<Character> aboard, IReadOnlyList<Post> list, Submarine sub, Action<string, Color?> print)
     {

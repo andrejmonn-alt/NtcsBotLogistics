@@ -158,6 +158,14 @@ internal static class Ranks
         var current = info.Name;
         // Renamed by someone else (a player, the game) since we last did it: what he is called now, without a rank, is his name.
         if (current != r.Given) r.Bare = Strip(current);
+        // A bot with a foreign (Latin) name gets a Russian or Slavic one in Cyrillic, once; players keep theirs (SlavicNames).
+        if (c.IsBot && r.Bare.Length > 0 && !SlavicNames.IsCyrillic(r.Bare))
+        {
+            var taken = records.Values.Where(x => x != r).Select(x => x.Bare).ToHashSet();
+            var was = r.Bare;
+            r.Bare = SlavicNames.For(c, Life.Key(c), taken);
+            log($"имена: {was} → {r.Bare}", null);
+        }
         var desired = Shown(c) ? Compose(r.Rank, r.Bare) : r.Bare;
         if (desired == current) { r.Given = current; return; }
         Rename(c, info, current, desired);

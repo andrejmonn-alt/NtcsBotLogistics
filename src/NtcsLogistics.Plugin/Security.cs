@@ -73,6 +73,7 @@ internal static class Security
     internal static void Reset()
     {
         SecurityTeam.Reset();
+        Ammo.Reset();
         CorpseStrip.Reset();
         forbidden.Clear();
         lastThreatAt = double.MinValue;
@@ -283,9 +284,10 @@ internal static class Security
         Nest.Update(bots, sub, Busy, print);
         CorpseStrip.Update(bots, sub, Busy, print);
         ManTurrets(bots, sub);
+        Ammo.Update(Interval, bots, sub, print);
     }
 
-    private static string Surname(Character c) => c.Info?.OriginalName?.Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
+    private static string Surname(Character c) => Ranks.Bare(c).Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
         && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective or StripObjective or HydrophoneObjective);
