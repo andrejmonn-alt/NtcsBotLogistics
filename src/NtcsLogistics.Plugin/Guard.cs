@@ -94,8 +94,8 @@ internal static class Guard
         for (int i = 0; i < hostiles.Count; i++)
         {
             var c = hostiles[i];
-            // Creatures in the water, and the crew of an enemy submarine; not what sits in a wreck, nor a lone swimmer.
-            if (c.IsDead || (c.IsHuman ? c.Submarine is not { Info.IsEnemySubmarine: true } : c.Submarine != null)) continue;
+            // Creatures in the water, and the crew of a hostile submarine; not what sits in a wreck, nor a lone swimmer.
+            if (c.IsDead || (c.IsHuman ? c.Submarine == sub || c.Submarine is not { Info.Type: SubmarineType.Player or SubmarineType.AIControlled } : c.Submarine != null)) continue;
             var d = Mechanic.DistanceToHull(sub, c.WorldPosition);
             if (d < FarFrom) { near = true; break; }
             if (d < FarReach) far = true;
