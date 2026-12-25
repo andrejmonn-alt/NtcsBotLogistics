@@ -323,10 +323,11 @@ internal static class Ranks
         return titled.Replace(message, "$1 ");
     }
 
-    private static bool SpeakPrefix(Character __instance, ref string message)
+    private static bool SpeakPrefix(Character __instance, ref string message, Barotrauma.Networking.ChatMessageType? messageType)
     {
         if (CultVisit.Mute(__instance)) return false;
         message = Tidy(message);
+        if (messageType is null or Barotrauma.Networking.ChatMessageType.Default && !string.IsNullOrEmpty(message)) message = Nicknames.Apply(__instance, message);
         return true;
     }
 

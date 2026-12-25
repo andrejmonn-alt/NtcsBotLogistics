@@ -247,7 +247,9 @@ internal static class Collective
     internal static Hull? MeetingPlace(List<Character> bots) => PlaceFor(bots);
     internal static Character? ChairOf(List<Character> bots, Character? not = null) =>
         bots.Where(b => b != not && Able(b)).OrderByDescending(b => b.HasJob("captain") ? 100 : Ranks.Of(b)).ThenByDescending(b => Esteem.Standing(b.Name) ?? 0).FirstOrDefault();
-    internal static void Call(Hull place, IEnumerable<Character> who, string what, Action<List<Character>> run) => Gather(place, who, what, run);
+    internal static void Call(Hull place, IEnumerable<Character> who, string what, Action<List<Character>> run, bool sit = false) => Gather(place, who, what, run, sit);
+    /// <summary>From a gathering's rite: keep them together this long.</summary>
+    internal static void Hold(float seconds) => holdFor = Math.Max(holdFor, seconds);
 
     private static Character? Chair(List<Character> bots, Character? not = null) =>
         Captain.Bot() is { } cap && cap != not && Able(cap) ? cap
@@ -549,7 +551,7 @@ internal static class Collective
 
     // ---------------------------------------------------------------- rumours
 
-    private static readonly HashSet<string> RumourKinds = ["murder", "outsider", "attack", "theft", "drunk", "defy", "wantedtrouble", "impact", "blackout", "stopwork_bad", "missionsfail"];
+    private static readonly HashSet<string> RumourKinds = ["murder", "outsider", "attack", "theft", "debt", "drunk", "defy", "wantedtrouble", "impact", "blackout", "stopwork_bad", "missionsfail"];
     private static readonly HashSet<string> ProvingKinds = ["save", "rescue", "monsters", "repair", "fire", "leak", "heal", "pirates"];
 
     /// <summary>Every deed (from Esteem): a bad one starts a rumour among its witnesses; a brave one in a fight proves a newcomer.</summary>
@@ -653,7 +655,7 @@ internal static class Collective
             "lie" => "lie",
             "murder" or "outsider" => "murder",
             "attack" or "wantedtrouble" => "attack",
-            "theft" => "theft",
+            "theft" or "debt" => "theft",
             "drunk" => "drunk",
             "defy" => "defy",
             _ => "work",

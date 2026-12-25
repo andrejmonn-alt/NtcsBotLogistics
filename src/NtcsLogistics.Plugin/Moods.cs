@@ -183,6 +183,9 @@ internal static class Moods
         return treatIds.Contains(i.Prefab.Identifier.Value);
     }
 
+    /// <summary>Handed over by agreement (a stake, a present between bots): neither a gift nor a robbery.</summary>
+    internal static void Given(Item item, Character to) { if (Treat(item)) owner[item] = to; }
+
     /// <summary>
     /// Treats changing hands between crewmates. Tester's fix: only the crew's inventories are looked through (not every item in the
     /// world), and the record forgets removed items once it holds more than 128.

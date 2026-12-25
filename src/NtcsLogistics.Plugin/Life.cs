@@ -50,6 +50,7 @@ internal static class Life
         Apprentice.Reset();
         Kin.Reset();
         Ranks.Reset();
+        Pastime.Reset();
     }
 
     internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
@@ -61,6 +62,8 @@ internal static class Life
         {
             fast = 2;
             Guard("помощь", () => Aid.Update(sub, print), print);
+            Guard("просьбы", Favours.Watch, print);
+            Guard("последние слова", () => Kin.LastWords(print), print);
         }
         const float step = 5;
         // One part a frame, not all five in one: at the round's start (ranks for twenty, characters dealt, kin made) the five together
@@ -73,12 +76,16 @@ internal static class Life
             case 2: Guard("связи", () => Bonds.Update(step, sub, print), print); break;
             case 3: Guard("ученики", () => Apprentice.Update(step, sub, print), print); break;
             case 4: Guard("родня", () => Kin.Update(step, sub, print), print); break;
+            case 5: Guard("прозвища", () => Nicknames.Update(sub, print), print); break;
+            case 6: Pastime.Tick(step); Guard("просьбы", () => Favours.Update(step, sub, print), print); break;
+            case 7: Guard("игры", () => Games.Update(step, sub, print), print); break;
+            case 8: Guard("праздники", () => Feasts.Update(step, sub, print), print); break;
             default: return;
         }
         phase++;
     }
 
-    private static int phase = 5;
+    private static int phase = 9;
 
     private static readonly Dictionary<string, double> erredAt = new();
 
@@ -102,6 +109,9 @@ internal static class Life
         Bonds.Save(e);
         Apprentice.Save(e);
         Kin.Save(e);
+        Nicknames.Save(e);
+        Favours.Save(e);
+        Feasts.Save(e);
         root.Add(e);
     }
 
@@ -116,6 +126,9 @@ internal static class Life
         Bonds.Load(e);
         Apprentice.Load(e);
         Kin.Load(e);
+        Nicknames.Load(e);
+        Favours.Load(e);
+        Feasts.Load(e);
     }
 
     internal static IEnumerable<string> Describe()
@@ -127,6 +140,7 @@ internal static class Life
         foreach (var l in Bonds.Describe()) yield return l;
         foreach (var l in Apprentice.Describe()) yield return l;
         foreach (var l in Kin.Describe()) yield return l;
+        foreach (var l in Nicknames.Describe().Concat(Favours.Describe()).Concat(Games.Describe()).Concat(Feasts.Describe())) yield return l;
     }
 
     // ---------------------------------------------------------------- moving records to a new name

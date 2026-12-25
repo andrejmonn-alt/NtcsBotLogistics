@@ -77,7 +77,7 @@ internal static class Esteem
     }
 
     internal static bool IsBad(string kind) => kind is "attack" or "murder" or "impact" or "blackout" or "stopwork_bad" or "drunk" or "theft"
-        or "wantedtrouble" or "defy" or "missionsfail" or "outsider" || kind.StartsWith("death");
+        or "wantedtrouble" or "debt" or "defy" or "missionsfail" or "outsider" || kind.StartsWith("death");
 
     /// <summary>The crew's standing of a person: the average of the bots' opinions of him (null: nobody to ask).</summary>
     internal static float? Standing(string subject)
@@ -122,6 +122,7 @@ internal static class Esteem
         string? about = null)
     {
         if (subject is null || !subject.IsOurCrew()) return;
+        Nicknames.OnDeed(subject, kind);
         if (cap > 0)
         {
             var key = (subject.Name, kind);
@@ -293,7 +294,11 @@ internal static class Esteem
         {
             if (!dead.IsHuman)
             {
-                if (dead.CauseOfDeath?.Killer is { } k && k.IsOurCrew() && dead.IsHostile()) Deed(k, 2, "monsters", "бьёт тварей исправно", cap: 12);
+                if (dead.CauseOfDeath?.Killer is { } k && k.IsOurCrew() && dead.IsHostile())
+                {
+                    Nicknames.OnKill(k, dead);
+                    Deed(k, 2, "monsters", "бьёт тварей исправно", cap: 12);
+                }
                 continue;
             }
             if (!dead.IsOurCrew())

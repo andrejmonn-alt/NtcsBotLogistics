@@ -47,7 +47,9 @@ internal static class Barter
     {
         // A revolver round to an officer is no barter: the order to clear the site nearby (Sweep).
         if (item.Prefab.Identifier == Storm.Signal && bot.HasJob("securityofficer") && bot.IsOurCrew() && giver.IsOurCrew()) { Sweep.OnHandover(giver, bot); return; }
-        if (Moods.Treat(item) || !bot.IsOurCrew() || !giver.IsOurCrew()) return;
+        if (!bot.IsOurCrew() || !giver.IsOurCrew()) return;
+        // What he asked for, what he had lent, a birthday present: no barter either.
+        if (Favours.Received(giver, bot, item) || Feasts.Present(giver, bot, item) || Moods.Treat(item)) return;
         var offer = pending.FirstOrDefault(p => p.Giver == giver && p.Bot == bot);
         if (offer is null) pending.Add(offer = new Offer { Giver = giver, Bot = bot });
         if (!offer.Items.Contains(item)) offer.Items.Add(item);
@@ -98,7 +100,7 @@ internal static class Barter
     }
 
     /// <summary>What a bot can part with: not his ID card, not what he wears, not what is in his hands.</summary>
-    private static bool Spare(Character bot, Item i)
+    internal static bool Spare(Character bot, Item i)
     {
         if (i.HasTag("identitycard".ToIdentifier()) || bot.HasEquippedItem(i) || bot.HeldItems.Contains(i)) return false;
         var slot = bot.Inventory.FindIndex(i) is var at and >= 0 && at < bot.Inventory.SlotTypes.Length ? bot.Inventory.SlotTypes[at] : InvSlotType.Any;
