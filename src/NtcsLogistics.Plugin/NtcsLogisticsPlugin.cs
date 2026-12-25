@@ -134,7 +134,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             });
             hooks.RegisterHook(onCampaignLoad);
 
-            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}", Color.LightGreen);
+            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}; орудия: {FarFire.Status}", Color.LightGreen);
         }
         catch (Exception ex)
         {

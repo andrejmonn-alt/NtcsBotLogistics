@@ -238,7 +238,7 @@ internal static class Navigator
     private static bool Maneuver(Character nav, Steering steering, Submarine sub, Action<string, Color?> print)
     {
         var now = Timing.TotalTime;
-        var guns = SubCache.GetTurrets(sub).Where(t => Gun(t.Item) && Ready(t.Turret)).Select(t => t.Turret).ToList();
+        var guns = SubCache.GetTurrets(sub).Where(t => Gun(t.Item) && !Guard.Explosive(t.Item) && Ready(t.Turret)).Select(t => t.Turret).ToList();
         var threats = SubCache.GetHostiles().Where(c => !c.IsDead && !c.Removed && c.Submarine != sub
                 && !c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase)
                 && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < ManeuverRange + sub.Borders.Width / 2f)

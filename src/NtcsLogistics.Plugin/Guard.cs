@@ -39,24 +39,19 @@ internal static class Guard
         foreach (var i in ignored) if (!i.Removed) i.OrderedToBeIgnored = false;
         ignored.Clear();
         nuked.Clear();
-        torpedoesAllowed = null;
-        nearAt = double.MinValue;
     }
 
     // ---- torpedoes ----
 
     private static readonly HashSet<Item> ignored = new();
-    private static bool? torpedoesAllowed;
-    private static double nearAt = double.MinValue;
-    /// <summary>Torpedoes and swarm rockets fly only at what is this far from the hull (50 m), and up to <see cref="FarReach"/>.</summary>
-    internal const float FarFrom = 5000;
+    /// <summary>Torpedoes and swarm rockets fly only at what is this far from the hull (30 m; a torpedo's blast is 7.5 m), and up to <see cref="FarReach"/>.</summary>
+    internal const float FarFrom = 3000;
     internal const float FarReach = 9500;
 
     /// <summary>
     /// The torpedo tube is for something big and not at the hull. A gunner fired two high-explosive torpedoes at crawlers and an ice
     /// spire right by the Legat (16:03): the blast holed the big ballast, the sub filled, sank onto the rocks, and 19 died of the
-    /// pressure. Bots may work the tube and the swarm launcher (and their periscopes) only while a creature is 50–95 m from the hull and nothing
-    /// hostile is nearer — on the Legat too; each shot is checked again (<see cref="FarFire"/>); and they never load a nuclear, supernuke or singularity torpedo — that is for a human hand.
+    /// pressure. Bots fire the tube and the swarm launcher only at what is 30–95 m from the hull, on the Legat too (<see cref="FarFire"/>); and they never load a nuclear, supernuke or singularity torpedo — that is for a human hand.
     /// </summary>
     internal static bool Explosive(Item turret) => turret.Prefab.Identifier.Value is var id
         && (id.Contains("torpedo") || id.Contains("swarm") || id.Contains("depthcharge") || id.Contains("missile") || id.Contains("rocket"));
@@ -89,29 +84,11 @@ internal static class Guard
         }
         NukeTurrets(turrets, print);
         if (tubes.Count + depth.Count == 0) return;
-        var hostiles = SubCache.GetHostiles();
-        bool near = false, far = false;
-        for (int i = 0; i < hostiles.Count; i++)
-        {
-            var c = hostiles[i];
-            // Creatures in the water, and the crew of a hostile submarine; not what sits in a wreck, nor a lone swimmer.
-            if (c.IsDead || (c.IsHuman ? c.Submarine == sub || c.Submarine is not { Info.Type: SubmarineType.Player or SubmarineType.AIControlled } : c.Submarine != null)) continue;
-            var d = Mechanic.DistanceToHull(sub, c.WorldPosition);
-            if (d < FarFrom) { near = true; break; }
-            if (d < FarReach) far = true;
-        }
-        // Closed at once, opened again only after 10 s with nothing near: creatures circling at the line had the tubes opened and closed every
-        // 3 s, and the gunners ran to them and back. A first target coming from afar opens them at once.
-        if (near) nearAt = Timing.TotalTime;
-        var allowed = far && !near && Timing.TotalTime - nearAt > 10;
-        // Depth-charge tubes are never a gunner's: DepthCharges drops them.
+        // Depth-charge tubes are never a gunner's: DepthCharges drops them. Torpedoes and the swarm launcher always have their man: with the
+        // tubes closed whenever anything was within 50 m he was called off to other guns, and in ten minutes they were open for 37 s, not one
+        // shot. Whether to fire is decided at every shot (FarFire).
         foreach (var tube in depth) Close(tube, true);
-        if (torpedoesAllowed == allowed) return;
-        torpedoesAllowed = allowed;
-        foreach (var tube in tubes) Close(tube, !allowed);
-        if (tubes.Count > 0)
-            print(allowed ? $"СБ: цель дальше {(int)(FarFrom / 100)} м от корпуса — торпеды и ракеты разрешены"
-                : near ? $"СБ: цель ближе {(int)(FarFrom / 100)} м от корпуса — торпеды и ракеты закрыты для ботов" : "СБ: торпеды и ракеты ждут цели вдали от корпуса", Color.Orange);
+        foreach (var tube in tubes) Close(tube, false);
     }
 
     private static void Close(Item tube, bool close)
@@ -123,9 +100,6 @@ internal static class Guard
             else if (!item.OrderedToBeIgnored) { item.OrderedToBeIgnored = true; ignored.Add(item); }
         }
     }
-
-    /// <summary>Torpedoes and rockets may fly now: something hostile far off and nothing near.</summary>
-    internal static bool FarOpen => torpedoesAllowed == true;
 
     private static readonly HashSet<Item> nuked = new();
 
@@ -154,7 +128,7 @@ internal static class Guard
                     if (bot.SelectedItem is { } at && controls.Contains(at)) bot.SelectedItem = null;
                 print($"СБ: «{item.Name}» заряжен ядерным снарядом — ботам за него нельзя", Color.Orange);
             }
-            else if (nuked.Remove(item) && !(Explosive(item) && torpedoesAllowed != true))
+            else if (nuked.Remove(item) && !(Explosive(item) && !FarFire.Far(item)))
             {
                 foreach (var c in controls) if (ignored.Remove(c)) c.OrderedToBeIgnored = false;
                 print($"СБ: «{item.Name}» — ядерного снаряда в очереди нет, орудие снова у ботов", null);

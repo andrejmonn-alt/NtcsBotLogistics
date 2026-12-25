@@ -452,8 +452,8 @@ internal static class Security
         }
         // Hostiles, our crew and turrets from the shared cache (tester's fix).
         var enemies = new List<Character>();
-        // Torpedoes and rockets are for the far ones: then those count as targets too.
-        var range = (Guard.FarOpen ? Guard.FarReach : BattleRange) + sub.Borders.Width / 2f;
+        // From 95 m: torpedoes and rockets are for the far ones, and every gunner is at his gun before they come.
+        var range = Guard.FarReach + sub.Borders.Width / 2f;
         var rangeSq = range * range;
         var hostiles = SubCache.GetHostiles();
         for (int i = 0; i < hostiles.Count; i++)
