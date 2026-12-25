@@ -9,7 +9,7 @@ namespace NtcsLogistics;
 /// Ordered by a player with a single revolver round handed to a security bot, or to the captain bot away from a peaceful outpost (at one
 /// it is the <see cref="Storm"/>); a second round is the recall. The captain bot orders it himself, once a site a round, when the sub
 /// lies still within 80 m of a site with enemies in it.
-/// The group: every fit officer (one stays at the guns when there are three or more), armed from the sub's stores with rounds, a
+/// The group: every fit officer (all but one, who stays at the guns, when there are three or more), armed from the sub's stores with rounds, a
 /// spare oxygen tank and something to force doors with. They set out together, fight what is hostile there, force the shut doors of a
 /// wreck or station on their way, destroy the Thalamus's brain, bring out their fallen, and come home. A man badly hurt or low on air
 /// goes home by himself. What nobody can get to is left after a while, and said so. The sub waits for them.
@@ -132,9 +132,10 @@ internal static class Sweep
         var fit = Security.Bots().Where(b => b.Submarine is not null && (b.Submarine == sub || foot) && !Hurt(b) && b.AIController is HumanAIController
                 && !Rescuing(b) && !OthersOrder(b) && (foot || !Morale.AfraidOutside(b)))
             .OrderBy(b => b == leader ? 0 : 1).ThenBy(SecurityTeam.GuardRank).ToList();
-        // One stays at the guns when there are three or more: the last in the order (a gunner).
-        if (fit.Count >= 3 && !foot) fit.RemoveAt(fit.Count - 1);
-        fit = fit.Take(6).ToList();
+        // Everyone goes but one, who stays at the guns (the last in the order, a gunner); of two both go: nobody is sent alone. When a
+        // healthy man stays anyway (afraid of the water, under another mod's order), he is the one.
+        var stays = Security.Bots().Any(b => b.Submarine == sub && !fit.Contains(b) && !Hurt(b) && !Rescuing(b));
+        if (fit.Count >= 3 && !stays) fit.RemoveAt(fit.Count - 1);
         if (fit.Count < least || fit.Count == 0) return fit.Count == 0 ? "нет годных бойцов СБ" : $"бойцов мало ({fit.Count})";
 
         Site = site;
