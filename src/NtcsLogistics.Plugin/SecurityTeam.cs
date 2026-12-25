@@ -120,6 +120,10 @@ internal static class SecurityTeam
         }
         // Around the sub, clockwise from straight up: neighbours in the list are neighbours on the hull, so a sector is one side.
         posts = list.OrderBy(p => Angle(p, sub)).ThenBy(p => p.Controller.ID).ToList();
+        // The sectors follow the new list: they kept the posts of the first one, «whose post is it» compared the two and found every gun
+        // free, and a gunner without work sat down at another's periscope and pushed its owner off.
+        foreach (var id in sectors.Keys.ToList())
+            sectors[id] = sectors[id].Select(old => posts.FirstOrDefault(p => p.Controller == old.Controller)).OfType<Post>().ToList();
     }
 
     private static float Angle(Post p, Submarine sub)

@@ -88,6 +88,9 @@ internal static class Airlocks
         }
     }
 
+    /// <summary>Marked by us now.</summary>
+    internal static bool Holds(Door d) => marked.Contains(d) || stuckMarked.ContainsKey(d);
+
     /// <summary>Removes our marks (round end), so they never end up saved with the sub.</summary>
     internal static void Reset()
     {

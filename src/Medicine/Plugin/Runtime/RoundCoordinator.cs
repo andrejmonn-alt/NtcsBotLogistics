@@ -632,7 +632,9 @@ internal sealed class RoundCoordinator
     /// care team, so the wounded brought to an outpost are treated by its medics (and our medics there help its people).
     /// </summary>
     internal static int CareTeam(Character c) =>
-        c.Submarine is { } in_ && (in_.Info.IsOutpost || in_ == Submarine.MainSub && DockedAtOutpost())
+        // An outsider who fights our crew: nobody's patient (NtcsLogistics.Foes).
+        c.TeamID == CharacterTeamType.FriendlyNPC && NtcsLogistics.Foes.Is(c) ? -1000 - c.ID
+        : c.Submarine is { } in_ && (in_.Info.IsOutpost || in_ == Submarine.MainSub && DockedAtOutpost())
         && c.TeamID is CharacterTeamType.Team1 or CharacterTeamType.FriendlyNPC
             ? (int)CharacterTeamType.FriendlyNPC
         // A friendly NPC aboard our own sub (an RKKF man come to help, or rescued) is one of us for care: our medics treat him, and an

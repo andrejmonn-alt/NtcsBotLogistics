@@ -93,6 +93,7 @@ internal static class Ledger
         attackTrace.Clear();
         idleTrace.Clear();
         damageSeen.Clear();
+        worstBlow.Clear();
         ToStash.Clear();
         nextLinePoll = 0.0;
     }
@@ -242,6 +243,8 @@ internal static class Ledger
             var key = (attacker, victim);
             var before = damageSeen.GetValueOrDefault(key);
             damageSeen[key] = a.Damage;
+            var blow = (attacker.ID, victim.ID);
+            if (a.Damage > worstBlow.GetValueOrDefault(blow)) worstBlow[blow] = a.Damage;
             if (a.Damage <= before + 0.01f || attacker.IsBot || !attacker.IsHuman || !attacker.IsOurCrew()) continue;
             if (attackTrace.TryGetValue((attacker.ID, victim.ID), out var at) && Timing.TotalTime - at < 1) continue; // the hook saw it
             attackTrace[(attacker.ID, victim.ID)] = Timing.TotalTime;
@@ -275,7 +278,10 @@ internal static class Ledger
     /// the man died of a creature's poison six minutes later, and she was his killer (25 Dec, 17:47).
     /// </summary>
     private static bool Scratch(Character dead, Character by) => Security.Accident(by, dead)
-        && (dead.LastAttackers.FirstOrDefault(a => a.Character == by)?.Damage ?? 0) < 20;
+        // The most there ever was: the game forgets a point of it every second (a cut for 30 points was «a scratch» six minutes later).
+        && Math.Max(worstBlow.GetValueOrDefault((by.ID, dead.ID)), dead.LastAttackers.FirstOrDefault(a => a.Character == by)?.Damage ?? 0) < 20;
+
+    private static readonly Dictionary<(ushort, ushort), float> worstBlow = new();
 
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {

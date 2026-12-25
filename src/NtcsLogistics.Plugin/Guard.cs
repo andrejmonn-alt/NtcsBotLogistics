@@ -39,6 +39,8 @@ internal static class Guard
         foreach (var i in ignored) if (!i.Removed) i.OrderedToBeIgnored = false;
         ignored.Clear();
         nuked.Clear();
+        cleaned = null;
+        capTried.Clear();
     }
 
     // ---- torpedoes ----
@@ -56,8 +58,32 @@ internal static class Guard
     internal static bool Explosive(Item turret) => turret.Prefab.Identifier.Value is var id
         && (id.Contains("torpedo") || id.Contains("swarm") || id.Contains("depthcharge") || id.Contains("missile") || id.Contains("rocket"));
 
+    private static Submarine? cleaned;
+
+    /// <summary>
+    /// «Ignored by bots» marks that came in with the submarine's own file. The Legat had been saved while the mod's marks stood: its
+    /// swarm launcher, torpedo tube, both their periscopes, the deconstructor and an airlock hatch were closed to bots for good in every
+    /// round since, and whatever opened the tubes took off only marks of its own (25 Dec). Cleared once a round, before the mod sets its
+    /// own marks; in a campaign only from the guns and their periscopes, machines and hatches (a player's order to ignore a thing stays).
+    /// </summary>
+    private static void ClearStale(Submarine sub, Action<string, Color?> print)
+    {
+        if (cleaned == sub) return;
+        cleaned = sub;
+        var campaign = GameMain.GameSession?.Campaign is not null;
+        var controls = SubCache.GetTurrets(sub).SelectMany(t => t.Item.GetConnectedComponents<Controller>()).Select(c => c.Item).ToHashSet();
+        var stale = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.OrderedToBeIgnored && !ignored.Contains(i)
+            && !Blasts.Nuclear(i.Prefab) && !(i.GetComponent<Door>() is { } d && (Airlocks.Holds(d) || Brig.IsDisposal(d)))
+            && (!campaign || controls.Contains(i) || i.GetComponent<Turret>() is not null || i.GetComponent<Door>() is not null
+                || i.GetComponent<Deconstructor>() is not null || i.GetComponent<Fabricator>() is not null)).ToList();
+        if (stale.Count == 0) return;
+        foreach (var i in stale) i.OrderedToBeIgnored = false;
+        print($"лодка: сняты старые метки «ботам не трогать», сохранённые в файле подлодки — {string.Join(", ", stale.Select(i => i.Name).Distinct().Take(10))} ({stale.Count} шт.)", Color.LightGreen);
+    }
+
     private static void Torpedoes(Submarine sub, Action<string, Color?> print)
     {
+        ClearStale(sub, print);
         foreach (var t in Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && !i.OrderedToBeIgnored
                      && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity" or "nucleardepthcharge" or "40mmnuke" or "nuclearshell" or "nuclearshellcheap"))
         {
@@ -102,6 +128,7 @@ internal static class Guard
     }
 
     private static readonly HashSet<Item> nuked = new();
+    private static readonly Dictionary<(ushort, ushort), double> capTried = new();
 
     /// <summary>
     /// A gun whose next shot is nuclear is not for bots, whatever the target. Round 6 (02:54:47): a security bot at the railgun
@@ -253,7 +280,12 @@ internal static class Guard
         {
             if (caps.Count == 0) break;
             if (bot.AIController is not HumanAIController ai || ai.ObjectiveManager.Objectives.Any(o => o is AIObjectiveRepairItem)) continue;
-            var cap = caps.OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, bot.WorldPosition)).First();
+            // One he was sent to and dropped at once (under water, no way there) is not given to him again for 25 s: the same order went out
+            // every 3 s for a minute, and in all that time he loaded nothing and mended nothing else.
+            var cap = caps.Where(c => !(capTried.TryGetValue((bot.ID, c.ID), out var at) && Timing.TotalTime - at < 25))
+                .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, bot.WorldPosition)).FirstOrDefault();
+            if (cap is null) continue;
+            capTried[(bot.ID, cap.ID)] = Timing.TotalTime;
             caps.Remove(cap);
             ai.ObjectiveManager.AddObjective(new AIObjectiveRepairItem(bot, cap, ai.ObjectiveManager, priorityModifier: 1, isPriority: true));
             bot.Report($"Чиню конденсатор у {cap.CurrentHull?.DisplayName ?? "орудий"} — {(int)cap.ConditionPercentage}%.", Channel.Guard,

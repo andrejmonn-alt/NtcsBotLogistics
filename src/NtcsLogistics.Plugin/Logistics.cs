@@ -85,6 +85,8 @@ internal sealed class Logistics
         Readiness.Reset();
         ReactorGuard.Reset();
         Ladders.Reset();
+        Foes.Reset();
+        Mechanic.NewRound();
         Hydrophone.Reset();
         SteamPipes.Reset();
         EngineerGear.Reset();

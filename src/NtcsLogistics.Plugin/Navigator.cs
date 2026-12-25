@@ -195,6 +195,12 @@ internal static class Navigator
         if (Timing.TotalTime - statusAt < 30) return;
         statusAt = Timing.TotalTime;
         var at = Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.SelectedItem == steering.Item);
+        if (sub.Velocity.Length() < 0.3f)
+        {
+            var engines = SubCache.GetRepairables(sub).Select(r => r.Item).Where(i => !i.Removed && i.Submarine == sub && i.GetComponent<Engine>() is not null)
+                .Select(i => $"«{i.Name}» {i.ConditionPercentage:0}%, питание {(i.GetComponent<Engine>()!.Voltage):0.0}, тяга {i.GetComponent<Engine>()!.Force:0}, вода {i.CurrentHull?.WaterPercentage ?? 0:0}%");
+            print($"штурман: стоим — {string.Join("; ", engines)}; воды в лодке {SubCache.GetHulls(sub).Where(h => !h.IsWetRoom).Select(h => h.WaterPercentage).DefaultIfEmpty(0).Average():0}%; терминал {steering.Item.ConditionPercentage:0}%", null);
+        }
         var to = target is { } t ? $", до точки {(int)(Vector2.Distance(t, sub.WorldPosition) / 100)} м" : "";
         print($"штурман: режим «{mode}»{(targetLabel is { Length: > 0 } ? $" («{targetLabel}»)" : "")}{to}, скорость {sub.Velocity.Length():0.0}, за штурвалом: {(at is null ? $"никого ({nav.Name} — {(nav.AIController as HumanAIController)?.ObjectiveManager?.CurrentObjective?.DebugTag ?? "?"})" : at.Name)}", null);
     }

@@ -21,6 +21,8 @@ internal static class SteamPipes
     private static FieldInfo? networksField, nodesField, stateField, progressField, localPosField, hullField, subField;
     private static MethodInfo? worldPos;
     private static readonly Dictionary<object, double> reported = new();
+    /// <summary>Who found no suit for the steam, and when.</summary>
+    internal static readonly Dictionary<ushort, double> NoSuit = new();
 
     internal static void Reset()
     {
@@ -29,6 +31,7 @@ internal static class SteamPipes
         worldPos = null;
         reported.Clear();
         sentAway.Clear();
+        NoSuit.Clear();
     }
 
     private static bool Find()
@@ -146,6 +149,7 @@ internal static class SteamPipes
         {
             var welder = Mechanic.Bots().Concat(Engineer.Bots())
                 .Where(b => b.Submarine == sub && Torch(b) is not null && b.AIController is HumanAIController a
+                    && !(NoSuit.TryGetValue(b.ID, out var refused) && Timing.TotalTime - refused is >= 0 and < 40)
                     && !a.ObjectiveManager.Objectives.Any(o => o is SteamWeldObjective or DragObjective) && b.SelectedCharacter is null)
                 .OrderBy(b => b.HasJob("mechanic") ? 0 : 1)
                 .ThenBy(b => b.Inventory.FindEquippedItemByTag(Tags.HeavyDivingGear) is not null ? 0 : 1)
@@ -223,6 +227,13 @@ internal sealed class SteamWeldObjective : AIObjective
             suitTried = true;
             TryAddSubObjective(ref suitUp, constructor: () => new AIObjectiveFindDivingGear(character, needsDivingSuit: true, objectiveManager),
                 onCompleted: () => RemoveSubObjective(ref suitUp), onAbandon: () => RemoveSubObjective(ref suitUp));
+            return;
+        }
+        // No suit found: not into the jet without one — three went one after another and were carried out burnt (25 Dec, 19:40).
+        if (character.Inventory.FindEquippedItemByTag(Tags.HeavyDivingGear) is null)
+        {
+            SteamPipes.NoSuit[character.ID] = Timing.TotalTime;
+            Quit("скафандра не нашёл, в пар без него не пойду");
             return;
         }
         // Distances and aim in the unturned frame the weld is checked in: aimed at the drawn jet, the torch missed it whenever the

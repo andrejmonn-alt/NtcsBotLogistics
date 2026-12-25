@@ -54,7 +54,13 @@ internal static class Ustav
     /// </summary>
     internal static bool IsHostile(this Character c)
     {
-        if (c.IsDead || c.Removed || c.IsOurCrew()) return false;
+        return !c.IsDead && !c.Removed && c.WasHostile();
+    }
+
+    /// <summary>The same for the dead: whether he was an enemy.</summary>
+    internal static bool WasHostile(this Character c)
+    {
+        if (c.IsOurCrew()) return false;
         if (c.AIController is EnemyAIController enemy) return enemy.PetBehavior is null;
         return c.IsHuman && (c.TeamID is CharacterTeamType.Team2 or CharacterTeamType.None || c.IsFriendlyNPCTurnedHostile);
     }

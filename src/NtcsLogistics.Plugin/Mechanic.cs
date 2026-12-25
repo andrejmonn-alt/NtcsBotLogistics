@@ -142,7 +142,12 @@ internal static class Mechanic
         // Outer gaps and repairables from the shared cache (tester's fix).
         var outerGaps = SubCache.GetOuterGaps(sub);
         for (int i = 0; i < outerGaps.Count; i++)
-            if (Leaks.Real(outerGaps[i], sub)) { Order(mechanic, "fixleaks"); return; }
+            if (Leaks.Real(outerGaps[i], sub))
+            {
+                if (Machinist(mechanic, manager, sub)) return;
+                Order(mechanic, "fixleaks");
+                return;
+            }
 
         static bool Needs(Item i) => i.Repairables.Any(r => r.IsBelowRepairThreshold);
         var mine = new List<Item>();
@@ -177,6 +182,39 @@ internal static class Mechanic
         if (mechanic.CurrentOrders?.FirstOrDefault(o => o.Identifier is { } id && (id == "fixleaks" || id == "repairmechanical")) is { } standing)
             mechanic.SetOrder(standing.GetDismissal(), isNewOrder: true, speak: false, force: true);
     }
+
+    /// <summary>
+    /// While there are leaks: of three mechanics and more one sees to the machines the sub cannot do without — the ballast pumps, the other
+    /// pumps, the engine. All four went after the leaks, one of which nobody could get to, and for nine minutes the Legat lay flooded and
+    /// without way: not one pump, nor the engine, was touched (25 Dec, 19:51–20:00). True while he has such work.
+    /// </summary>
+    private static bool Machinist(Character mechanic, AIObjectiveManager manager, Submarine sub)
+    {
+        var crew = Bots().Where(b => b.Submarine == sub && b.AIController is HumanAIController a
+            && !a.ObjectiveManager.Objectives.Any(o => o is MiningObjective or SalvageObjective)).OrderBy(b => b.ID).ToList();
+        if (crew.Count < 3 || crew[0] != mechanic) return false;
+        var now = Timing.TotalTime;
+        var broken = SubCache.GetRepairables(sub).Select(r => r.Item)
+            .Where(i => !i.Removed && i.Submarine == sub && (i.GetComponent<Pump>() is not null || i.GetComponent<Engine>() is not null)
+                && i.Repairables.Any(r => r.IsBelowRepairThreshold) && !(machineTried.TryGetValue(i.ID, out var at) && now - at.Since > 45 && now - at.Since < 120))
+            .OrderBy(i => i.GetComponent<Pump>() is not null && i.CurrentHull is { IsWetRoom: true } ? 0 : i.GetComponent<Engine>() is not null ? 1 : 2)
+            .ThenBy(i => i.ConditionPercentage).FirstOrDefault();
+        if (broken is null) return false;
+        // 45 s for one and no better: the next, and back to it in two minutes.
+        if (!machineTried.TryGetValue(broken.ID, out var t) || now - t.Since >= 120 || broken.ConditionPercentage > t.Condition + 5) machineTried[broken.ID] = (now, broken.ConditionPercentage);
+        if (mechanic.CurrentOrders?.FirstOrDefault(o => o.OrderGiver is null && o.Identifier is { } id && (id == "fixleaks" || id == "repairmechanical")) is { } standing)
+            mechanic.SetOrder(standing.GetDismissal(), isNewOrder: true, speak: false, force: true);
+        if (manager.Objectives.Any(o => o is AIObjectiveRepairItem r && r.Item == broken) || mechanic.SelectedItem == broken) return true;
+        manager.Objectives.RemoveAll(o => o is AIObjectiveRepairItem r && r.Item != broken && machineTried.ContainsKey(r.Item.ID));
+        manager.AddObjective(new AIObjectiveRepairItem(mechanic, broken, manager, priorityModifier: 2, isPriority: true));
+        mechanic.Report($"Течи — на вас, я чиню: {broken.Name} ({broken.ConditionPercentage:0}%).", identifier: $"ntcslogistics.machine.{broken.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
+        Log($"механик {mechanic.Name}: при течах — чинит «{broken.Name}» ({broken.ConditionPercentage:0}%, {broken.CurrentHull?.DisplayName.Value ?? "?"})", Color.LightBlue);
+        return true;
+    }
+
+    private static readonly Dictionary<ushort, (double Since, float Condition)> machineTried = new();
+
+    internal static void NewRound() => machineTried.Clear();
 
     private static void Order(Character mechanic, string id)
     {

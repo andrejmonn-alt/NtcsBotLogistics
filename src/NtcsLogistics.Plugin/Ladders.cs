@@ -61,6 +61,32 @@ internal static class Ladders
             if (now - at > 3 || door.Item.Removed) { KeepOpen(door, false); kept.Remove(door); }
     }
 
+    private static IEnumerable<Barotrauma.Items.Components.Door> Hatches(Character c) => c.Submarine is null ? [] : Item.ItemList
+        .Where(i => i.Submarine == c.Submarine && Math.Abs(i.WorldPosition.X - c.WorldPosition.X) < 150 && Math.Abs(i.WorldPosition.Y - c.WorldPosition.Y) < 250)
+        .Select(i => i.GetComponent<Barotrauma.Items.Components.Door>()).OfType<Barotrauma.Items.Components.Door>().Where(d => d.LinkedGap is { IsHorizontal: false, IsRoomToRoom: true });
+
+    /// <summary>An inner hatch with no flood behind it, that he may open.</summary>
+    private static void Unshut(Character c, double now)
+    {
+        foreach (var d in Hatches(c).Where(d => !d.IsOpen && !d.IsBroken && !d.IsStuck && d.Item.HasAccess(c) && d.HasAccess(c)
+                     && !d.LinkedGap.linkedTo.OfType<Hull>().Any(h => h.WaterPercentage > 60 || h.FireSources.Count > 0)).ToList())
+        {
+            if (!kept.ContainsKey(d)) KeepOpen(d, true);
+            kept[d] = now;
+            d.TrySetState(true, isNetworkMessage: false, sendNetworkMessage: true);
+        }
+    }
+
+    /// <summary>What was round him, for the log: hatches, water, others on the ladder, where the path leads.</summary>
+    private static string Around(Character c, HumanAIController ai)
+    {
+        var hatches = Hatches(c).Select(d => d.IsOpen ? "люк открыт" : d.IsStuck ? "люк заварен" : "люк закрыт").ToList();
+        var others = Character.CharacterList.Count(o => o != c && !o.IsDead && o.IsClimbing && Vector2.Distance(o.WorldPosition, c.WorldPosition) < 250);
+        var node = ai.PathSteering?.CurrentPath?.CurrentNode;
+        var way = node is null ? "пути нет" : $"до точки {node.ID}: {node.WorldPosition.X - c.WorldPosition.X:0}, {node.WorldPosition.Y - c.WorldPosition.Y:0}";
+        return $"{(hatches.Count == 0 ? "люка рядом нет" : string.Join(", ", hatches))}, вода {c.CurrentHull?.WaterPercentage ?? 0:0}%, на трапе ещё {others}, {way}";
+    }
+
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
         timer -= deltaTime;
@@ -82,13 +108,16 @@ internal static class Ladders
                 continue;
             }
             var stuck = now - w.Since;
+            // A closed hatch by him: opened, and held for 3 s.
+            if (stuck > 3) Unshut(c, now);
             if (w.Stage == 0 && stuck > 6)
             {
                 ai.PathSteering?.ResetPath();
                 ai.SteeringManager.Reset();
                 watch[c.ID] = (w.Pos, w.Since, 1);
             }
-            else if (w.Stage == 1 && stuck > 12)
+            // Two hanging on one ladder do not let go in the same second, or they take hold of it again together.
+            else if (w.Stage == 1 && stuck > 10 + c.ID % 3 * 2)
             {
                 // Holding someone: let him go first, or both hang.
                 if (c.SelectedCharacter is not null) c.DeselectCharacter();
@@ -98,7 +127,7 @@ internal static class Ladders
                 if (!reported.TryGetValue(c.ID, out var at) || now - at > 60)
                 {
                     reported[c.ID] = now;
-                    print($"трап: {c.Name} завис на трапе ({c.CurrentHull?.DisplayName.Value ?? "?"}) 12 с — отпустил трап, ищет путь заново ({ai.ObjectiveManager.CurrentObjective?.DebugTag})", Color.Orange);
+                    print($"трап: {c.Name} завис на трапе ({c.CurrentHull?.DisplayName.Value ?? "?"}) {stuck:0} с — отпустил трап, ищет путь заново ({ai.ObjectiveManager.CurrentObjective?.DebugTag}; {Around(c, ai)})", Color.Orange);
                 }
             }
         }
