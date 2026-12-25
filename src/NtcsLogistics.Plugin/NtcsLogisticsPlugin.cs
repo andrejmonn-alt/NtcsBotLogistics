@@ -247,7 +247,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "sweep" or "life" or "rank" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "sweep" or "life" or "ammo" or "rank" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -342,6 +342,10 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             foreach (var line in Esteem.Describe()) Print(line, null);
             foreach (var line in Moods.Describe()) Print(line, null);
             foreach (var line in Collective.Describe()) Print(line, null);
+        }
+        else if (verb == "ammo")
+        {
+            foreach (var line in Ammo.Describe(Submarine.MainSub)) Print(line, null);
         }
         else if (verb == "life")
         {

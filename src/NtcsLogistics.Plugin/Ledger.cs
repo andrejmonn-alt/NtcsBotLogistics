@@ -258,7 +258,7 @@ internal static class Ledger
     /// </summary>
     internal static Character? KillerOf(Character dead)
     {
-        bool Counted(Character c) => !(c.IsHuman && c.IsOurCrew()) || AttackerOf.TryGetValue(dead.Name, out var n) && n == c.Name;
+        bool Counted(Character c) => !(c.IsHuman && c.IsOurCrew()) || AttackerOf.TryGetValue(dead.Name, out var n) && n == c.Name && !Scratch(dead, c);
         if (dead.CauseOfDeath?.Killer is { } k && k != dead && Counted(k)) return k;
         if (Timing.TotalTime - dead.LastDamageTime < 60 && dead.LastAttacker is { } last && last != dead && Counted(last)) return last;
         return null;
@@ -267,8 +267,15 @@ internal static class Ledger
     /// <summary>Whoever wounded him with a counted blow this round (a bleed-out may come minutes after the shots).</summary>
     internal static Character? Wounder(Character dead) =>
         AttackerOf.TryGetValue(dead.Name, out var name)
-            ? Character.CharacterList.FirstOrDefault(c => c.Name == name && c.IsHuman && c.IsOurCrew())
+            ? Character.CharacterList.FirstOrDefault(c => c.Name == name && c.IsHuman && c.IsOurCrew() && !Scratch(dead, c))
             : null;
+
+    /// <summary>
+    /// An accident in a fight that did him no real harm (under 20 points in all): nobody dies of that. A guard's knife slipped for 5 points,
+    /// the man died of a creature's poison six minutes later, and she was his killer (25 Dec, 17:47).
+    /// </summary>
+    private static bool Scratch(Character dead, Character by) => Security.Accident(by, dead)
+        && (dead.LastAttackers.FirstOrDefault(a => a.Character == by)?.Damage ?? 0) < 20;
 
     private static void OnAttacked(Character victim, Character? attacker, AttackResult result)
     {

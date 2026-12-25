@@ -396,6 +396,21 @@ internal static class Esteem
         Item.ItemList.Where(i => i.Submarine == sub && i.Condition <= 0).Select(i => i.GetComponent<Reactor>())
             .FirstOrDefault(r => r is { LastUserWasPlayer: true, LastUser: { IsHuman: true } u } && u.IsOurCrew())?.LastUser;
 
+    private static readonly (string Poison, string Antidote)[] Poisons =
+        [("sufforinpoisoning", "sufforinantidote"), ("morbusinepoisoning", "morbusineantidote"), ("cyanidepoisoning", "cyanideantidote")];
+
+    /// <summary>A deadly poison in him and no antidote to it anywhere aboard (nor in anyone's pocket): its name.</summary>
+    private static string? NoAntidote(Character dead)
+    {
+        foreach (var (poison, antidote) in Poisons)
+        {
+            if (Blood.Strength(dead, poison) < 10) continue;
+            if (Item.ItemList.Any(i => !i.Removed && i.Prefab.Identifier.Value == antidote && (i.Submarine == dead.Submarine || i.GetRootInventoryOwner() is Character { IsDead: false } c && c.IsOurCrew()))) return null;
+            return AfflictionPrefab.Prefabs.TryGet(poison.ToIdentifier(), out var p) ? p.Name.Value : poison;
+        }
+        return null;
+    }
+
     private static void Blame(Character dead, Submarine sub)
     {
         string why;
@@ -463,6 +478,11 @@ internal static class Esteem
                 why = $"допустил пожар, в котором сгорел {dead.Name}";
                 foreach (var e in Trade("engineer")) { culprit ??= e; Deed(e, -4, "death_fire", why, everyone: true, cap: 12, about: dead.Name); }
             }
+            else if (NoAntidote(dead) is { } poison)
+            {
+                // The medics could do nothing but keep the heart going: nobody's fault.
+                why = $"{dead.Name} отравлен ({poison}), антидота на борту не было";
+            }
             else
             {
                 why = $"не вылечил {dead.Name}";
@@ -471,7 +491,7 @@ internal static class Esteem
         }
         // He lay dying for 20 s or more (wounded, not crushed in an instant): the medics share the blame — less for one who was at
         // his side trying, the full share for one who never came.
-        if (!why.StartsWith("не вылечил") && ill.TryGetValue(dead.ID, out var sick) && Timing.TotalTime - sick.Since >= 20)
+        if (!why.StartsWith("не вылечил") && NoAntidote(dead) is null && ill.TryGetValue(dead.ID, out var sick) && Timing.TotalTime - sick.Since >= 20)
         {
             var secs = (int)(Timing.TotalTime - sick.Since);
             foreach (var m in Trade("medicaldoctor").Where(m => m != dead && !m.IsIncapacitated))

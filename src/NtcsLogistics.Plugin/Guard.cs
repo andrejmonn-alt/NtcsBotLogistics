@@ -216,7 +216,7 @@ internal static class Guard
 
     /// <summary>Busy with something that must not be dropped for the line-up: an arrest, a rescue, a disarming, a confiscation.</summary>
     private static bool Engaged(Character b) => b.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o =>
-        o is ConfiscateObjective or RescueObjective or DisarmObjective or DrunkArrestObjective or AIObjectiveCombat);
+        o is ConfiscateObjective or RescueObjective or DisarmObjective or DrunkArrestObjective or ReloadObjective or AIObjectiveCombat);
 
     private static bool AtMeeting(Character b) => b.AIController is HumanAIController ai
         && ai.ObjectiveManager.Objectives.Any(o => o is GatherObjective g && !g.IsCompleted && !g.Abandon);

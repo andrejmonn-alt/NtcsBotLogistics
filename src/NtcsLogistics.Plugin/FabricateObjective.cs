@@ -44,6 +44,10 @@ internal sealed class FabricateObjective : AIObjective
     private Phase phase = Phase.Load;
     private int runsDone;
     private float waited;
+    private float retry;
+    private int misses;
+    private readonly HashSet<Item> stuck = new();
+    internal Fabricator Machine => fabricator;
     private AIObjectiveMoveItem? moveObjective;
     private AIObjectiveGoTo? gotoObjective;
 
@@ -83,7 +87,7 @@ internal sealed class FabricateObjective : AIObjective
         if (subObjectives.Any()) return;
         switch (phase)
         {
-            case Phase.Load: Load(); break;
+            case Phase.Load: Load(deltaTime); break;
             case Phase.Start: Start(); break;
             case Phase.Wait: Wait(deltaTime); break;
             case Phase.Unload: Unload(); break;
@@ -91,8 +95,19 @@ internal sealed class FabricateObjective : AIObjective
     }
 
     /// <summary>Brings one missing ingredient unit per call; moves on when the input holds everything one run needs.</summary>
-    private void Load()
+    private void Load(float deltaTime)
     {
+        // A running fabricator keeps its input locked: nothing goes in until it is done. A second medic, sent to the same machine in the
+        // same second, had the medicine in his hands, could not put it in, dropped the antidote — and the product was struck off for the round.
+        if (fabricator.IsActive)
+        {
+            waited += deltaTime;
+            if (waited > 300) Fail("фабрикатор занят уже 5 минут");
+            return;
+        }
+        waited = 0;
+        retry -= deltaTime;
+        if (retry > 0) return;
         foreach (var ingredient in Job.Recipe.Ingredients)
         {
             // An empty one of the very thing being made (a fuel tank, a fuel rod) is filled up: only empties go in, never a full one.
@@ -101,7 +116,7 @@ internal sealed class FabricateObjective : AIObjective
             if (inside >= ingredient.Amount) continue;
 
             var unit = (empty ? EngineerGear.Empties(Job.Recipe.OutputId, character) : Census.FindOwnUnits(ingredient.Options, character))
-                .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, character.WorldPosition))
+                .OrderBy(i => stuck.Contains(i) ? 1 : 0).ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, character.WorldPosition))
                 .FirstOrDefault();
             if (unit is null)
             {
@@ -116,7 +131,14 @@ internal sealed class FabricateObjective : AIObjective
                     Equip = false,
                 },
                 onCompleted: () => RemoveSubObjective(ref moveObjective),
-                onAbandon: () => Fail($"не смог донести: {Census.DisplayName(ingredient.ItemId)}"));
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref moveObjective);
+                    // Twice more, another unit of it first: the machine started under his hand, somebody took the box before him.
+                    stuck.Add(unit);
+                    retry = 3;
+                    if (++misses >= 3) Fail($"не смог донести: {Census.DisplayName(ingredient.ItemId)}{(fabricator.IsActive ? " (фабрикатор занят)" : "")}");
+                });
             return;
         }
         phase = Phase.Start;
@@ -201,8 +223,21 @@ internal sealed class FabricateObjective : AIObjective
     private static bool Matches(Item item, Ingredient ingredient) =>
         ingredient.Options.Any(o => item.Prefab.Identifier.Value.Equals(o, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Products whose fabrication failed this round: not tried again until the next round.</summary>
-    internal static readonly HashSet<string> FailedOutputs = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Products whose fabrication failed: left alone for a minute and a half, after the third time — until the next round.</summary>
+    internal static readonly Strikes FailedOutputs = new();
+
+    internal sealed class Strikes
+    {
+        private const double Pause = 90;
+        private readonly Dictionary<string, (int Count, double At)> items = new(StringComparer.OrdinalIgnoreCase);
+
+        internal void Add(string id) => items[id] = (items.GetValueOrDefault(id).Count + 1, Timing.TotalTime);
+        internal void Clear() => items.Clear();
+        internal bool Contains(string id) => items.TryGetValue(id, out var s) && (s.Count >= 3 || Timing.TotalTime - s.At < Pause);
+        internal IEnumerable<string> Now => items.Keys.Where(Contains);
+        /// <summary>A patient is dying for want of it: it is tried again at once.</summary>
+        internal void Forgive(string id) => items.Remove(id);
+    }
 
     private void Fail(string why)
     {

@@ -43,7 +43,11 @@ internal sealed class Logistics
         this.print = print;
         Visit = new OutpostVisit(print, DrawBlood);
         Ledger.Handover = OnHandover;
-        Ledger.RequestHeard = id => print($"медик просит: {Census.DisplayName(id)} — куплю первым на ближайшей стоянке", Color.LightBlue);
+        Ledger.RequestHeard = id =>
+        {
+            FabricateObjective.FailedOutputs.Forgive(id);
+            print($"медик просит: {Census.DisplayName(id)} — сделаю, если есть из чего; нет — куплю первым на ближайшей стоянке", Color.LightBlue);
+        };
     }
 
     internal OutpostVisit Visit { get; }
@@ -195,12 +199,14 @@ internal sealed class Logistics
         var salvage = new SalvageBook(allSalvage.Sources.Where(src => !SalvageObjective.FailedInputs.Contains(src.InputId)));
         var spare = policy.Spare(stock);
         var lines = StockReport.Build(policy.Norms, stock);
-        var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, spare);
+        // What a medic asked for beside a patient is made first.
+        var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, spare).OrderBy(p => Ledger.Requested.Contains(p.ItemId) ? 0 : 1).ToList();
+        var pressing = plans.Where(p => Ledger.Requested.Contains(p.ItemId)).ToList();
         wantedFromCrew = policy.Caps.Where(c => stock.Count(c.Key) < c.Value).Select(c => c.Key)
             .Concat(Trade.Wanted(plans).Select(w => w.ItemId))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var busyOutputs = medics.SelectMany(Jobs).Select(j => j.ForItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        busyOutputs.UnionWith(FabricateObjective.FailedOutputs);
+        busyOutputs.UnionWith(FabricateObjective.FailedOutputs.Now);
         // What an engineer is already making for the medics (the batteries).
         busyOutputs.UnionWith(Character.CharacterList.Where(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.HasJob("engineer")).SelectMany(Jobs).Select(j => j.ForItemId));
 
@@ -219,6 +225,17 @@ internal sealed class Logistics
             {
                 manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);
                 return (true, corpseLine);
+            }
+            // Making something for the shelf (three medics held such jobs for 14 minutes, begun before the fight) while a patient lies there
+            // for want of a medicine that can be made: the shelf waits.
+            if (pressing.Count > 0 && manager.Objectives.Any(o => o is FabricateObjective or SalvageObjective)
+                && !manager.Objectives.Any(o => o is FabricateObjective f && Ledger.Requested.Contains(f.Job.Recipe.OutputId) || o is SalvageObjective s && Ledger.Requested.Contains(s.Job.ForItemId))
+                && manager.CurrentObjective is null or AIObjectiveIdle or StayInMedbayObjective or FabricateObjective or SalvageObjective
+                && BotJobs.FirstReady(pressing.Where(p => !busyOutputs.Contains(p.ItemId)), spare,
+                    r => !FabricateObjective.FailedOutputs.Contains(r.OutputId) && FindFabricator(r, medic) is not null, !Census.DeconstructorBusy() && Census.HasDeconstructor(medic)) is not null)
+            {
+                manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective);
+                print($"{medic.Name}: откладываю работу на склад — больному нужно: {string.Join(", ", pressing.Select(p => Census.DisplayName(p.ItemId)))}", Color.LightBlue);
             }
             if (Jobs(medic).FirstOrDefault(j => j.ForItemId != "дежурство в медотсеке") is { } running)
             {
@@ -690,6 +707,10 @@ internal sealed class Logistics
         }
     }
 
+    /// <summary>Another of ours is filling it right now (not one who left it half-way for a patient).</summary>
+    private static bool Taken(Fabricator f, Character me) => Character.CharacterList.Any(c => c != me && c.IsBot && !c.IsDead && !c.Removed
+        && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: FabricateObjective { Abandon: false, IsCompleted: false } job } && job.Machine == f);
+
     /// <summary>The nearest free, powered fabricator of the recipe's kind on the crew's own subs.</summary>
     internal static Fabricator? FindFabricator(Recipe recipe, Character character)
     {
@@ -701,7 +722,7 @@ internal sealed class Logistics
                 && i.Submarine is { Info.IsPlayer: true } where && sub.IsConnectedTo(where)
                 && i.HasAccess(character) && !i.IgnoreByAI(character))
             .Select(i => i.GetComponent<Fabricator>())
-            .Where(f => f is not null && f.HasPower && !f.IsActive)
+            .Where(f => f is not null && f.HasPower && !f.IsActive && !Taken(f, character))
             .OrderBy(f => Vector2.DistanceSquared(f!.Item.WorldPosition, character.WorldPosition))
             .FirstOrDefault();
     }

@@ -77,6 +77,12 @@ internal sealed class AcquireStep : IStepHandler
             : MedicTeam.Without(ctx.Round.ActiveCatalog, ctx.Round.AssistedAt(ctx.Patient));
         var selection = TreatmentSelector.Select(assessment, rescuer, items, ctx.Round.Doses, ctx.Now, ctx.Session.Current,
             catalog, allowWait, ctx.Round.ConservationFor(ctx.Patient, rescuer));
+        // His own trade is done and the assistant works at the heart: two pairs of hands are better than one. The traumatologist, given a man
+        // with a stopped heart, found «nothing» the moment the assistant came up, closed the case, and with it the assistant was called off
+        // too — six times in 90 s; the dying man got two shocks where the one beside him got forty-two (25 Dec, 17:45–17:47).
+        if (!ctx.Assist && selection.Chosen is null && !selection.Waiting && ctx.Round.AssistedAt(ctx.Patient) != MedicRole.None)
+            selection = TreatmentSelector.Select(assessment, rescuer, items, ctx.Round.Doses, ctx.Now, ctx.Session.Current,
+                ctx.Round.ActiveCatalog, allowWait, ctx.Round.ConservationFor(ctx.Patient, rescuer));
         ctx.Round.LastSelection[ctx.Patient.ID] = selection;
         return selection;
     }
@@ -279,6 +285,14 @@ internal sealed class AcquireStep : IStepHandler
         {
             ctx.Round.Failures.Remember(FailureMemory.NothingActionable(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 15);
             return StepResult.Done($"assist: nothing left for the {MedicTeam.Name(ctx.AssistTrade)}");
+        }
+        // Nothing for him this second, but the patient's life is in danger and an assistant is at work on it: he stays, the case stays open.
+        if (selection.Chosen is null && ctx.Round.AssistedAt(ctx.Patient) != MedicRole.None
+            && ctx.Round.AssessmentOf(ctx.Patient.ID)?.Category == TriageCategory.Immediate)
+        {
+            ctx.Round.Ownership.ReportProgress(ctx.Session.Key, $"beside the assistant:{(int)(ctx.Now / 5)}", ctx.Now);
+            session.NextSelectAt = ctx.Now + WaitRecheckSeconds;
+            return StepResult.Running();
         }
         if (selection.Chosen is not { } chosen)
         {

@@ -8,10 +8,10 @@ namespace NtcsLogistics;
 /// Security keeps the guns fed.
 /// <list type="bullet">
 /// <item><b>Turret loaders.</b> Every 5 s: a loader of a gun or of a depth-charge tube on the main sub with an empty slot or a spent
-/// box, and good ammunition for it aboard (in a cabinet, on the floor — the boxes bought at the outpost lie by the loaders) — one
-/// officer is given the game's own order «Загрузить: боеприпасы для турелей»: the guard first, a gunner only with no guard or no
-/// alarm. Dismissed when every loader is full or nothing is left to load, or 3 minutes on. The game drops that order at an outpost:
-/// the loading is done after undocking. Nuclear rounds are not loaded by bots (they are ignored, <see cref="Blasts"/>).</item>
+/// box, and good ammunition for it aboard (in a cabinet, on the floor — the boxes bought at the outpost lie by the loaders) — an
+/// officer carries it there himself (<see cref="ReloadObjective"/>), an empty gun before a half-full one, up to two men at once: the
+/// guard first, then a gunner whose own gun is closed to bots, then (no alarm) any gunner. Not at an outpost: after undocking.
+/// Nuclear rounds are not loaded by bots (<see cref="Blasts"/>). A gun that is empty with nothing aboard for it is reported.</item>
 /// <item><b>Hand guns.</b> Every 5 s: an officer not fighting whose gun is empty (no magazine, or a spent one) and who carries a
 /// good magazine or rounds for it puts them in; the spent magazine goes into his pockets, or on the floor when they are full.</item>
 /// </list>
@@ -20,14 +20,21 @@ namespace NtcsLogistics;
 internal static class Ammo
 {
     private const float Interval = 5;
-    private const double OrderTimeout = 180;
+    private const int Loaders = 2;
     private static float timer;
-    private static readonly Dictionary<Character, double> loading = new();
+    /// <summary>Who is loading what (for the log when it ends).</summary>
+    private static readonly Dictionary<Character, ReloadObjective> loading = new();
+    /// <summary>A man who could not do it, and the loader: not again for a minute.</summary>
+    private static readonly Dictionary<(ushort, ushort), double> failed = new();
+    /// <summary>Loaders reported as empty with nothing aboard for them.</summary>
+    private static readonly HashSet<ushort> dry = new();
     private static readonly Identifier[] LoaderTags = ["turretammosource".ToIdentifier(), "depthchargeammosource".ToIdentifier()];
 
     internal static void Reset()
     {
         loading.Clear();
+        failed.Clear();
+        dry.Clear();
         timer = 0;
     }
 
@@ -40,63 +47,92 @@ internal static class Ammo
         try { HandGuns(bots, print); } catch (Exception e) { print($"боеприпасы: ошибка перезарядки: {e.Message}", Color.Red); }
     }
 
-    private static bool Spent(Item i) => i.Condition <= 0.01f;
+    internal static bool Spent(Item i) => i.Condition <= 0.01f;
 
-    /// <summary>Loaders that want ammunition, each with the count of good rounds for it aboard.</summary>
-    private static List<(ItemContainer Loader, int Rounds)> Hungry(Submarine sub)
-    {
-        var loaders = Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && LoaderTags.Any(i.HasTag) && i.GetComponent<ItemContainer>() is not null)
-            .Select(i => i.GetComponent<ItemContainer>()!).ToList();
-        var loaderItems = loaders.Select(l => l.Item).ToHashSet();
-        var result = new List<(ItemContainer, int)>();
-        foreach (var l in loaders)
-        {
-            var inv = l.Inventory;
-            var wants = inv.AllItems.Any(Spent) || inv.AllItems.Count() < l.Capacity;
-            if (!wants) continue;
-            var rounds = Item.ItemList.Count(i => !i.Removed && !Spent(i) && !i.OrderedToBeIgnored && i.Submarine == sub && l.CanBeContained(i)
-                && (i.Container is null || !loaderItems.Contains(i.Container) && i.Container.GetComponent<Turret>() is null)
-                && i.ParentInventory?.Owner is not Character);
-            if (rounds > 0) result.Add((l, rounds));
-        }
-        return result;
-    }
+    internal static bool InLoader(Item i) => i.Container is { } c && (LoaderTags.Any(c.HasTag) || c.GetComponent<Turret>() is not null);
+
+    /// <summary>An empty slot or a spent round.</summary>
+    internal static bool Wants(ItemContainer loader) =>
+        loader.Inventory.AllItems.Any(Spent) || loader.Inventory.AllItems.Count() < loader.Capacity;
+
+    private static bool Empty(ItemContainer loader) => loader.Inventory.AllItems.All(Spent);
+
+    /// <summary>Good rounds aboard this loader takes, that nobody carries and no other loader holds.</summary>
+    internal static IEnumerable<Item> RoundsFor(ItemContainer loader, Submarine? sub) => Item.ItemList.Where(i => !i.Removed && !Spent(i)
+        && !i.OrderedToBeIgnored && i.Submarine == sub && i != loader.Item && loader.CanBeContained(i) && !Blasts.Nuclear(i.Prefab) && !InLoader(i)
+        && i.GetRootInventoryOwner() is not Character);
+
+    /// <summary>Another man is already on his way to this very box.</summary>
+    internal static bool Claimed(Item i, ReloadObjective me) => loading.Values.Any(o => o != me && !o.Abandon && !o.IsCompleted && o.Round == i);
+
+    private static List<ItemContainer> AllLoaders(Submarine sub) => Item.ItemList
+        .Where(i => !i.Removed && i.Submarine == sub && LoaderTags.Any(i.HasTag))
+        .Select(i => i.GetComponent<ItemContainer>()).OfType<ItemContainer>().ToList();
+
+    /// <summary>Loaders that want ammunition, each with the count of good rounds for it aboard: the empty ones first.</summary>
+    private static List<(ItemContainer Loader, int Rounds)> Hungry(Submarine sub) => AllLoaders(sub).Where(Wants)
+        .Select(l => (Loader: l, Rounds: RoundsFor(l, sub).Count())).Where(x => x.Rounds > 0)
+        .OrderBy(x => Empty(x.Loader) ? 0 : 1).ToList();
+
+    private static string Where(ItemContainer l) => $"«{l.Item.Name}» ({l.Item.CurrentHull?.DisplayName.Value ?? "?"})";
 
     private static void Turrets(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
         var now = Timing.TotalTime;
-        if (!OrderPrefab.Prefabs.TryGet("loaditems".ToIdentifier(), out var prefab)) return;
-        var hungry = Hungry(sub);
-        // Drop the orders the mod gave: done, timed out, or the man is gone.
-        foreach (var (who, since) in loading.ToList())
+        foreach (var (who, job) in loading.ToList())
         {
-            var order = who.CurrentOrders?.FirstOrDefault(o => o.Identifier == "loaditems" && o.OrderGiver is null);
-            if (who.IsDead || who.Removed || order is null) { loading.Remove(who); continue; }
-            if (hungry.Count == 0 || now - since > OrderTimeout)
-            {
-                who.SetOrder(order.GetDismissal(), isNewOrder: true, speak: false, force: true);
-                loading.Remove(who);
-                print($"боеприпасы: {who.Name} — заряжание окончено", null);
-            }
+            var alive = !who.IsDead && !who.Removed && who.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Contains(job);
+            if (alive && !job.IsCompleted && !job.Abandon && now - job.Since > 90)
+                job.Give($"полторы минуты занят другим ({((HumanAIController)who.AIController).ObjectiveManager.CurrentObjective?.GetType().Name.Replace("AIObjective", "") ?? "—"})");
+            if (alive && !job.IsCompleted && !job.Abandon) continue;
+            loading.Remove(who);
+            if (job.IsCompleted) { print($"боеприпасы: {who.Name} зарядил {Where(job.Loader)} — {job.Loaded} шт.", Color.LightGreen); continue; }
+            failed[(who.ID, job.Loader.Item.ID)] = now;
+            print($"боеприпасы: {who.Name} не зарядил {Where(job.Loader)} — {job.Problem ?? "сняли с дела"}{(job.Loaded > 0 ? $" (успел {job.Loaded})" : "")}", Color.Orange);
         }
-        if (hungry.Count == 0 || loading.Count > 0 || Outpost.Docked()) return;
+        Dry(bots, sub, print);
+        if (Outpost.Docked()) return;
         var alarm = Readiness.Current >= Readiness.Grade.Боевая;
-        var officer = bots.Where(b => b.Submarine == sub && Life.Able(b) && b.HasBothHands && !b.LockHands && !SecurityBusy(b)
-                && SecurityTeam.Guards(b, alarm) && SecurityTeam.Of(b) != SbRole.Hydro
-                && !(b.CurrentOrders ?? new List<Order>()).Any(o => o.Identifier != "dismissed" && o.OrderGiver is not null))
-            .OrderBy(SecurityTeam.GuardRank).ThenBy(b => Vector2.DistanceSquared(b.WorldPosition, hungry[0].Loader.Item.WorldPosition)).FirstOrDefault();
-        if (officer is null) return;
-        officer.SetOrder(new Order(prefab, "turretammo".ToIdentifier(), (Entity?)null, null).WithManualPriority(CharacterInfo.HighestManualOrderPriority),
-            isNewOrder: true, speak: false, force: true);
-        loading[officer] = now;
-        var names = string.Join(", ", hungry.Select(h => $"«{h.Loader.Item.Name}»").Distinct().Take(4));
-        print($"боеприпасы: {officer.Name} — зарядить {names}", Color.LightBlue);
-        Ustav.Report(officer, $"Иду заряжать: {names}.", Channel.Guard, identifier: "ntcslogistics.ammo.load".ToIdentifier(), minDurationBetweenSimilar: 60);
+        foreach (var (loader, rounds) in Hungry(sub))
+        {
+            if (loading.Count >= Loaders) return;
+            if (loading.Values.Any(o => o.Loader == loader)) continue;
+            var officer = bots.Where(b => b.Submarine == sub && Life.Able(b) && b.HasBothHands && !b.LockHands && !loading.ContainsKey(b) && !SecurityBusy(b)
+                    && !(failed.TryGetValue((b.ID, loader.Item.ID), out var at) && now - at < 60)
+                    && SecurityTeam.Of(b) != SbRole.Hydro && (SecurityTeam.Guards(b, alarm) || Idle(b))
+                    && !(b.CurrentOrders ?? new List<Order>()).Any(o => o.Identifier != "dismissed" && o.OrderGiver is not null))
+                .OrderBy(b => SecurityTeam.Of(b) == SbRole.Gunner && Idle(b) ? 1 : SecurityTeam.GuardRank(b) * 2)
+                .ThenBy(b => Vector2.DistanceSquared(b.WorldPosition, loader.Item.WorldPosition)).FirstOrDefault();
+            if (officer?.AIController is not HumanAIController mind) continue;
+            var job = new ReloadObjective(officer, mind.ObjectiveManager, loader);
+            mind.ObjectiveManager.AddObjective(job);
+            loading[officer] = job;
+            print($"боеприпасы: {officer.Name} — зарядить {Where(loader)}{(Empty(loader) ? ", пусто" : "")}, есть {rounds}", Color.LightBlue);
+            Ustav.Report(officer, $"Иду заряжать: «{loader.Item.Name}»{(Empty(loader) ? " — пусто" : "")}.", Channel.Guard, identifier: "ntcslogistics.ammo.load".ToIdentifier(), minDurationBetweenSimilar: 60);
+        }
+    }
+
+    /// <summary>A gunner with nothing to do: every gun of his is closed to bots now (torpedoes and missiles at a small or near target).</summary>
+    private static bool Idle(Character b) => SecurityTeam.Of(b) == SbRole.Gunner && SecurityTeam.SectorOf(b) is { Count: > 0 } mine
+        && mine.All(p => p.Guns.All(g => g.Item.OrderedToBeIgnored));
+
+    /// <summary>An empty loader with nothing aboard for it: said once, and again after it has been filled and emptied.</summary>
+    private static void Dry(List<Character> bots, Submarine sub, Action<string, Color?> print)
+    {
+        foreach (var l in AllLoaders(sub))
+        {
+            if (!Empty(l)) { dry.Remove(l.Item.ID); continue; }
+            if (dry.Contains(l.Item.ID) || RoundsFor(l, sub).Any()) continue;
+            dry.Add(l.Item.ID);
+            print($"боеприпасы: {Where(l)} пуст, и заряжать нечем — на борту нет подходящих", Color.OrangeRed);
+            if (bots.FirstOrDefault(b => Life.Able(b)) is { } voice)
+                Ustav.Report(voice, $"«{l.Item.Name}» пуст, боеприпасов к нему на борту нет.", Channel.Guard, identifier: $"ntcslogistics.ammo.dry.{l.Item.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
+        }
     }
 
     private static bool SecurityBusy(Character b) => b.AIController is HumanAIController ai
         && ai.ObjectiveManager.Objectives.Any(o => o is RescueObjective or ConfiscateObjective or EscortObjective or HydrophoneObjective or SweepObjective)
-        || b.CurrentOrders?.Any(o => o.Identifier == "operateweapons") == true;
+        || b.CurrentOrders?.Any(o => o.Identifier == "operateweapons") == true && !Idle(b);
 
     private static void HandGuns(List<Character> bots, Action<string, Color?> print)
     {
@@ -124,8 +160,11 @@ internal static class Ammo
     internal static IEnumerable<string> Describe(Submarine? sub)
     {
         if (sub is null) yield break;
-        var h = Hungry(sub);
-        yield return h.Count == 0 ? "заряжатели: всё полно (или нечем заряжать)" : "заряжатели: ждут — " + string.Join(", ", h.Select(x => $"{x.Loader.Item.Name} (есть {x.Rounds})"));
-        foreach (var (who, since) in loading) yield return $"  заряжает: {who.Name}, {(int)(Timing.TotalTime - since)} с";
+        foreach (var l in AllLoaders(sub))
+        {
+            var inside = l.Inventory.AllItems.Where(i => !Spent(i)).GroupBy(i => i.Name).Select(g => $"{g.Key} ×{g.Count()} ({g.Average(i => i.ConditionPercentage):0}%)");
+            yield return $"{Where(l)}: {(Empty(l) ? "ПУСТО" : string.Join(", ", inside))}, на борту ещё {RoundsFor(l, sub).Count()}";
+        }
+        foreach (var (who, job) in loading) yield return $"  заряжает: {who.Name} → {Where(job.Loader)}, положил {job.Loaded}";
     }
 }
