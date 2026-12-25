@@ -157,7 +157,21 @@ internal static class Engineer
     {
         if (Bots().FirstOrDefault() is not { } engineer || Submarine.MainSub is not { } sub) return null;
         var have = CountFuelRods(sub);
-        if (have >= MinFuelRods) return $"стоянка, инженер: топливных стержней {have} — хватает";
+        // Spent rods are filled up, not thrown away: first what goes into them (much cheaper than a new rod).
+        var refill = "";
+        foreach (var (rod, core) in new[] { ("fuelrod", "uranium"), ("thoriumfuelrod", "thorium"), ("fulguriumfuelrod", "fulgurium") })
+        {
+            var spent = Item.ItemList.Count(i => i.Prefab.Identifier == rod && i.ConditionPercentage <= EngineerGear.EmptyBelow && Shop.Aboard(i, sub));
+            if (spent == 0) continue;
+            var stock = Census.FindOwnUnits([core], engineer).Count();
+            var paid = Shop.Buy(campaign, p => p.Identifier == core, Math.Min(spent, 6) - stock, urgent: false,
+                p => Entity.Spawner?.AddItemToSpawnQueue(p, engineer.WorldPosition, onSpawned: Census.MarkOwned));
+            if (paid is { Count: > 0 } b) refill += $"; на перезарядку {spent} пустых — {b.Name} ×{b.Count} за {b.Paid} мк";
+            have += Math.Min(spent, stock + (paid?.Count ?? 0));
+        }
+        // None with fuel in it now: at least one ready rod, whatever can be filled up later.
+        if (CountFuelRods(sub) == 0) have = 0;
+        if (have >= MinFuelRods) return $"стоянка, инженер: топливных стержней {have} — хватает{refill}";
         // The kind the reactor runs on, where it is sold; else any (the cheapest) of the three.
         var reactorBox = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Reactor>() is not null).Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null);
         var kind = reactorBox?.Inventory.AllItems.Where(r => FuelRods.Contains(r.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase))
@@ -169,7 +183,7 @@ internal static class Engineer
         if (bought is null) return $"стоянка, инженер: стержней {have}, но на станции их не продают";
         if (bought.Value.Count == 0) return $"стоянка, инженер: стержней {have}, но в банке нет денег сверх запаса {Budget.BankReserve} мк";
         engineer.Report($"Заявка: топливный стержень — {bought.Value.Count} — энергетика — {(have == 0 ? "критично" : "важно")}. Проведена.", identifier: "ntcslogistics.fuel".ToIdentifier(), minDurationBetweenSimilar: 30);
-        return $"стоянка, инженер: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк из общего банка (было {have})";
+        return $"стоянка, инженер: куплено {bought.Value.Name} ×{bought.Value.Count} за {bought.Value.Paid} мк из общего банка (было {have}){refill}";
     }
 }
 
@@ -225,8 +239,8 @@ internal sealed class EngineerRepairObjective : AIObjective
 }
 
 /// <summary>
-/// The engineer refuels the reactor: spent rods (condition 0) come out — into the deconstructor when there is a powered one, so
-/// they are recycled, otherwise into his pockets — and a fresh rod from the sub's stock goes in. Started when the reactor holds a
+/// The engineer refuels the reactor: spent rods (condition 0) come out — into a cabinet, else onto the floor beside it; he fills them up
+/// again in the fabricator later (<see cref="EngineerGear"/>), they are never taken apart — and a fresh rod from the sub's stock goes in. Started when the reactor holds a
 /// spent rod, or its fuel is nearly gone.
 /// </summary>
 internal sealed class RefuelObjective : AIObjective
@@ -234,7 +248,6 @@ internal sealed class RefuelObjective : AIObjective
     public override Identifier Identifier { get; set; } = "ntcs logistics refuel".ToIdentifier();
     private readonly ItemContainer reactor;
     private readonly Queue<(Item Rod, ItemContainer? From, ItemContainer? To)> moves = new();
-    private Deconstructor? deconstructor;
     private AIObjectiveMoveItem? move;
     private bool planned;
     private float elapsed;
@@ -310,10 +323,8 @@ internal sealed class RefuelObjective : AIObjective
     {
         planned = true;
         var sub = character.Submarine ?? Submarine.MainSub;
-        deconstructor = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Deconstructor>())
-            .FirstOrDefault(d => d is { HasPower: true, InputContainer: not null });
         var spent = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition <= 0).ToList();
-        foreach (var rod in spent) moves.Enqueue((rod, reactor, deconstructor?.InputContainer));
+        foreach (var rod in spent) moves.Enqueue((rod, reactor, EngineerGear.Home(rod, character)));
         var kind = sub is null ? null : Kind(reactor, sub);
         // Rods of another kind come out (into a cabinet in the reactor room, else his pockets): one kind in the reactor, always.
         var stranger = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition > 0 && !r.Prefab.Identifier.Value.Equals(kind, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -326,15 +337,15 @@ internal sealed class RefuelObjective : AIObjective
         character.Report(stranger.Count > 0
                 ? $"В реакторе стержни разных типов — оставляю один тип ({Census.DisplayName(kind ?? "")}), остальные вынимаю."
                 : spent.Count > 0
-                ? $"Перезарядка реактора: выгружаю отработанные стержни ({spent.Count}){(deconstructor is not null ? " на утилизацию в деконструктор" : "")}, ставлю свежий."
+                ? $"Перезарядка реактора: выгружаю отработанные стержни ({spent.Count}), потом перезаряжу их в фабрикаторе; ставлю свежий."
                 : "Топливо реактора на исходе — ставлю свежий стержень.",
             identifier: "ntcslogistics.refuel".ToIdentifier(), minDurationBetweenSimilar: 60);
     }
 
     private void Finish()
     {
-        if (deconstructor is { IsActive: false } d && d.InputContainer.Inventory.AllItems.Any(IsRod))
-            d.SetActive(active: true, user: character, createNetworkEvent: true);
+        // No cabinet took them: on the floor here, where any engineer finds them.
+        foreach (var rod in character.Inventory?.AllItems.Where(i => IsRod(i) && i.Condition <= 0).ToList() ?? []) rod.Drop(character);
         if (!IsCompleted) Esteem.Deed(character, 1, "refuel", "вовремя перезарядил реактор", everyone: true, cap: 3);
         IsCompleted = true;
     }

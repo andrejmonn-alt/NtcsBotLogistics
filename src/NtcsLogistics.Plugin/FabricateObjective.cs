@@ -95,10 +95,12 @@ internal sealed class FabricateObjective : AIObjective
     {
         foreach (var ingredient in Job.Recipe.Ingredients)
         {
-            var inside = fabricator.InputContainer.Inventory.AllItems.Count(i => Matches(i, ingredient));
+            // An empty one of the very thing being made (a fuel tank, a fuel rod) is filled up: only empties go in, never a full one.
+            var empty = IsRecharge(ingredient);
+            var inside = fabricator.InputContainer.Inventory.AllItems.Count(i => Matches(i, ingredient) && (!empty || i.ConditionPercentage <= EngineerGear.EmptyBelow));
             if (inside >= ingredient.Amount) continue;
 
-            var unit = Census.FindOwnUnits(ingredient.Options, character)
+            var unit = (empty ? EngineerGear.Empties(Job.Recipe.OutputId, character) : Census.FindOwnUnits(ingredient.Options, character))
                 .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, character.WorldPosition))
                 .FirstOrDefault();
             if (unit is null)
@@ -119,6 +121,8 @@ internal sealed class FabricateObjective : AIObjective
         }
         phase = Phase.Start;
     }
+
+    private bool IsRecharge(Ingredient ingredient) => ingredient.ItemId.Equals(Job.Recipe.OutputId, StringComparison.OrdinalIgnoreCase);
 
     private void Start()
     {
@@ -151,7 +155,7 @@ internal sealed class FabricateObjective : AIObjective
             return;
         }
         if (runsDone == 0)
-            character.Report($"Делаю: {Census.DisplayName(Job.Recipe.OutputId)} ×{Job.Produced}", identifier: "ntcslogistics.craft".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report($"{(Job.Recipe.Ingredients.Any(IsRecharge) ? "Заправляю" : "Делаю")}: {Census.DisplayName(Job.Recipe.OutputId)} ×{Job.Produced}", identifier: "ntcslogistics.craft".ToIdentifier(), minDurationBetweenSimilar: 30);
         waited = 0;
         phase = Phase.Wait;
     }

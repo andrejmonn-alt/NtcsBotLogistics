@@ -9,7 +9,8 @@ namespace NtcsLogistics;
 /// The engineers keep the air and the suits under way (at the stop the engineer's requisition buys them, <see cref="Captain.Supplies"/>):
 /// empty oxygen tanks lying about go back onto a refill shelf or into the oxygen generator; when there are fewer tanks aboard than
 /// suits + 2, or fewer suits than divers, an idle engineer makes them in the fabricator from the crew's stock, and puts them away — tanks
-/// on a refill shelf, suits in a suit locker. Never under an alert.
+/// on a refill shelf, suits in a suit locker. Empty welding fuel tanks and spent reactor rods are filled up again in the fabricator, by the
+/// game's own «recycle» recipes (a tank: 1 ethanol; a rod: 1 uranium, thorium or fulgurium of its kind). Never under an alert.
 /// </summary>
 internal static class EngineerGear
 {
@@ -49,7 +50,7 @@ internal static class EngineerGear
         last = now;
         if (Readiness.Current >= Readiness.Grade.Повышенная || Level.IsLoadedOutpost && Outpost.Docked()) return;
         if (Character.CharacterList.Any(c => c.AIController is HumanAIController a
-                && a.ObjectiveManager.Objectives.Any(o => o is RefillObjective || o is FabricateObjective f && f.Job.Recipe.OutputId is "oxygentank" || o is FabricateObjective g && IsSuit(g.Job.Recipe.OutputId))))
+                && a.ObjectiveManager.Objectives.Any(o => o is RefillObjective || o is FabricateObjective f && (f.Job.Recipe.OutputId is "oxygentank" || Refills.Contains(f.Job.Recipe.OutputId)) || o is FabricateObjective g && IsSuit(g.Job.Recipe.OutputId))))
             return;
         var engineer = Engineer.Bots().FirstOrDefault(e => e.Submarine == sub && e.AIController is HumanAIController a
             && a.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle
@@ -70,12 +71,56 @@ internal static class EngineerGear
             return;
         }
 
-        // 2. Too few tanks or suits aboard: make them.
+        // 2. Spent rods and empty fuel tanks: filled up again.
+        foreach (var id in Refills)
+            if (Refill(engineer, ai, id, print)) return;
+
+        // 3. Too few tanks or suits aboard: make them.
         var suits = Item.ItemList.Count(i => i.HasTag(Tags.HeavyDivingGear) && i.Condition > 0 && Shop.Aboard(i, sub));
         var tanks = Item.ItemList.Count(i => i.HasTag(Refillable) && Shop.Aboard(i, sub) && i.GetRootInventoryOwner() is not Character { IsBot: false });
         if (tanks < suits + 2 && Craft(engineer, ai, "oxygentank", suits + 2 - tanks, (p, c) => RefillSpot(p, c.WorldPosition, sub) ?? Shelf(p, c, TankContainer), print)) return;
         var divers = Divers(sub);
         if (suits < divers && SuitRecipe() is { } suit) Craft(engineer, ai, suit, divers - suits, (p, c) => Shelf(p, c, SuitContainer), print);
+    }
+
+    // ---------------------------------------------------------------- filling up what is empty
+
+    /// <summary>What is filled up again, in this order: no rods — no power.</summary>
+    private static readonly string[] Refills = ["fuelrod", "thoriumfuelrod", "fulguriumfuelrod", "weldingfueltank", "incendiumfueltank"];
+    /// <summary>The game's recipes take a thing with 10% or less left in it.</summary>
+    internal const float EmptyBelow = 10;
+
+    /// <summary>
+    /// Empty ones to fill up: lying about, in a container or in his own pockets — not in the reactor (the refuelling takes them out), not
+    /// in a tool or suit someone carries, not already in a machine.
+    /// </summary>
+    internal static IEnumerable<Item> Empties(string id, Character who) => Submarine.MainSub is not { } sub ? [] : Item.ItemList
+        .Where(i => i.Prefab.Identifier.Value.Equals(id, StringComparison.OrdinalIgnoreCase) && i.ConditionPercentage <= EmptyBelow && Shop.Aboard(i, sub)
+            && (i.GetRootInventoryOwner() is not Character owner || owner == who && i.ParentInventory == who.Inventory)
+            && !(i.Container is { } box && (box.GetComponent<Reactor>() is not null || box.GetComponent<Fabricator>() is not null || box.GetComponent<Deconstructor>() is not null))
+            && !i.IgnoreByAI(who)).ToList();
+
+    /// <summary>Where such a thing belongs by the game's own rules (a cabinet, a holder): the nearest with room; not the reactor, a machine or a hand tool.</summary>
+    internal static ItemContainer? Home(Item thing, Character who) => Submarine.MainSub is not { } sub ? null : Item.ItemList
+        .Where(i => !i.Removed && i.Submarine is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where)) && i.GetComponent<Pickable>() is null
+            && i.GetComponent<Reactor>() is null && i.GetComponent<Fabricator>() is null && i.GetComponent<Deconstructor>() is null && i.HasAccess(who) && !i.IgnoreByAI(who))
+        .Select(i => i.GetComponent<ItemContainer>())
+        .Where(c => c is not null && c.Inventory.CanBePut(thing) && thing.IsContainerPreferred(c, out var defined, out _) && defined)
+        .OrderBy(c => Vector2.DistanceSquared(c!.Item.WorldPosition, thing.WorldPosition)).FirstOrDefault();
+
+    private static bool Refill(Character engineer, HumanAIController ai, string id, Action<string, Color?> print)
+    {
+        if (FabricateObjective.FailedOutputs.Contains(id)) return false;
+        var empties = Empties(id, engineer).Count();
+        if (empties == 0) return false;
+        if (GameRecipes.Load().For(id).FirstOrDefault(r => r.Ingredients.Any(g => g.ItemId.Equals(id, StringComparison.OrdinalIgnoreCase))) is not { } recipe) return false;
+        var runs = Math.Min(4, empties);
+        foreach (var ing in recipe.Ingredients.Where(g => !g.ItemId.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            runs = Math.Min(runs, Census.FindOwnUnits(ing.Options, engineer).Count() / Math.Max(1, ing.Amount));
+        if (runs <= 0 || Logistics.FindFabricator(recipe, engineer) is not { } fabricator || Logistics.FindGameRecipe(recipe, fabricator) is not { } game) return false;
+        ai.ObjectiveManager.AddObjective(new FabricateObjective(engineer, ai.ObjectiveManager, new CraftJob(recipe, runs), fabricator, game, m => print(m, Color.LightBlue), Home));
+        print($"{engineer.Name} (инженер): заправляю {Census.DisplayName(id)} ×{runs} (пустых {empties}) в {fabricator.Item.Name}", Color.LightBlue);
+        return true;
     }
 
     private static bool IsSuit(string id) => ItemPrefab.Prefabs.TryGet(id.ToIdentifier(), out var p) && p.Tags.Contains(Tags.HeavyDivingGear);

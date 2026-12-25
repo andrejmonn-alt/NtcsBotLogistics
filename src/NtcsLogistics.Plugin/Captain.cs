@@ -340,7 +340,16 @@ internal static class Captain
         }
         var oxygen = aboard.Count(i => i.Prefab.Identifier == "oxygentank");
         foreach (var l in EngineerNeed("кислородные баллоны", oxygen, 2 * divers, p => p.Identifier == "oxygentank", urgent: oxygen == 0)) yield return l;
-        var welding = aboard.Count(i => i.Prefab.Identifier == "weldingfueltank");
+        // Empty fuel tanks are filled up by the engineer, an ethanol each: buy that first; an empty one nobody can fill does not count.
+        var welding = aboard.Count(i => i.Prefab.Identifier == "weldingfueltank" && i.ConditionPercentage > EngineerGear.EmptyBelow);
+        var empty = Item.ItemList.Count(i => Shop.Aboard(i, sub) && i.Prefab.Identifier == "weldingfueltank" && i.ConditionPercentage <= EngineerGear.EmptyBelow);
+        if (engineer is not null && empty > 0 && aboard.Any(i => i.Prefab.Identifier == "fabricator"))
+        {
+            var ethanol = Census.FindOwnUnits(["ethanol"], engineer).Count();
+            foreach (var l in EngineerNeed("спирт для топливных баллонов", ethanol, Math.Min(empty, 6), p => p.Identifier == "ethanol", urgent: false)) yield return l;
+            var sold = campaign.Map?.CurrentLocation?.Stores?.Values.Any(s => s.Stock.Any(i => i.ItemPrefab.Identifier == "ethanol")) == true;
+            welding += sold ? empty : Math.Min(empty, ethanol);
+        }
         foreach (var l in Need("топливо для сварки", welding, Math.Max(3, 2 * Mechanic.Bots().Count()), p => p.Identifier == "weldingfueltank", urgent: false)) yield return l;
         if (Item.ItemList.FirstOrDefault(i => Shop.Aboard(i, sub) && i.Prefab.Identifier == MiningObjective.Cutter)?.GetComponent<ItemContainer>() is { } cutter)
         {
