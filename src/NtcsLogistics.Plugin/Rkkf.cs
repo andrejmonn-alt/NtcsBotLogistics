@@ -35,12 +35,12 @@ internal static class Rkkf
     internal static MissionPrefab? UBoat() =>
         ContentPackageManager.EnabledPackages.All.Any(p => p.UgcId.TryUnwrap(out var id) && id.StringRepresentation == UBoatPackage)
             ? MissionPrefab.Prefabs.FirstOrDefault(m => m.Identifier == "rkkfuboat") : null;
-    /// <summary>Has the patrol ever come out in this campaign (kept with the campaign)? The first crossing gets it for sure.</summary>
+    /// <summary>Has the patrol ever come out in this campaign (kept with the campaign)?</summary>
     internal static bool PatrolSeen;
     /// <summary>When the patrol comes out on this level (2–6 minutes in).</summary>
     private static float patrolDue = 240;
 
-    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag) || m.Tags.Contains(CultVisit.Tag);
+    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag) || m.Tags.Contains(CultVisit.Tag) || m.Tags.Contains(ArrestTag);
 
     /// <summary>Chance that a crossing gets the Church of Husk's sub instead of any other; more often to or from its own outposts.</summary>
     private const double CultChance = 0.15, CultChanceAtHome = 0.4;
@@ -73,6 +73,8 @@ internal static class Rkkf
     /// <summary>The RKKF sub drawn for the crossing chosen at this stop (drawn again at the next stop).</summary>
     private static MissionPrefab? drawn;
     private static (Location?, Location?) drawnFor;
+    /// <summary>The draw for this crossing is made (it may be: nobody).</summary>
+    private static bool drawnMade;
 
     /// <summary>Steps the relations dropped through attacks (kept with the campaign).</summary>
     internal static int Grudge;
@@ -82,20 +84,25 @@ internal static class Rkkf
     private static double lastOffence;
 
     /// <summary>While a visit needs our sub to stand still (talks, docking, docked), the navigator holds position.</summary>
-    internal static bool HoldUs => active?.HoldsUs == true;
+    internal static bool HoldUs => active?.HoldsUs == true || hunter?.HoldsUs == true;
 
     /// <summary>The visit in play now, if any.</summary>
-    internal static RkkfVisit? Active => active;
+    internal static RkkfVisit? Active => active ?? hunter;
 
     internal static void OnRoundStarted()
     {
         RkkfLang.Reset();
         drawn = null;
+        drawnFor = default;
+        drawnMade = false;
         Practice.Reset();
         diagnosed = false;
         roundTime = 0;
         clock = 0;
         active = null;
+        hunter = null;
+        hunted = false;
+        Hideout.Clear();
         visitedThisRound = false;
         patrolDue = 120 + (float)random.NextDouble() * 240;
         missionDue = 45 + (float)random.NextDouble() * 75;
@@ -109,6 +116,8 @@ internal static class Rkkf
         if (!AtWar && !offendedThisRound && Grudge > 0) Grudge--;
         offendedThisRound = false;
         active = null;
+        hunter = null;
+        Hideout.Clear();
         RkkfVisit.Shutdown();
     }
 
@@ -201,44 +210,43 @@ internal static class Rkkf
         // Which sub sails this crossing: drawn anew for every stop (and for every change of destination). An unlocked encounter stays
         // in the location's list, so taking "the one already there" kept sending the same sub down the same route every time.
         var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
-        // The patrol of whoever holds this route: the separatists' Kapsul on their waters (either end theirs), else the Coalition's.
         var patrols = MissionPrefab.Prefabs.Where(m => m.Tags.Contains(PatrolTag)).ToList();
         var holder = new[] { here, next }.Any(l => l.Faction?.Prefab.Identifier == "separatists") ? "separatists" : "coalition";
         var biome = BiomeIndex(route.Biome?.Identifier, route.Difficulty);
-        var patrol = PatrolOf(patrols, holder, biome);
-        var patrolFaction = patrol is null ? "coalition" : FactionOf(patrol);
         var uboat = UBoat();
-        if (prefabs.Count == 0 && patrol is null && uboat is null) return;
         var cult = Cult();
-        if (drawnFor != (here, next) || drawn is null || CultCalled && drawn != cult
-            || !(prefabs.Contains(drawn) || patrols.Contains(drawn) || drawn == uboat || drawn == cult))
+        // The arrest shuttle comes on top of the draw.
+        var arrest = ArrestShuttle(holder);
+        var hunting = arrest is null ? null : FactionOf(arrest);
+        if (drawnFor != (here, next) || !drawnMade || CultCalled && cult is not null || drawn is not null && patrols.Contains(drawn) && FactionOf(drawn) == hunting)
         {
             drawnFor = (here, next);
-            // Not on the campaign's first crossing, nor when the patrol hunts one of us or the union is awaited — unless asked for.
-            var free = PatrolSeen && !UnionCalled && !Wanted.AnyWanted(patrolFaction, Wanted.Hunted);
-            drawn = (free || CultCalled ? DrawCult(new[] { here, next }.Any(l => l.Faction?.Prefab.Identifier == CultVisit.Church || l.SecondaryFaction?.Prefab.Identifier == CultVisit.Church)) : null)
-                ?? Draw(prefabs, patrols, patrol, patrolFaction, biome, uboat);
-            if (drawn is null) return;
+            drawnMade = true;
+            var home = new[] { here, next }.Any(l => l.Faction?.Prefab.Identifier == CultVisit.Church || l.SecondaryFaction?.Prefab.Identifier == CultVisit.Church);
+            drawn = Draw(prefabs, patrols, holder, biome, uboat, home, hunting);
+            NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"переход {here.DisplayName.Value} → {next.DisplayName.Value}: {drawn?.Identifier.Value ?? "никого"}");
         }
-        foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn).ToList())
+        foreach (var other in here.SelectedMissions.Where(m => IsVisit(m.Prefab) && m.Prefab != drawn && m.Prefab != arrest).ToList())
         {
             here.DeselectMission(other);
             changed = true;
         }
-        var mission = here.AvailableMissions.FirstOrDefault(m => m.Prefab == drawn && m.Locations.Contains(next));
-        if (mission is null)
+        void Send(MissionPrefab prefab)
         {
-            mission = here.ForceUnlockMission(drawn, route);
-            if (mission is null) return;
-            changed = true;
-            LogVisit(mission.Prefab, $"{(mission.Prefab == cult ? "Церковь Хаска" : patrols.Contains(mission.Prefab) ? (patrolFaction == "separatists" ? "Сепаратисты" : "Коалиция") : "РККФ")}: на маршрут {here.DisplayName.Value} → {next.DisplayName.Value} назначена подлодка ({mission.Prefab.Identifier})");
-        }
-        if (!here.SelectedMissions.Contains(mission))
-        {
+            var mission = here.AvailableMissions.FirstOrDefault(m => m.Prefab == prefab && m.Locations.Contains(next));
+            if (mission is null)
+            {
+                mission = here.ForceUnlockMission(prefab, route);
+                if (mission is null) return;
+                changed = true;
+            }
             // Also after a player's own choice of missions: the clients send the whole selection, which drops this hidden one.
+            if (here.SelectedMissions.Contains(mission)) return;
             here.SelectMission(mission);
             changed = true;
         }
+        if (drawn is not null) Send(drawn);
+        if (arrest is not null) Send(arrest);
 #if SERVER
         if (changed && campaign is MultiPlayerCampaign mp) mp.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
 #endif
@@ -301,31 +309,83 @@ internal static class Rkkf
     }
 
     /// <summary>
-    /// What sails this crossing. The campaign's first crossing: a shuttle of any power, drawn evenly — the Coalition's patrol boat,
-    /// the separatists' Kapsul-56B or the RKKF's Komarik. After that: the route holder's patrol on half the crossings (always when
-    /// someone it hunts is aboard), else an RKKF sub by the biome's weights (the Komarik for sure when the Profsoyuz called it).
+    /// What sails this crossing, or null: nobody. The Profsoyuz's call brings the Komarik for sure. Else nobody at all on
+    /// <see cref="ModSettings.EmptyChance"/> of the crossings (30%); on half of the rest a small shuttle, drawn evenly — the separatists'
+    /// Kapsul-56B, the Coalition's patrol boat or the RKKF's Komarik; on the other half one of the others: the Church of Husk, the lone
+    /// U-Boat (with its package), the Nikitandr on the separatists' waters, else an RKKF sub by the biome's weights.
+    /// A faction whose arrest shuttle comes on this crossing sends no patrol besides it.
     /// </summary>
-    private static MissionPrefab? Draw(List<MissionPrefab> prefabs, List<MissionPrefab> patrols, MissionPrefab? patrol, string patrolFaction, int biome,
-        MissionPrefab? uboat = null)
+    private static MissionPrefab? Draw(List<MissionPrefab> prefabs, List<MissionPrefab> patrols, string holder, int biome, MissionPrefab? uboat, bool cultHome, string? hunting)
     {
         var komarik = prefabs.FirstOrDefault(p => p.Identifier == "rkkfkomarik");
-        if (!PatrolSeen)
+        if (CultCalled && DrawCult(cultHome) is { } asked) return asked;
+        if (UnionCalled && komarik is not null) return komarik;
+        if (random.NextDouble() < ModSettings.EmptyChance) return null;
+        var free = patrols.Where(p => FactionOf(p) != hunting).ToList();
+        var shuttles = new[]
         {
-            PatrolSeen = true;
-            var shuttles = new[]
-            {
-                patrols.FirstOrDefault(m => m.Identifier == "ntcscoalitionpatrol"),
-                patrols.FirstOrDefault(m => m.Identifier == "ntcsseparatistpatrol"),
-                komarik,
-            }.OfType<MissionPrefab>().ToList();
-            if (shuttles.Count > 0) return shuttles[random.Next(shuttles.Count)];
+            free.FirstOrDefault(m => m.Identifier == "ntcscoalitionpatrol"),
+            free.FirstOrDefault(m => m.Identifier == "ntcsseparatistpatrol"),
+            komarik,
+        }.OfType<MissionPrefab>().ToList();
+        if (shuttles.Count > 0 && random.NextDouble() < 0.5) return shuttles[random.Next(shuttles.Count)];
+        if (DrawCult(cultHome) is { } cult) return cult;
+        if (uboat is not null && random.NextDouble() < UBoatChance) return uboat;
+        if (holder == "separatists" && free.FirstOrDefault(m => m.Identifier == "ntcsseparatistnikitandr") is { } big
+            && random.Next(100) < NikitandrChance[Math.Clamp(biome, 0, 5)]) return big;
+        var rest = prefabs.Where(p => p != komarik).ToList();
+        return rest.Count > 0 ? PickRkkf(rest, biome) : komarik;
+    }
+
+    // ---------------------------------------------------------------- the arrest shuttle
+
+    /// <summary>The shuttle that comes for a player wanted at −50 or worse: besides whatever else sails the crossing, once a round.</summary>
+    internal static readonly Identifier ArrestTag = "ntcsarrest".ToIdentifier();
+    private const float ArrestDue = 900;
+    private static PatrolVisit? hunter;
+    private static bool hunted;
+
+    private static bool IsArrest(MissionPrefab m) => m.Tags.Contains(ArrestTag);
+
+    /// <summary>The visit a person belongs to, if any.</summary>
+    internal static RkkfVisit? VisitOf(Character c) =>
+        hunter is not null && hunter.Crew.Contains(c) ? hunter : active is not null && active.Crew.Contains(c) ? active : null;
+
+    /// <summary>The visit now in play besides <paramref name="me"/> (the arrest shuttle for the others, the others for it).</summary>
+    internal static RkkfVisit? Other(RkkfVisit me) => me == hunter ? active : hunter;
+
+    /// <summary>The arrest shuttle for the next crossing: of the route's holder first, if he hunts one of us, else of the other power.</summary>
+    private static MissionPrefab? ArrestShuttle(string holder) => MissionPrefab.Prefabs.Where(IsArrest)
+        .Where(m => Wanted.AnyWanted(FactionOf(m), Wanted.Hunted)).OrderBy(m => FactionOf(m) == holder ? 0 : 1).ThenBy(m => m.UintIdentifier).FirstOrDefault();
+
+    /// <summary>15 minutes into the level it comes out — if the man is still aboard and still wanted.</summary>
+    private static void RunHunter(float deltaTime, Action<string, Color?> print)
+    {
+        if (hunter is not null)
+        {
+            hunter.WatchDeaths();
+            hunter.Update(deltaTime);
+            hunter.Doorman();
+            if (!hunter.Done) return;
+            Hideout.Release(print);
+            hunter = null;
+            return;
         }
-        var hunted = Wanted.AnyWanted(patrolFaction, Wanted.Hunted);
-        if (UnionCalled && komarik is not null && !hunted) return komarik;
-        // The lone U-Boat on half the crossings, instead of anyone else (not when the route's patrol is hunting one of us).
-        if (uboat is not null && !hunted && random.NextDouble() < UBoatChance) return uboat;
-        var takePatrol = patrol is not null && (prefabs.Count == 0 || hunted || random.NextDouble() < PatrolChance);
-        return takePatrol ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
+        if (hunted || roundTime < ArrestDue || Outpost.Docked() || GameMain.GameSession?.Campaign is null) return;
+        hunted = true;
+        var mission = AllWaiting().FirstOrDefault(m => IsArrest(m.Prefab));
+        if (mission is null || !Wanted.AnyWanted(FactionOf(mission.Prefab), Wanted.Hunted)) return;
+        // The last player alive is never taken away: nobody to come for.
+        if (Character.CharacterList.Count(c => !c.IsBot && !c.IsDead && c.IsHuman && c.IsOurCrew()) < 2) return;
+        var visit = new PatrolVisit(mission, print);
+        if (!visit.Start())
+        {
+            NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"арестный челнок не вышел: {visit.Failure}");
+            return;
+        }
+        visit.Revive();
+        hunter = visit;
+        Wanted.WatchHull(visit.Sub, visit.Faction);
     }
 
     // ---------------------------------------------------------------- mission mode (not a campaign)
@@ -407,6 +467,7 @@ internal static class Rkkf
                 return;
             }
             var prefabs = MissionPrefab.Prefabs.Where(m => m.Tags.Contains("rkkfencounter".ToIdentifier())).OrderBy(m => m.UintIdentifier).ToList();
+            // The patrol of whoever holds the waters: the separatists' Kapsul or the Coalition's boat.
             var patrols = MissionPrefab.Prefabs.Where(m => m.Tags.Contains(PatrolTag)).ToList();
             var difficulty = GameMain.NetworkMember?.ServerSettings?.SelectedLevelDifficulty ?? 30;
             var biome = BiomeIndex(null, difficulty);
@@ -456,6 +517,7 @@ internal static class Rkkf
             }
             else if (Waiting().FirstOrDefault()?.Prefab is { } p) LogVisit(p, $"{(p.Tags.Contains(CultVisit.Tag) ? "Церковь Хаска: на уровне есть подлодка" : PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста");
         }
+        RunHunter(deltaTime, print);
         if (active is not null)
         {
             active.WatchDeaths();
@@ -478,9 +540,9 @@ internal static class Rkkf
         var result = Spawn(null, print);
         if (active is not null) return;
         // No RKKF task on this level at all: nothing to retry — said once, then quiet for the round (it was said every minute).
-        if (!(GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Any(m => IsVisit(m.Prefab)))
+        if (!(GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Any(m => IsVisit(m.Prefab) && !IsArrest(m.Prefab)))
         {
-            print(result, null);
+            NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, "на этом уровне чужих подлодок нет");
             visitedThisRound = true;
             return;
         }
@@ -560,7 +622,10 @@ internal static class Rkkf
             identifier: "ntcslogistics.rkkfstatus".ToIdentifier(), minDurationBetweenSimilar: 60);
     }
 
-    private static IEnumerable<SubmarineEncounterMission> Waiting() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
+    private static IEnumerable<SubmarineEncounterMission> Waiting() => AllWaiting().Where(m => !IsArrest(m.Prefab));
+
+    /// <summary>With the arrest shuttle.</summary>
+    private static IEnumerable<SubmarineEncounterMission> AllWaiting() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
         .OfType<SubmarineEncounterMission>()
         .Where(m => IsVisit(m.Prefab) && m.MissionSub is not null)
         // Hidden ones first; one the game itself already put into the level (not hidden) can still be taken over.
@@ -578,9 +643,9 @@ internal static class Rkkf
         airTimer -= deltaTime;
         if (airTimer > 0) return;
         airTimer = 3;
-        foreach (var m in Waiting())
+        foreach (var m in AllWaiting())
         {
-            if (m.MissionSub is not { } s || !Hidden(s) || active?.Sub == s) continue;
+            if (m.MissionSub is not { } s || !Hidden(s) || active?.Sub == s || hunter?.Sub == s) continue;
             foreach (var h in Hull.HullList)
             {
                 if (h.Submarine != s) continue;
@@ -602,7 +667,7 @@ internal static class Rkkf
             || (m.MissionSub?.Info?.Name ?? "").Contains(which, StringComparison.OrdinalIgnoreCase)).ToList();
         if (waiting.Count == 0)
         {
-            var any = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Where(m => IsVisit(m.Prefab)).ToList();
+            var any = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>()).Where(m => IsVisit(m.Prefab) && !IsArrest(m.Prefab)).ToList();
             return any.Count == 0
                 ? "РККФ: на этом уровне нет задания РККФ (оно ставится на маршрут, когда на аванпосте выбран следующий пункт)"
                 : $"РККФ: задание есть ({any[0].Prefab.Identifier}), но его подлодка не загрузилась — нет файла подлодки в моде (переустанови через deploy.ps1)";
@@ -645,6 +710,8 @@ internal static class Rkkf
             : visitedThisRound ? "на этом уровне РККФ уже был (один визит за уровень; ntcslog rkkf spawn — вызвать ещё раз для проверки)"
             : $"в игре никого; подлодка выйдет через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста";
         var waiting = Waiting().Select(m => m.MissionSub?.Info?.Name ?? m.Prefab.Identifier.Value).ToList();
+        yield return hunter is not null ? $"арестный челнок: {hunter.State}"
+            : AllWaiting().Any(m => IsArrest(m.Prefab)) && !hunted ? $"арестный челнок выйдет через {(int)Math.Max(0, ArrestDue - roundTime)} с" : "арестного челнока на уровне нет";
         yield return waiting.Count == 0 ? "скрытых подлодок РККФ на уровне нет" : "ждут на уровне: " + string.Join(", ", waiting);
     }
 
@@ -858,7 +925,9 @@ internal abstract class RkkfVisit
     internal virtual void OnOffended() { }
 
     /// <summary>One of our crew hurt one of theirs.</summary>
-    internal virtual void CrewHurt(Character attacker, Character victim) => Rkkf.Offend(attacker, victim, Rkkf.Log);
+    /// <remarks>Two visits may be in play (the arrest shuttle besides another): it goes to the one the victim belongs to.</remarks>
+    internal void CrewHurt(Character attacker, Character victim) => (Rkkf.VisitOf(victim) ?? this).OnCrewHurt(attacker, victim);
+    protected virtual void OnCrewHurt(Character attacker, Character victim) => Rkkf.Offend(attacker, victim, Rkkf.Log);
 
     internal Character? Commander => Crew.Where(c => !c.IsDead && !c.IsIncapacitated)
         .OrderBy(c => c.HasJob("captain") ? 0 : 1).FirstOrDefault();
@@ -1212,7 +1281,7 @@ internal abstract class RkkfVisit
     /// <summary>A sub of the Coalition (its mission says faction="coalition") or of pirates, with a living crew aboard.</summary>
     internal static string? EnemyKind(Submarine s)
     {
-        if (s.Removed || s == Submarine.MainSub || s.Info is not { } info) return null;
+        if (s.Removed || s == Submarine.MainSub || s.Info is not { } info || Rkkf.Hidden(s)) return null;
         if (info.Type is SubmarineType.Outpost or SubmarineType.OutpostModule or SubmarineType.Wreck or SubmarineType.BeaconStation or SubmarineType.Ruin) return null;
         var crew = Character.CharacterList.Where(c => c.Submarine == s && c.IsHuman && !c.IsDead && !c.Removed && !c.IsOurCrew()).ToList();
         if (crew.Count == 0) return null;

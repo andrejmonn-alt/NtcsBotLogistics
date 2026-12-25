@@ -14,6 +14,10 @@ namespace NtcsLogistics;
 /// </summary>
 internal sealed class PatrolVisit : RkkfVisit
 {
+    /// <summary>Sent for a wanted man (−50): no talks, no search of the hold — docks, takes him, leaves.</summary>
+    internal bool Hunter => Mission.Prefab.Tags.Contains(Rkkf.ArrestTag);
+    private List<Character> Quarry => Wanted.WantedAboard(Faction, Wanted.Hunted).ToList();
+
     private enum Phase { Approach, Hail, Align, Descend, Docked, Hover, Redock, Pickup, Leave, Attack }
 
     private Phase phase;
@@ -24,7 +28,6 @@ internal sealed class PatrolVisit : RkkfVisit
     private readonly List<AbductObjective> raids = new();
     /// <summary>The patrol's walls watched for our fire, with the handler on each (taken off at round end and unload).</summary>
     private static readonly Dictionary<Structure, Structure.OnHealthChangedHandler> watchedWalls = new();
-    private static PatrolVisit? current;
 
     /// <summary>Whose patrol: the Coalition's (its patrol sub) or the separatists' (the Kapsul-56B), from the mission's faction.</summary>
     internal override string Faction { get; }
@@ -75,23 +78,25 @@ internal sealed class PatrolVisit : RkkfVisit
         var end = Rkkf.EndOfLevel();
         var spots = path.Where(p => Vector2.Distance(p, us.WorldPosition) > 12000
             && Vector2.Distance(p, start) > 6000 && Vector2.Distance(p, end) > 6000).ToList();
-        var spot = spots.Count > 0 ? spots[new Random().Next(spots.Count)] : Rkkf.StartPoint();
+        // The arrest shuttle: the nearest spot out of sight.
+        var spot = spots.Count == 0 ? Rkkf.StartPoint()
+            : Hunter ? spots.OrderBy(p => Vector2.DistanceSquared(p, us.WorldPosition)).First() : spots[new Random().Next(spots.Count)];
         Sub.SetPosition(spot);
-        current = this;
         CrewOrdersOff();
         // Its hull hit by one of ours (a turret, a gun, a charge): that is an attack too.
         foreach (var wall in Structure.WallList.Where(w => w.Submarine == Sub && !w.Removed && !watchedWalls.ContainsKey(w)).ToList())
         {
             Structure.OnHealthChangedHandler handler = (attacker, damage) =>
             {
-                if (damage > 0 && attacker is not null && attacker.IsOurCrew() && current?.Sub == wall.Submarine) current.Provoke(attacker, "обстрел патруля");
+                if (damage > 0 && attacker is not null && attacker.IsOurCrew() && !Done) Provoke(attacker, "обстрел патруля");
             };
             watchedWalls[wall] = handler;
             wall.OnHealthChanged += handler;
         }
         Go(Phase.Approach);
         Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition));
-        Print($"{Side}: патруль «{Name}» вышел на главный проход в {(int)(Vector2.Distance(spot, us.WorldPosition) / 100)} м от нас", Color.LightBlue);
+        if (Hunter) Hideout.Call(us, Quarry, Of);
+        Print($"{Side}: {(Hunter ? "арестный челнок" : "патруль")} «{Name}» вышел на главный проход в {(int)(Vector2.Distance(spot, us.WorldPosition) / 100)} м от нас", Color.LightBlue);
         return true;
     }
 
@@ -105,10 +110,9 @@ internal sealed class PatrolVisit : RkkfVisit
             catch { /* closing */ }
         }
         watchedWalls.Clear();
-        current = null;
     }
 
-    internal override void CrewHurt(Character attacker, Character victim)
+    protected override void OnCrewHurt(Character attacker, Character victim)
     {
         if (!victim.IsDead) Provoke(attacker, $"нападение на {victim.Name}");   // a blow to a body is not an attack
     }
@@ -137,6 +141,13 @@ internal sealed class PatrolVisit : RkkfVisit
         {
             CrewOrdersOff();
             ArmTurrets();
+            if (Hunter)
+            {
+                Hideout.Update(Quarry, Crew, phase is Phase.Align or Phase.Descend or Phase.Docked || Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000, Print);
+                if (phase == Phase.Leave) Hideout.Release(Print);
+                // The RKKF attacks the Coalition on sight: it answers, without turning off its course.
+                if (Faction == "coalition" && Rkkf.Other(this) is { Faction: "rkkf", Done: false } red && Vector2.Distance(red.Position, Sub.WorldPosition) < 6000) Gunnery(red.Sub);
+            }
         }
 
         switch (phase)
@@ -152,7 +163,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000 || Travel())
                 {
                     HoldAt(Sub.WorldPosition);
-                    Hail(us);
+                    if (Hunter) Demand(); else Hail(us);
                     Go(Phase.Hail);
                 }
                 else if (Elapsed > 600) Leave("не догнали подлодку");
@@ -160,6 +171,7 @@ internal sealed class PatrolVisit : RkkfVisit
 
             case Phase.Hail:
                 HoldAt(Sub.WorldPosition);
+                if (Hunter) { StraightIn(us); break; }
                 Protocol(us);
                 if (Elapsed > 34)
                 {
@@ -204,7 +216,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 {
                     theirs.Dock(ours);
                     Boarding.Bridge(ours, Print);
-                    Print($"{Side}: патруль «{Name}» пристыковался — сначала наш осмотр челнока", Color.Orange);
+                    Print($"{Side}: «{Name}» пристыковался — {(Hunter ? "группа ареста идёт на борт" : "сначала наш осмотр челнока")}", Color.Orange);
                     step = Step.OurCheck;
                     stepStart = Timing.TotalTime;
                     Go(Phase.Docked);
@@ -214,7 +226,7 @@ internal sealed class PatrolVisit : RkkfVisit
             }
 
             case Phase.Docked:
-                Docked(us);
+                if (Hunter) Seize(us); else Docked(us);
                 break;
 
             case Phase.Hover:
@@ -235,6 +247,7 @@ internal sealed class PatrolVisit : RkkfVisit
 
             case Phase.Attack:
                 // The captain's ship orders fight; the search party aboard fights where it stands. Over when the crew is gone.
+                if (Hunter) Hideout.Release(Print);
                 if (Elapsed > 900 && Character.CharacterList.Where(c => c.IsPlayer && !c.IsDead).All(c => Vector2.Distance(c.WorldPosition, Sub.WorldPosition) > 20000))
                     Hide();
                 break;
@@ -402,6 +415,90 @@ internal sealed class PatrolVisit : RkkfVisit
         }
     }
 
+    // ---------------------------------------------------------------- the arrest shuttle
+
+    private void Demand()
+    {
+        var names = string.Join(", ", Quarry.Select(c => c.Name));
+        Tell(names.Length > 0 ? $"Ордер на арест: {names}. Стыкуемся немедленно. Застопорить ход, люк открыть, не препятствовать." : "Ордер на арест отозван. Следуйте своим курсом.", "warrant");
+    }
+
+    private bool queued;
+
+    /// <summary>Straight to our top hatch; if another shuttle sits on it, waits for it to go (10 minutes).</summary>
+    private void StraightIn(Submarine us)
+    {
+        if (Quarry.Count == 0) { Leave("арестовывать некого"); return; }
+        ours = KomarikVisit.OurTopPort(us);
+        theirs = KomarikVisit.LowerPortOf(Sub);
+        if (theirs is null) { Leave("нет своего узла"); return; }
+        if (ours is null)
+        {
+            if (!queued) Tell("Верхний узел занят. Ждём, пока освободится.", "queue");
+            queued = true;
+            if (Elapsed > 600) Leave("узел так и не освободился");
+            return;
+        }
+        ResetDetour();
+        Go(Phase.Align);
+    }
+
+    private readonly List<Character> squad = new();
+    private double nextLook;
+
+    /// <summary>
+    /// Docked: the guards walk our rooms and take the wanted man where they see him, straight up to the shuttle. They do not know where he
+    /// is: behind the welded doors of the hideout they do not find him. Off after 4 minutes, or once everyone wanted is taken.
+    /// </summary>
+    private void Seize(Submarine us)
+    {
+        theirHatch ??= Boarding.HullAt(theirs!, below: false);
+        ourHatch ??= Boarding.HullAt(ours!, below: true);
+        if (ourHatch is null || theirHatch is null) { Undock("Проход закрыт. Мы ещё вернёмся."); return; }
+        bool On() => !Done && phase == Phase.Docked;
+        if (squad.Count == 0)
+        {
+            party.Clear();
+            party.AddRange(Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander));
+            squad.AddRange(party);
+            if (squad.Count == 0) { Undock("Арест невозможен. Отходим."); return; }
+            Tell("Группа ареста поднимается на борт. Всем оставаться на местах.", "seize");
+            var rooms = Inspection.Rooms(us).Where(r => r != Hideout.Room).ToList();
+            for (var i = 0; i < squad.Count; i++)
+                if (squad[i].AIController is HumanAIController ai)
+                {
+                    var walk = new InspectObjective(squad[i], ai.ObjectiveManager, Inspection.Share(rooms, i, squad.Count), Print, On, "", seize: false, home: theirHatch);
+                    search.Add(walk);
+                    ai.ObjectiveManager.AddObjective(walk);
+                }
+        }
+        if (Timing.TotalTime >= nextLook)
+        {
+            nextLook = Timing.TotalTime + 1;
+            // Never the last player alive in the game.
+            var alive = Character.CharacterList.Count(c => !c.IsBot && !c.IsDead && c.IsHuman && c.IsOurCrew());
+            foreach (var target in Quarry.Where(c => c.Submarine == us && !Hideout.Hides(c) && !Wanted.BeingArrested(c)))
+            {
+                if (raids.Select(r => r.Target).Where(t => t != target && !t.IsDead).Distinct().Count() >= alive - 1) break;
+                var g = squad.Where(g => !g.IsDead && !g.IsIncapacitated && g.Submarine == us && !raids.Any(r => r.Arrester == g && r.Live)
+                        && (g.CurrentHull == target.CurrentHull || Vector2.Distance(g.WorldPosition, target.WorldPosition) < 700 && g.CanSeeTarget(target)))
+                    .OrderBy(g => Vector2.DistanceSquared(g.WorldPosition, target.WorldPosition)).FirstOrDefault();
+                if (g is null || Wanted.Arrest(g, target, theirHatch, paralyse: true, () => !Done && phase is Phase.Docked or Phase.Pickup, onDone: null) is not { } raid) continue;
+                raids.Add(raid);
+                Esteem.Deed(target, -5, "wantedtrouble", $"навлёк на нас патруль {Of}", everyone: true, cap: 10);
+                Print($"{Side}: {g.Name} нашёл разыскиваемого {target.Name}", Color.OrangeRed);
+            }
+        }
+        var busy = raids.Any(r => r.Live);
+        var taken = Quarry.All(q => q.Submarine == Sub);
+        if (squad.All(g => g.IsDead || g.IsIncapacitated) || taken && !busy || !busy && Elapsed > 15 && search.All(s => s.Finished) || !busy && Elapsed > 240 || Elapsed > 420)
+        {
+            foreach (var c in party.Where(c => !c.IsDead && !c.IsIncapacitated && !raids.Any(r => r.Arrester == c && r.Live)))
+                Boarding.Post(c, theirHatch, armed: false, () => phase == Phase.Pickup);
+            Go(Phase.Pickup);
+        }
+    }
+
     private bool searchStarted, gathering;
 
     /// <summary>Their guards search our rooms (and arrest the wanted); everyone else of them waits at the hatch.</summary>
@@ -502,7 +599,12 @@ internal sealed class PatrolVisit : RkkfVisit
         {
             stranded.AddRange(party.Where(c => !c.IsDead && c.Submarine == us));
             if (stranded.Count > 0) Print($"{Side}: не поднялись на челнок — {string.Join(", ", stranded.Select(c => c.Name))}; остаются у нас до конца раунда", Color.Orange);
-            Undock(Inspection.Seized.Count == 0 ? "Все на борту. Досмотр окончен, нарушений нет. Счастливого пути." : "Все на борту. Досмотр окончен, запрещённое изъято. Следуйте своим курсом.");
+            if (Hunter)
+            {
+                var taken = raids.Select(r => r.Target).Distinct().Where(t => !t.Removed && !t.IsDead && t.Submarine == Sub).Select(t => t.Name).ToList();
+                Undock(taken.Count > 0 ? $"Арестованы: {string.Join(", ", taken)}. Отходим." : "Разыскиваемого не нашли. Мы ещё вернёмся.");
+            }
+            else Undock(Inspection.Seized.Count == 0 ? "Все на борту. Досмотр окончен, нарушений нет. Счастливого пути." : "Все на борту. Досмотр окончен, запрещённое изъято. Следуйте своим курсом.");
         }
     }
 
@@ -513,7 +615,7 @@ internal sealed class PatrolVisit : RkkfVisit
             Prison.Take(t, Faction, Print);
         Off();
         Tell(line, "undock");
-        Leave("досмотр окончен");
+        Leave(Hunter ? "арест окончен" : "досмотр окончен");
     }
 
     /// <summary>Undock — our hatch shut first if the mod had opened it for the crossing.</summary>

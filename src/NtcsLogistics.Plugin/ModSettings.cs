@@ -38,6 +38,17 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
+        Service.RegisterSetting(emptyChance = new FloatSetting("ntcslog.emptychance".ToIdentifier(), 30f, "РККФ: пустые переходы в кампании")
+        {
+            ToolTip = "Кампания: с каким шансом на переходе не будет ни одной чужой подлодки. Арестный челнок приходит независимо от этого.",
+            Range = new Vector2(0f, 100f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => $"{MathF.Round(x)}%",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
         Service.RegisterSetting(botMode = new FloatSetting("ntcslog.botmode".ToIdentifier(), 0f, "РККФ: боты экипажа")
         {
             ToolTip = "Без ботов (по умолчанию) — мод не добавляет ботов (останутся только те, что задал сервер). "
@@ -126,6 +137,9 @@ internal static class ModSettings
     private static bool Allowed(ISetting _, Client? client) => client is null || client.HasPermission(ClientPermissions.ManageSettings);
 
     /// <summary>The chance (0–1) that a mission-mode level gets a visiting sub at all.</summary>
+    private static FloatSetting? emptyChance;
+    /// <summary>Campaign: the share of crossings with nobody else on them.</summary>
+    internal static double EmptyChance => Math.Clamp((emptyChance?.Value ?? 30f) / 100f, 0f, 1f);
     internal static double VisitChance => Math.Clamp((visitChance?.Value ?? 10f) / 100f, 0f, 1f);
 
     /// <summary>The mod fills the campaign crew up to its roster of bots.</summary>

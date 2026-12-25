@@ -91,7 +91,7 @@ internal sealed class CultVisit : RkkfVisit
         for (var i = 0; i < 8; i++) Entity.Spawner?.AddItemToSpawnQueue(extract, c.Inventory);
     }
 
-    internal override void CrewHurt(Character attacker, Character victim)
+    protected override void OnCrewHurt(Character attacker, Character victim)
     {
         if (!victim.IsDead) Provoke($"нападение на {victim.Name} ({attacker.Name})");
     }

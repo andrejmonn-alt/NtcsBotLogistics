@@ -283,6 +283,7 @@ internal sealed class InspectObjective : AIObjective
     {
         if (IsCompleted) return;
         IsCompleted = true;
+        if (title.Length == 0) return;   // the arrest party's search: no report of its own
         log($"досмотр: {character.Name} осмотрел {searched.Count} из {total} отсеков за {elapsed:0} с"
             + (unreachable.Count > 0 ? $"; не смог пройти в: {string.Join(", ", unreachable.Distinct())}" : "")
             + (rooms.Count > 0 ? $"; не успел: {rooms.Count}" : ""), unreachable.Count > total / 2 ? Color.Orange : null);

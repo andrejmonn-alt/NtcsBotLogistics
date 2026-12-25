@@ -12,12 +12,12 @@ namespace NtcsLogistics;
 /// The faction's reputation (the game's) changes only for what the crew does as a crew: the sub's guns, missions, or an outrage in
 /// which a quarter of the crew or more took part. A single player's attack on a faction's people (−5; on its soldiers −10), a theft
 /// (−3) or a killing (−20) is his alone: the game's loss to the faction is cancelled and he loses personal standing instead.
-/// Personal standing = his own record only (what he did himself; the faction's reputation is the crew's and stays the game's); at every outpost stop it moves one point back towards 0
-/// (a misdeed fades with time). Wanted, in three steps:
+/// Personal standing = his own record; everyone starts at 0. At every outpost stop it moves one point: back towards 0 (a misdeed fades
+/// with time), or down towards the faction's own standing while that is negative. Wanted, in three steps:
 ///   −10: arrested only at an outpost of that faction and only while he is in it (not aboard our sub) — its guards cuff him, put him
 ///        to sleep with propofol and carry him to its brig;
 ///   −30: also at every inspection — the outpost's squad (or the Coalition patrol's guards) take him from our sub the same way;
-///   −50: a shuttle comes for him on purpose (the Coalition patrol, on the next crossing) — paralysed instead of put to sleep.
+///   −50: an arrest shuttle comes for him on the next crossing, 15 minutes in — paralysed instead of put to sleep.
 /// Taken by a shuttle he is gone — a spectator — until an outpost of that faction, where he wakes up in its brig in prison clothes
 /// and handcuffs with his own headset. Brought aboard our sub from a brig, he is free (and no longer wanted).
 /// The last player alive in the game is never taken away by a shuttle (the campaign would end).
@@ -240,7 +240,7 @@ internal static class Wanted
     /// <summary>The faction a person belongs to: a visiting crew's (RKKF, the Coalition patrol), his own, or the outpost's.</summary>
     internal static string? FactionOf(Character npc)
     {
-        if (Rkkf.Active is { } visit && visit.Crew.Contains(npc)) return visit.Faction;
+        if (Rkkf.VisitOf(npc) is { } visit) return visit.Faction;
         if (!npc.Faction.IsEmpty) return npc.Faction.Value;
         return GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value;
     }
@@ -360,6 +360,7 @@ internal static class Wanted
         deadScan -= deltaTime;
         if (deadScan > 0) { OutpostWatch(deltaTime, print); return; }
         deadScan = 0.5f;
+        CountStop(0.5f);
         foreach (var dead in Character.CharacterList.Where(c => c.IsDead && c.IsHuman && !c.IsOurCrew() && murders.Add(c.ID)).ToList())
         {
             if (dead.CauseOfDeath?.Killer is not { IsBot: false } killer || !killer.IsOurCrew() || FactionOf(dead) is not { } faction) continue;
@@ -370,20 +371,43 @@ internal static class Wanted
         Prison.Update(print);
     }
 
-    /// <summary>At an outpost stop every offset moves one point back towards 0 (towards the faction's own standing).</summary>
-    internal static IEnumerable<string> Recover()
+    /// <summary>The stop already counted (location and levels passed): a save loaded at the outpost does not count it again.</summary>
+    private static string countedStop = "";
+    private static float stopFor;
+
+    /// <summary>
+    /// Once a stop, 20 s after docking (everyone is in by then): every player's personal standing moves one point — back towards 0, or,
+    /// with a faction the crew stands badly with, down towards the faction's own standing. So with the faction at −50 a clean man is
+    /// wanted after ten stops, taken at searches after thirty and hunted by a shuttle after fifty; at −15 it stops at −15.
+    /// </summary>
+    private static void CountStop(float step)
     {
-        foreach (var key in offsets.Keys.ToList())
+        if (GameMain.GameSession?.Campaign is not { Map: { } map } campaign || !Level.IsLoadedOutpost || !Outpost.Docked()) { stopFor = 0; return; }
+        stopFor += step;
+        if (stopFor < 20) return;
+        var stop = $"{map.CurrentLocationIndex}:{campaign.TotalPassedLevels}";
+        if (stop == countedStop) return;
+        countedStop = stop;
+        var players = Character.CharacterList.Where(c => !c.IsBot && c.IsHuman && !c.IsDead && c.IsOurCrew() && !Prisoners.ContainsKey(c.Name)).ToList();
+        var keys = players.SelectMany(p => campaign.Factions.Select(f => (Player: p.Name, Faction: f.Prefab.Identifier.Value)))
+            .Where(k => k.Faction != "rkkf").Union(offsets.Keys.Where(k => !Prisoners.ContainsKey(k.Player))).ToList();
+        foreach (var key in keys)
         {
-            var v = offsets[key];
-            var next = v < 0 ? Math.Min(0, v + 1) : Math.Max(0, v - 1);
-            if (next == 0) offsets.Remove(key); else offsets[key] = next;
-            yield return $"репутация: {key.Player} у «{FactionName(key.Faction)}» — личная {Standing(key.Player, key.Faction):0}{(IsWanted(key.Player, key.Faction) ? " (в розыске)" : "")}";
+            var was = offsets.GetValueOrDefault(key);
+            var goal = Math.Min(0, FactionRep(key.Faction));
+            var now = was > goal ? Math.Max(goal, was - 1) : Math.Min(goal, was + 1);
+            if (now == was) continue;
+            if (now == 0) offsets.Remove(key); else offsets[key] = now;
+            Log($"репутация: {key.Player} у «{FactionName(key.Faction)}» — личная {now:0} (фракция {FactionRep(key.Faction):0}){(now <= Threshold ? " (в розыске)" : "")}", null);
+            var line = new[] { Hunted, Inspected, Threshold }.Cast<float?>().FirstOrDefault(l => was > l && now <= l);
+            if (line is null || players.FirstOrDefault(p => p.Name == key.Player) is not { } player) continue;
+            Ustav.Notice(player, $"«{FactionName(key.Faction)}» плохо относится к нашему экипажу. Твоя личная репутация — {now:0}: "
+                + (line == Hunted ? "за тобой пришлют арестный челнок." : line == Inspected ? "арестуют и при досмотре." : "ты в розыске на их аванпостах."));
         }
     }
 
-    /// <summary>Out of prison (rescued): no longer wanted — his standing is put just above the line.</summary>
-    internal static void Pardon(string player, string faction) => offsets[(player, faction)] = Threshold + 1 - FactionRep(faction);
+    /// <summary>Out of prison (rescued): he has done his time — a clean record.</summary>
+    internal static void Pardon(string player, string faction) => offsets.Remove((player, faction));
 
     internal static string FactionName(string faction) =>
         GameMain.GameSession?.Campaign?.GetFaction(faction.ToIdentifier())?.Prefab.Name.Value is { Length: > 0 } n ? n : faction;
@@ -397,7 +421,7 @@ internal static class Wanted
 
     internal static void Save(XElement root)
     {
-        var e = new XElement("wanted");
+        var e = new XElement("wanted", new XAttribute("stop", countedStop));
         foreach (var ((p, f), v) in offsets) e.Add(new XElement("standing", new XAttribute("player", p), new XAttribute("faction", f), new XAttribute("offset", v)));
         foreach (var (p, f) in Prisoners) e.Add(new XElement("prisoner", new XAttribute("player", p), new XAttribute("faction", f)));
         root.Add(e);
@@ -407,7 +431,9 @@ internal static class Wanted
     {
         offsets.Clear();
         Prisoners.Clear();
+        countedStop = "";
         if (root?.Element("wanted") is not { } e) return;
+        countedStop = e.Attribute("stop")?.Value ?? "";
         foreach (var x in e.Elements("standing"))
             if (float.TryParse(x.Attribute("offset")?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
                 offsets[(x.Attribute("player")?.Value ?? "", x.Attribute("faction")?.Value ?? "")] = v;

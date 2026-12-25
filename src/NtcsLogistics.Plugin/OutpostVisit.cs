@@ -87,8 +87,6 @@ internal sealed class OutpostVisit
         foreach (var line in Defense.PaySalaries()) print(line, Color.LightGreen);
         // Engineers, the helmsman and the captain: pay as a share of the bank above its reserve, fines, and each player's sheet.
         foreach (var line in Payroll.Settle(campaign)) print(line, Color.LightGreen);
-        // Personal standing: one point back towards the faction's own at every stop.
-        foreach (var line in Wanted.Recover()) print(line, null);
         // One line in chat, so the players see it (in multiplayer the console is the server's).
         if (Security.Bought.Count > 0 && (Security.Bots().FirstOrDefault() ?? Captain.Bot()
                 ?? Character.CharacterList.FirstOrDefault(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.IsHuman)) is { } herald)
