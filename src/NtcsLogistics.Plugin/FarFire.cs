@@ -7,7 +7,7 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// Torpedoes and swarm rockets in bots' hands. The game's gunner turns to whatever is closest (also an ice spire by the side); here he is
-/// given the nearest target <see cref="Guard.FarFrom"/> or more from the hull that his gun can turn to, and the last word before the shot:
+/// given the nearest target far enough from the hull (a torpedo 30 m, a swarm rocket 5 m) that his gun can turn to, and the last word before the shot:
 /// not nearer, no creature by the muzzle for the rocket to burst on, none of ours swimming beside the target. A gun loaded with a hand weapon (the syringe gun in the Legat's surgery) is no gun for bots at all.
 /// Players shoot as they please; depth charges have rules of their own (<see cref="DepthCharges"/>).
 /// </summary>
@@ -52,30 +52,36 @@ internal static class FarFire
     /// <summary>A hand weapon lies in the gun's loader: a thing of the players' own, not for bots.</summary>
     internal static bool HandWeaponIn(ItemContainer loader) => loader.Inventory.AllItems.Any(i => i.GetComponent<RangedWeapon>() is not null);
 
-    /// <summary>What such a gun may be fired at: in the water (or a hostile submarine's man), 30–95 m from the hull, in the gun's arc, none of ours by it.</summary>
+    private static bool Swarm(Item gun) => gun.Prefab.Identifier.Value.Contains("swarm");
+
+    /// <summary>How near the hull it may burst: a swarm rocket (blast 1–3 m) 5 m off, a torpedo <see cref="Guard.FarFrom"/>.</summary>
+    private static float Nearest(Item gun) => Swarm(gun) ? 500 : Guard.FarFrom;
+
+    /// <summary>What such a gun may be fired at: in the water (or a hostile submarine's man), far enough from the hull (<see cref="Nearest"/>), up to 95 m, in the gun's arc, none of ours by it.</summary>
     private static bool Good(Character c, Turret gun, Submarine sub)
     {
         if (c.IsDead || c.Removed || c.Submarine == sub) return false;
         if (c.IsHuman ? c.Submarine is not { Info.Type: SubmarineType.Player or SubmarineType.AIControlled } : c.CurrentHull is not null) return false;
-        return Mechanic.DistanceToHull(sub, c.WorldPosition) >= Guard.FarFrom
+        return Mechanic.DistanceToHull(sub, c.WorldPosition) >= Nearest(gun.Item)
             && Vector2.Distance(c.WorldPosition, gun.Item.WorldPosition) < Guard.FarReach
-            && gun.IsWithinAimingRadius(c.WorldPosition) && !OursBy(c.WorldPosition);
+            && gun.IsWithinAimingRadius(c.WorldPosition) && !OursBy(gun.Item, c.WorldPosition);
     }
 
-    private static bool OursBy(Vector2 at) => Character.CharacterList.Any(c => !c.IsDead && c.Submarine is null && c.IsHuman && c.IsOurCrew()
-        && Vector2.Distance(c.WorldPosition, at) < 2500);
+    private static bool OursBy(Item gun, Vector2 at) => Character.CharacterList.Any(c => !c.IsDead && c.Submarine is null && c.IsHuman && c.IsOurCrew()
+        && Vector2.Distance(c.WorldPosition, at) < (Swarm(gun) ? 1000 : 2500));
 
     /// <summary>A creature by the muzzle, on the first metres of the way: the rocket would burst on it, by our own hull.</summary>
-    private static bool Blocked(Item gun, Vector2 target)
+    private static bool Blocked(Item gun, ISpatialEntity aim)
     {
-        var torpedo = !gun.Prefab.Identifier.Value.Contains("swarm");
+        var target = aim.WorldPosition;
+        var torpedo = !Swarm(gun);
         float run = torpedo ? 2000 : 1000, wide = torpedo ? 800 : 300;
         var dir = target - gun.WorldPosition;
         if (dir.LengthSquared() < 1) return true;
         dir = Vector2.Normalize(dir);
         return SubCache.GetHostiles().Any(c =>
         {
-            if (c.IsDead || c.Submarine is not null) return false;
+            if (c == aim || c.IsDead || c.Submarine is not null) return false;
             var to = c.WorldPosition - gun.WorldPosition;
             var along = Math.Clamp(Vector2.Dot(to, dir), 0, run);
             return Vector2.Distance(to, dir * along) < wide;
@@ -111,9 +117,9 @@ internal static class FarFire
         {
             var target = targetOf(__instance);
             if (target is null) why = "цели нет";
-            else if (Mechanic.DistanceToHull(sub, target.WorldPosition) is var d && d < Guard.FarFrom) why = $"цель в {(int)(d / 100)} м от корпуса";
-            else if (OursBy(target.WorldPosition)) why = "у цели свои";
-            else if (Blocked(gun, target.WorldPosition)) why = "тварь у самого орудия";
+            else if (Mechanic.DistanceToHull(sub, target.WorldPosition) is var d && d < Nearest(gun)) why = $"цель в {(int)(d / 100)} м от корпуса";
+            else if (OursBy(gun, target.WorldPosition)) why = "у цели свои";
+            else if (Blocked(gun, target)) why = "тварь у самого орудия";
         }
         if (why is null) return true;
         Tell(gun, character, why);
@@ -127,7 +133,7 @@ internal static class FarFire
         if (__result || character is not { IsBot: true } || !Far(__instance.Item) || !character.IsOurCrew()) return;
         if (GameMain.NetworkMember is { IsClient: true } || reload is not null && reload(__instance) > 0) return;
         var target = targetOf is null ? null : targetOf(__instance);
-        if (target is null || __instance.Item.Submarine is not { } sub || Mechanic.DistanceToHull(sub, target.WorldPosition) < Guard.FarFrom) return;
+        if (target is null || __instance.Item.Submarine is not { } sub || Mechanic.DistanceToHull(sub, target.WorldPosition) < Nearest(__instance.Item)) return;
         if (!__instance.HasPowerToShoot()) Tell(__instance.Item, character, "нет заряда в конденсаторе");
         else if (!__instance.GetLoadedProjectiles().Any() && __instance.Item.linkedTo.OfType<Item>().All(l => l.GetComponent<ItemContainer>() is not { } box || box.Inventory.AllItems.All(Ammo.Spent)))
             Tell(__instance.Item, character, "нечем: зарядник пуст");
