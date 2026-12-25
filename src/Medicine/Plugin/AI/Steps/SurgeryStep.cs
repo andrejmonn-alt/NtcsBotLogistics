@@ -108,6 +108,9 @@ internal sealed class SurgeryStep : IStepHandler
             {
                 Deselect(ctx);
                 NtcsLogistics.MedTalk.SurgeryInterrupted(ctx.Medic);
+                // A planned operation not yet begun with the knife is put off altogether, not resumed after every breath of the mask.
+                ctx.Session.LastImmediate = ctx.Now;
+                if (!state.WasOpen && !procedure.LifeSaving) ctx.Session.Surgery = null;
                 return StepResult.Advance(SessionStep.Acquire, $"immediate threat during surgery: {urgent.Intervention.Id}");
             }
         }

@@ -102,7 +102,9 @@ internal sealed class AcquireStep : IStepHandler
                 identifier: $"ntcslogistics.handover2.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             return StepResult.Fail($"handed over to {other.Name} ({MedicTeam.Name(need)})");
         }
-        if (MedicTeam.PrimaryWaiting(ctx.Medic, ctx.Round) is { } waiting)
+        // Come to a man who cannot wait: he is not left lying for another of one's own trade (a medic reached the burnt man and turned
+        // away in the same second).
+        if (assessment.Category is not (TriageCategory.Immediate or TriageCategory.Urgent) && MedicTeam.PrimaryWaiting(ctx.Medic, ctx.Round) is { } waiting)
         {
             ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 30);
             MedicTeam.LeftFor(ctx.Medic, waiting);
@@ -141,6 +143,7 @@ internal sealed class AcquireStep : IStepHandler
     {
         var session = ctx.Session;
         planned = session.Surgery is not null;
+        if (firstAid.Chosen is { Finding.Threat: >= TreatmentSelector.ImmediateThreat }) session.LastImmediate = ctx.Now;
         if (session.Surgery is { } ongoing)
             return firstAid.Chosen is { Finding.Threat: >= TreatmentSelector.ImmediateThreat } ? null
                 : StepResult.Advance(SessionStep.Surgery, $"resumes surgery: {ongoing.ProcedureId}");
@@ -179,6 +182,13 @@ internal sealed class AcquireStep : IStepHandler
         // Open and it is not time to proceed (e.g. restorative with an unstable patient): closes instead of leaving it open and waiting.
         if (ProcedureSelector.Now(assessment, firstAid, choice, context) is not { } now) return null;
         choice = now;
+        // NTCS Bot Logistics: no planned operation on a man whose heart or breath stopped within the last minute — a skin graft was begun
+        // between two shocks of the defibrillator and dragged on till he died. First he lives, then the burn is closed.
+        if (!choice.Procedure.LifeSaving && !choice.CloseOnly && ctx.Now - session.LastImmediate < 60)
+        {
+            planned = false;
+            return null;
+        }
         session.Surgery = new SurgeryState(choice.Procedure.Id, choice.Site, choice.NeedsPropofol, choice.NeedsAnalgesia)
         {
             // Whoever arrived cannot continue the open surgery: only closes (design §7.3).

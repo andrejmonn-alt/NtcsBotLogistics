@@ -124,7 +124,7 @@ internal sealed class TreatPatientObjective : AIObjective
         round.Ownership.Suspend(key, RoundCoordinator.Now);
         if (character.SelectedCharacter == patient) character.DeselectCharacter();
         FullPhysics.Release(character);
-        round.Trace.Add(key.MedicId, key.PatientId, "suspended: the bot went to another task");
+        round.Trace.Add(key.MedicId, key.PatientId, "suspended: the bot went to another task" + (objectiveManager.CurrentObjective is { } other && other != this ? $" ({other.GetType().Name.Replace("AIObjective", "")})" : ""));
     }
 
     internal void CancelChildren()
@@ -161,8 +161,22 @@ internal sealed class TreatPatientObjective : AIObjective
             Abandon = true;
             return;
         }
+        ReportMovement();
         if (session.Step == SessionStep.Approach) ReportDistanceProgress();
         else ReportWalkProgress();
+    }
+
+    private readonly HashSet<(int, int)> visited = new();
+
+    // NTCS Bot Logistics: on a big sub the way to a patient leads away from him first — down a ladder, round through the corridor — and
+    // the distance in a straight line does not shrink for 20 s: the medic was taken off as «no progress» in mid-walk. A place (3 m square)
+    // he has not been to on this trip is progress; pacing between the same places is not.
+    private void ReportMovement()
+    {
+        if (character.Submarine is not { } sub) return;
+        var at = (character.WorldPosition - sub.WorldPosition) / 300f;
+        var place = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
+        if (visited.Add(place)) round.Ownership.ReportProgress(key, $"place:{place.Item1}:{place.Item2}", RoundCoordinator.Now);
     }
 
     // Fetching, positioning and dragging count too: ownership expires after 20 s without a new milestone, and a repeated one

@@ -86,6 +86,7 @@ internal static class Security
         lastRestrain.Clear();
         ffLogged.Clear();
         accidents.Clear();
+        boarded = double.MinValue;
         lastSwitch.Clear();
         fightStart.Clear();
     }
@@ -95,6 +96,8 @@ internal static class Security
 
     private static readonly Dictionary<(ushort, ushort), double> ffLogged = new();
     private static readonly HashSet<(ushort, ushort)> accidents = new();
+    /// <summary>When something hostile was last aboard our sub.</summary>
+    private static double boarded = double.MinValue;
     /// <summary>He hit him this round by accident, in a fight with something hostile.</summary>
     internal static bool Accident(Character attacker, Character victim) => accidents.Contains((attacker.ID, victim.ID));
 
@@ -112,7 +115,9 @@ internal static class Security
             return;
         }
         // A bot's stray shot or blast in a fight with something hostile next to the victim: friendly fire, an accident — no grudge.
-        if (attacker.IsBot && Character.CharacterList.Any(m => m.IsHostile() && Vector2.Distance(m.WorldPosition, victim.WorldPosition) < 1500))
+        // (Or one that was there a moment ago: the husk fell half a second before the last round of the burst, and that was «an attack».)
+        if (attacker.IsBot && (Timing.TotalTime - boarded < 8
+            || Character.CharacterList.Any(m => m.IsHostile() && Vector2.Distance(m.WorldPosition, victim.WorldPosition) < 1500)))
         {
             if (victim.IsBot && !victim.IsIncapacitated)
                 victim.Speak(TalkMoods.FriendlyFire[Random.Shared.Next(TalkMoods.FriendlyFire.Length)], identifier: $"ntcslogistics.ff.{victim.ID}".ToIdentifier(), minDurationBetweenSimilar: 15);
@@ -278,6 +283,7 @@ internal static class Security
         if (timer > 0) return;
         timer = Interval;
         if (Submarine.MainSub is not { } sub) return;
+        if (SubCache.GetHostiles().Any(c => !c.IsDead && c.Submarine == sub)) boarded = Timing.TotalTime;
         var bots = Bots();
         if (bots.Count == 0) return;
         SecurityTeam.Refresh(bots, sub, print);

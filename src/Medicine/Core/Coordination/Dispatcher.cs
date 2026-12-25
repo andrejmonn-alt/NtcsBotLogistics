@@ -71,7 +71,7 @@ public static class Dispatcher
                 && (p.Owner is null || p.Owner == p.PatientId))
             .Select(TriageRank).DefaultIfEmpty(int.MaxValue).Min();
         foreach (var patient in patients.Where(p => !assignments.ContainsKey(p.PatientId) && !p.OptionalOnly && p.Owner is { } o && o != p.PatientId
-                         && TriageRank(p) <= mostUrgentUnowned)
+                         && (TriageRank(p) <= mostUrgentUnowned || Kept(p)))
                      .OrderBy(TriageRank).ThenByDescending(p => p.MaxThreat))
             if (helpers.FirstOrDefault(h => h.MedicId == patient.Owner) is { Mandate: Mandate.Full } owner && Usable(owner, patient))
                 Take(patient, owner.MedicId);
@@ -121,6 +121,13 @@ public static class Dispatcher
         }
         return assignments;
     }
+
+    /// <summary>
+    /// NTCS Bot Logistics: with ten wounded and three medics somebody «more urgent» is always without a medic, and the forecast (recoverable
+    /// or not) changes every second: a burnt man changed medics ten times and waited 3 min 40 s for the first dose. So a man in danger of
+    /// his life keeps the medic who is coming to him, and an urgent one the medic who is already beside him or fetching his medicine.
+    /// </summary>
+    private static bool Kept(PatientSlot p) => p.Category == TriageCategory.Immediate || p.OwnerWorking && p.Category == TriageCategory.Urgent;
 
     /// <summary>
     /// Care order (02 §6.5): recoverable immediate, urgent, expectant immediate (dies before there is time to
