@@ -29,6 +29,28 @@ internal static class Readiness
         announced = false;
         plans.Clear();
         abyssState = 0;
+        watching.Clear();
+    }
+
+    /// <summary>Spectators (the dead, those who joined to watch) who know of the alert.</summary>
+    private static readonly HashSet<byte> watching = new();
+
+    /// <summary>
+    /// The notices and their horn go to every player, spectators too; but whoever began to watch after an alert was declared never heard
+    /// it. He gets the present level (with its horn) once, a few seconds after he starts to watch.
+    /// </summary>
+    private static void Spectators()
+    {
+#if SERVER
+        if (GameMain.Server is not { } server) return;
+        foreach (var client in server.ConnectedClients)
+        {
+            if (client.Character is { IsDead: false }) { watching.Remove(client.SessionId); continue; }
+            if (!client.InGame || !watching.Add(client.SessionId)) continue;
+            if (level < Grade.Повышенная) continue;
+            Ustav.Notice(client, $"Объявляю {Names[(int)level]}.{(plans.Count > 0 ? $" Планы: {string.Join(", ", plans)}." : "")}");
+        }
+#endif
     }
 
     /// <summary>0 — far above the abyss; 1 — within 50 m above its line; 2 — below it.</summary>
@@ -48,6 +70,7 @@ internal static class Readiness
         timer = 3;
         if (Submarine.MainSub is not { } sub || Captain.Bot() is not { } cmd) return;
         var now = Timing.TotalTime;
+        Spectators();
 
         var enemies = Character.CharacterList.Where(c => c.IsHostile()).ToList();
         var inside = enemies.FirstOrDefault(c => c.Submarine == sub);

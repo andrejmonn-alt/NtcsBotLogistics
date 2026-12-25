@@ -155,6 +155,14 @@ internal static class Mechanic
         var ballast = mine.Where(i => i.GetComponent<Pump>() is not null && i.CurrentHull is { } h
                 && (h.IsWetRoom || h.RoomName.Contains("ballast", StringComparison.OrdinalIgnoreCase)))
             .OrderBy(i => i.ConditionPercentage).FirstOrDefault();
+        // One man at the pump: three mechanics were sent to the same one and jammed the ladder of the ballast with the medics who came
+        // after them (Legat-3, 16:19). The others take the next job.
+        if (ballast is not null && Bots().Any(o => o != mechanic && (o.SelectedItem == ballast
+                || o.AIController is HumanAIController oa && oa.ObjectiveManager.Objectives.Any(x => x is AIObjectiveRepairItem { IsCompleted: false } r && r.Item == ballast))))
+        {
+            mine.RemoveAll(i => i == ballast);
+            ballast = null;
+        }
         if (ballast is not null)
         {
             if (!manager.Objectives.Any(o => o is AIObjectiveRepairItem r && r.Item == ballast) && mechanic.SelectedItem != ballast)

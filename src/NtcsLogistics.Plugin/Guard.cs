@@ -40,12 +40,14 @@ internal static class Guard
         ignored.Clear();
         nuked.Clear();
         torpedoesAllowed = null;
+        allowedSince = double.MaxValue;
     }
 
     // ---- torpedoes ----
 
     private static readonly HashSet<Item> ignored = new();
     private static bool? torpedoesAllowed;
+    private static double allowedSince = double.MaxValue;
     private const float TorpedoSafe = 3000;
     private const float TorpedoReach = 25000;
     private const float BigMass = 300;
@@ -99,6 +101,11 @@ internal static class Guard
             if (d < TorpedoReach && c.AnimController.Mass >= BigMass) big = true;
         }
         var allowed = !near && big;
+        // Closed at once, opened again only after 15 quiet seconds: creatures circling at 30 m had the tubes opened and closed every 3 s,
+        // and the gunners ran to them and back.
+        if (!allowed) allowedSince = double.MaxValue;
+        else if (allowedSince == double.MaxValue) allowedSince = Timing.TotalTime;
+        if (allowed && torpedoesAllowed == false && Timing.TotalTime - allowedSince < 15) return;
         if (torpedoesAllowed == allowed) return;
         torpedoesAllowed = allowed;
         foreach (var tube in tubes)

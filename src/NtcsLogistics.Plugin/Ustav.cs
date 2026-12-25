@@ -224,6 +224,16 @@ internal static class Ustav
 #endif
     }
 
+#if SERVER
+    /// <summary>A notice to one client, with or without a living character (a spectator).</summary>
+    internal static void Notice(Client client, string text)
+    {
+        var msg = ChatMessage.Create("", text.Replace('/', '∕').Replace('=', '-').Replace('~', '-'), ChatMessageType.ServerMessageBoxInGame, null);
+        msg.IconStyle = "";
+        GameMain.Server?.SendDirectChatMessage(msg, client);
+    }
+#endif
+
     internal static void Banner(string text)
     {
         text = text.Replace('/', '∕').Replace('=', '-').Replace('~', '-');
@@ -416,7 +426,8 @@ internal static class Ustav
         {
             try
             {
-                var channel = s.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryDefault);
+                // All the channels of the game's sounds taken (a battle around a spectator's camera): through those of the interface.
+                var channel = s.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryDefault) ?? s.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryUi);
                 status = channel is null ? "игра не дала звуковой канал" : "сигнал плана играет";
             }
             catch (Exception ex)
@@ -455,7 +466,7 @@ internal static class Ustav
         {
             try
             {
-                var channel = sound!.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryDefault);
+                var channel = sound!.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryDefault) ?? sound!.Play(1f, Barotrauma.Sounds.SoundManager.SoundCategoryUi);
                 status = channel is null ? "игра не дала звуковой канал (громкость звука 0 или все каналы заняты)" : "гудок играет";
             }
             catch (Exception ex)

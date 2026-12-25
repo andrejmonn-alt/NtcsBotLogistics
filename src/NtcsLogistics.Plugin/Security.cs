@@ -85,6 +85,7 @@ internal static class Security
         toldSentenced.Clear();
         lastRestrain.Clear();
         ffLogged.Clear();
+        accidents.Clear();
         lastSwitch.Clear();
         fightStart.Clear();
     }
@@ -93,6 +94,9 @@ internal static class Security
     private static readonly HashSet<Character> toldSentenced = new();
 
     private static readonly Dictionary<(ushort, ushort), double> ffLogged = new();
+    private static readonly HashSet<(ushort, ushort)> accidents = new();
+    /// <summary>He hit him this round by accident, in a fight with something hostile.</summary>
+    internal static bool Accident(Character attacker, Character victim) => accidents.Contains((attacker.ID, victim.ID));
 
     internal static void OnAttacked(Character victim, Character attacker)
     {
@@ -115,6 +119,7 @@ internal static class Security
             if (!ffLogged.TryGetValue((attacker.ID, victim.ID), out var was) || Timing.TotalTime - was > 10)
                 Rkkf.Log($"огонь по своим: {attacker.Name} → {victim.Name} в бою — несчастный случай", null);
             ffLogged[(attacker.ID, victim.ID)] = Timing.TotalTime;
+            accidents.Add((attacker.ID, victim.ID));
             return;
         }
         // The victim (a bot) lets it out: shot at, or struck.

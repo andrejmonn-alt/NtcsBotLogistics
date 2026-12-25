@@ -97,6 +97,7 @@ internal static class Staffing
         var position = point?.WorldPosition ?? sub.WorldPosition;
         Entity.Spawner?.AddCharacterToSpawnQueue(CharacterPrefab.HumanSpeciesName, position, info, character =>
         {
+            Ranks.NameNow(character);
             crewManager.AddCharacter(character, createNetworkEvent: true);
             character.GiveJobItems(isPvPMode: false, point);
             character.GiveIdCardTags(point, createNetworkEvent: true);

@@ -140,6 +140,13 @@ internal static class Ranks
         return r;
     }
 
+    /// <summary>
+    /// Rank and name at once, in the moment a bot is created: his name then goes to the clients with him. In the mission mode the game has
+    /// no message for a later renaming (the campaign has): the server called them «Краснофлотец Елена Петрова», the players' games still
+    /// showed «Cathy Lee».
+    /// </summary>
+    internal static void NameNow(Character c) => Ensure(c);
+
     private static int FirstRank(Character c)
     {
         if (c.HasJob("captain")) return 11;

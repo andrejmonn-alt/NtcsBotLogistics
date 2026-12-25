@@ -145,7 +145,7 @@ internal static class Navigator
         atHelm = Character.CharacterList.Any(c => !c.IsDead && c.SelectedItem == steering.Item);
         var (wanted, point, label) = Decide(sub);
         // A creature at the hull and no gun can reach it: turn the sub so that one can (a point for the autopilot, kept 20 s).
-        if (wanted != "hold" && mode != "docking" && Maneuver(nav, steering, sub, print)) return;
+        if (wanted is not ("hold" or "climb") && mode != "docking" && Maneuver(nav, steering, sub, print)) return;
         // No mission points left and the outpost ahead: docking takes the helm (checked twice a second while it runs).
         if (wanted == "destination" && Docking.Update(nav, steering, sub, print))
         {
@@ -260,6 +260,8 @@ internal static class Navigator
             var shift = target.WorldPosition - dir * range - g.Item.WorldPosition;
             if (shift.Length() > 2500) shift = Vector2.Normalize(shift) * 2500;
             var point = sub.WorldPosition + shift;
+            // Never down into the abyss for the sake of a shot: turn by turn after a sentry the Legat sank from 1400 to 1670 m.
+            if (point.Y < sub.WorldPosition.Y && point.Y < Floor(sub) && !AbyssWatch.Is(target)) continue;
             if (!Clear(sub, point)) continue;
             if (best is null || shift.Length() < best.Value.Shift) best = (g, point, shift.Length());
         }
@@ -278,6 +280,9 @@ internal static class Navigator
         HoldAt(nav, steering, plan.Point);
         return true;
     }
+
+    /// <summary>The lowest the middle of the sub goes after a prey: 60 m above the abyss.</summary>
+    private static float Floor(Submarine sub) => (Level.Loaded?.AbyssStart ?? float.MinValue) + 6000 + sub.Borders.Height / 2f;
 
     private static bool EndManeuver(Action<string, Color?> print, string? why)
     {
@@ -365,6 +370,17 @@ internal static class Navigator
             if (prey is not null)
             {
                 var away = Vector2.Distance(prey.WorldPosition, sub.WorldPosition) - sub.Borders.Width / 2f;
+                // Carried down to the abyss (unless the prey is of the abyss itself): up first, the guns work on the way.
+                var floor = Floor(sub);
+                if (!AbyssWatch.Is(prey) && sub.WorldPosition.Y < floor - (mode == "climb" ? 0 : 1500))
+                {
+                    var up = new Vector2(sub.WorldPosition.X, floor + 500);
+                    if (mode == "climb" && target is { } climbing) up = climbing;
+                    if (Clear(sub, up)) return ("climb", up, next.Label);
+                }
+                // It went down there itself: wait for it above.
+                if (!AbyssWatch.Is(prey) && prey.WorldPosition.Y < floor - 4500 && sub.WorldPosition.Y < floor + 3000)
+                    return ("point-hold", mode == "point-hold" && target is { } above ? above : sub.WorldPosition, next.Label);
                 // Hold within 45 m, chase again only past 60 m: no flipping between the two at the edge.
                 if (away < (mode == "point-hold" ? 6000 : 4500))
                     return ("point-hold", mode == "point-hold" && target is { } here ? here : sub.WorldPosition, next.Label);
@@ -441,6 +457,10 @@ internal static class Navigator
                 var step = toward.Length() > 6000 ? 2500 : 600;
                 steering.PosToMaintain = toward.Length() > 800 ? sub.WorldPosition + Vector2.Normalize(toward) * Math.Min(step, toward.Length() - 800) : sub.WorldPosition;
                 break;
+            case "maintainposition" when wanted == "climb" && point is { } upTo:
+                steering.SetMaintainPosition();
+                steering.PosToMaintain = upTo;
+                break;
             case "maintainposition":
                 if (changed) steering.PosToMaintain = null;   // hold where the sub is now, not at the point (it may be inside a wall)
                 steering.SetMaintainPosition();
@@ -474,6 +494,7 @@ internal static class Navigator
             "point-hold" when point is { } h && Vector2.Distance(h, sub.WorldPosition) > Arrive + 1500
                 => $"До точки «{label}» {(int)(Vector2.Distance(h, sub.WorldPosition) / 100)} м, ближе лодке не пройти — держу позицию здесь.",
             "point-hold" => $"На точке «{label}». Держу позицию, пока задание там не выполнено.",
+            "climb" => $"Бездна близко — поднимаюсь на {(int)(Math.Max(0, point!.Value.Y - sub.WorldPosition.Y) / 100)} м, цель берём сверху.",
             "point-close" => $"У точки «{label}»: схожу с прохода, подхожу ближе малым ходом.",
             "destination" => mode is "point-hold" or "point-go" ? "Точек заданий больше нет — идём к пункту назначения." : "Идём к пункту назначения.",
             _ => $"Стоим: {label}.",

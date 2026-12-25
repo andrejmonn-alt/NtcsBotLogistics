@@ -426,6 +426,14 @@ internal static class Esteem
             Deed(blower, -35, "murder", why, everyone: true, about: dead.Name);
             Revenge(blower, dead);
         }
+        else if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead && Security.Accident(killer, dead))
+        {
+            // A stray round in a fight: a misfortune, not a murder (the captain, shooting at a husk, got −35 «убил» and a cry of
+            // «Убийца!» for a man he had hit by accident four minutes before).
+            culprit = killer;
+            why = $"в бою случайно подстрелил {dead.Name}, тот умер от ран";
+            Deed(killer, -8, "death_accident", why, everyone: true, about: dead.Name);
+        }
         else if (killer is { IsHuman: true } && killer.IsOurCrew() && killer != dead)
         {
             culprit = killer;
