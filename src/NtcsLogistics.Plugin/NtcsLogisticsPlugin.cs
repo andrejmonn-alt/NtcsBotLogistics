@@ -76,7 +76,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Rkkf.PatchMissionMode();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn/cult] | storm [start/stop] | auto on/off | stop — логистика ботов",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn/cult] | storm [start/stop] | sweep [start/stop] | auto on/off | stop — логистика ботов",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -247,7 +247,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "life" or "rank" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "sweep" or "life" or "rank" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -286,6 +286,12 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
                 Print("Церковь Хаска: «Квизах» выйдет на следующем переходе (в режиме миссий — в следующем раунде)", null);
             }
             else foreach (var line in Rkkf.Describe()) Print(line, null);
+        }
+        else if (verb == "sweep")
+        {
+            var rest = args.Length > 1 ? args[1].ToLowerInvariant() : "";
+            if (rest is "start" or "stop") Print(Sweep.FromConsole(rest), Color.OrangeRed);
+            else foreach (var line in Sweep.Describe()) Print(line, null);
         }
         else if (verb == "storm")
         {

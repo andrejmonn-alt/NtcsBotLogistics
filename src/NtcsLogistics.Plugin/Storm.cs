@@ -68,9 +68,10 @@ internal static class Storm
             captain.Report("Штурм уже идёт.", identifier: "ntcslogistics.storm".ToIdentifier(), minDurationBetweenSimilar: 10);
             return;
         }
-        if (DockedOutpost() is not { } target)
+        // Away from an outpost, at one held by enemies, or with a sweep on: security's job (Sweep).
+        if (Sweep.Active || DockedOutpost() is not { } target || Sweep.Held(target))
         {
-            captain.Report("Штурмовать нечего: мы не пристыкованы к аванпосту.", identifier: "ntcslogistics.storm".ToIdentifier(), minDurationBetweenSimilar: 10);
+            Sweep.OnHandover(giver, captain);
             return;
         }
         Start(target, $"{giver.Name} передал капитану патрон");
@@ -151,7 +152,7 @@ internal static class Storm
     /// A gun from the sub's stores into the bot's hands (one not carried by anyone; ranged first, the best by price), with rounds
     /// for it from the stores (two loads). Nothing on board: he fights with what he has.
     /// </summary>
-    private static void Arm(Character bot)
+    internal static void Arm(Character bot)
     {
         if (Submarine.MainSub is not { } sub || bot.Inventory is not { } inv) return;
         bool Stored(Item i) => !i.Removed && i.GetRootInventoryOwner() is not Character && (i.Submarine ?? i.GetRootInventoryOwner()?.Submarine) is { } s

@@ -95,7 +95,7 @@ internal static class Ammo
     }
 
     private static bool SecurityBusy(Character b) => b.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is RescueObjective or ConfiscateObjective or EscortObjective or HydrophoneObjective)
+        && ai.ObjectiveManager.Objectives.Any(o => o is RescueObjective or ConfiscateObjective or EscortObjective or HydrophoneObjective or SweepObjective)
         || b.CurrentOrders?.Any(o => o.Identifier == "operateweapons") == true;
 
     private static void HandGuns(List<Character> bots, Action<string, Color?> print)

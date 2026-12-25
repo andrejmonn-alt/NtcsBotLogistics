@@ -135,7 +135,7 @@ internal static class Captain
     {
         if (departing) return;
         // The crew is storming the outpost: nobody leaves until the storm is over.
-        if (Storm.Active) return;
+        if (Storm.Active || Sweep.Active) return;
         // On strike: nobody casts off until it is settled.
         if (Esteem.StrikeTarget is not null)
         {

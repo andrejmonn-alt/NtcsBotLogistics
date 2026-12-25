@@ -322,6 +322,7 @@ internal static class Navigator
     private static (string Mode, Vector2? Point, string Label) Decide(Submarine sub)
     {
         if (Rkkf.HoldUs) return ("hold", null, "переговоры и стыковка (РККФ или патруль Коалиции)");
+        if (Sweep.Active) return ("hold", null, "СБ на зачистке");
         if (CrewOutside(sub) is { } diver) return ("hold", null, $"{diver.Name} снаружи");
 
         // Only the missions the crew took: not the automatic side objectives the game adds by itself (passing civilian or

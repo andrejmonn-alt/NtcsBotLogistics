@@ -45,6 +45,8 @@ internal static class Barter
     /// <summary>A player handed this bot an item (from the ledger's hand-over watch).</summary>
     internal static void Hand(Character giver, Character bot, Item item)
     {
+        // A revolver round to an officer is no barter: the order to clear the site nearby (Sweep).
+        if (item.Prefab.Identifier == Storm.Signal && bot.HasJob("securityofficer") && bot.IsOurCrew() && giver.IsOurCrew()) { Sweep.OnHandover(giver, bot); return; }
         if (Moods.Treat(item) || !bot.IsOurCrew() || !giver.IsOurCrew()) return;
         var offer = pending.FirstOrDefault(p => p.Giver == giver && p.Bot == bot);
         if (offer is null) pending.Add(offer = new Offer { Giver = giver, Bot = bot });
