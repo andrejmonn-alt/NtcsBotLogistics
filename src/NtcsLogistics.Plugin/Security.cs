@@ -452,7 +452,8 @@ internal static class Security
         }
         // Hostiles, our crew and turrets from the shared cache (tester's fix).
         var enemies = new List<Character>();
-        var range = BattleRange + sub.Borders.Width / 2f;
+        // Torpedoes and rockets are for the far ones: then those count as targets too.
+        var range = (Guard.FarOpen ? Guard.FarReach : BattleRange) + sub.Borders.Width / 2f;
         var rangeSq = range * range;
         var hostiles = SubCache.GetHostiles();
         for (int i = 0; i < hostiles.Count; i++)
@@ -482,8 +483,8 @@ internal static class Security
         {
             var ready = post.Guns.Where(g => !g.Item.Removed && g.Item.Condition > 0 && !g.Item.IgnoreByAI(bot)).ToList();
             if (ready.Count == 0) return null;
-            // A big creature 30 m off and more: the tube first (the Legat's torpedo); else the plain gun.
-            var big = threat is not null && threat.AnimController.Mass >= 300 && Mechanic.DistanceToHull(sub, threat.WorldPosition) >= 3000;
+            // A creature far off: the tube or the launcher first; else the plain gun.
+            var big = threat is not null && Mechanic.DistanceToHull(sub, threat.WorldPosition) >= Guard.FarFrom;
             return ready.OrderBy(g => threat is not null && g.Turret.IsWithinAimingRadius(threat.WorldPosition) ? 0 : 1)
                 .ThenBy(g => Guard.Explosive(g.Item) == big ? 0 : 1).First();
         }

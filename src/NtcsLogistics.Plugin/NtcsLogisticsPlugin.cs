@@ -69,6 +69,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Suits.Patch();
         Wanted.Patch();
         Amputation.Patch();
+        FarFire.Patch();
         Ranks.Patch();
 #if CLIENT
         Chatter.Patch();
@@ -176,6 +177,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
 #endif
         Wanted.Unpatch();
         Amputation.Unpatch();
+        FarFire.Unpatch();
         Ranks.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
 #if CLIENT

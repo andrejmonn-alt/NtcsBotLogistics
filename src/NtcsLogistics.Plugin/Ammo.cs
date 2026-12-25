@@ -26,6 +26,7 @@ internal static class Ammo
     private static readonly Dictionary<Character, ReloadObjective> loading = new();
     /// <summary>A man who could not do it, and the loader: not again for a minute.</summary>
     private static readonly Dictionary<(ushort, ushort), double> failed = new();
+    private static readonly HashSet<ushort> special = new();
     /// <summary>Loaders reported as empty with nothing aboard for them.</summary>
     private static readonly HashSet<ushort> dry = new();
     private static readonly Identifier[] LoaderTags = ["turretammosource".ToIdentifier(), "depthchargeammosource".ToIdentifier()];
@@ -35,6 +36,7 @@ internal static class Ammo
         loading.Clear();
         failed.Clear();
         dry.Clear();
+        special.Clear();
         timer = 0;
     }
 
@@ -67,7 +69,17 @@ internal static class Ammo
 
     private static List<ItemContainer> AllLoaders(Submarine sub) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine == sub && LoaderTags.Any(i.HasTag))
-        .Select(i => i.GetComponent<ItemContainer>()).OfType<ItemContainer>().ToList();
+        .Select(i => i.GetComponent<ItemContainer>()).OfType<ItemContainer>().Where(Ours).ToList();
+
+    /// <summary>
+    /// Not a loader a hand weapon was put into (the Legat's surgery coilgun fires a syringe gun): it stays as the players set it up, also
+    /// after the weapon is taken out.
+    /// </summary>
+    private static bool Ours(ItemContainer l)
+    {
+        if (FarFire.HandWeaponIn(l)) special.Add(l.Item.ID);
+        return !special.Contains(l.Item.ID);
+    }
 
     /// <summary>Loaders that want ammunition, each with the count of good rounds for it aboard: the empty ones first.</summary>
     private static List<(ItemContainer Loader, int Rounds)> Hungry(Submarine sub) => AllLoaders(sub).Where(Wants)
