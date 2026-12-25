@@ -70,6 +70,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Wanted.Patch();
         Amputation.Patch();
         FarFire.Patch();
+        OfficerArms.Patch();
         Prisoners.Patch();
         Ranks.Patch();
 #if CLIENT
@@ -135,7 +136,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             });
             hooks.RegisterHook(onCampaignLoad);
 
-            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}; орудия: {FarFire.Status}; {Prisoners.Status}", Color.LightGreen);
+            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}; орудия: {FarFire.Status}; {Prisoners.Status}; {OfficerArms.Status}", Color.LightGreen);
         }
         catch (Exception ex)
         {
@@ -179,6 +180,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Wanted.Unpatch();
         Amputation.Unpatch();
         FarFire.Unpatch();
+        OfficerArms.Unpatch();
         Prisoners.Unpatch();
         Ranks.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }

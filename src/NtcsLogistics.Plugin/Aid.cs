@@ -136,6 +136,8 @@ internal static class Aid
         foreach (var h in Helpers(c, 3000))
         {
             if (h.HasJob("medicaldoctor")) continue;   // the medic treats where he lies; the engine decides
+            // Nor the man at the helm: at 20:49 the navigator left it to drag the wounded, and nobody steered 110 m from the mission's point.
+            if (h.CurrentOrders?.Any(o => o.Identifier == "steer") == true) continue;
             if (h.AIController is not HumanAIController ai) continue;
             handled[(c.ID, "drag")] = Timing.TotalTime;
             helping.Add(h.ID);

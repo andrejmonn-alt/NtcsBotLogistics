@@ -41,6 +41,7 @@ internal static class Guard
         nuked.Clear();
         cleaned = null;
         capTried.Clear();
+        OfficerArms.Reset();
     }
 
     // ---- torpedoes ----
@@ -181,9 +182,14 @@ internal static class Guard
             var c = hostiles[i];
             if (!c.IsHuman && Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition) < rangeSq) { monsters = true; break; }
         }
+        MissionKit.SpareTanks(print);
         Formation(bots, sub, monsters, print);
         if (monsters) Battle(bots, sub, print);
-        foreach (var bot in bots) Arm(bot);
+        foreach (var bot in bots)
+        {
+            OfficerArms.Issue(bot, sub, print);
+            Arm(bot);
+        }
     }
 
     // ---- the line-up before undocking ----
@@ -306,6 +312,10 @@ internal static class Guard
         if (bot.AIController is HumanAIController ai && ai.ObjectiveManager.CurrentObjective is AIObjectiveCombat or AIObjectiveRepairItem) return;
         foreach (var baton in inv.FindAllItems(i => i.Prefab.Identifier == Baton, recursive: true).ToList()) Stow(bot, baton);
         LoadStunGun(bot, inv);
+        // The harpoon gun or the stun gun left in his hands after a fight: back into the pocket, the service weapon out.
+        if (!Engaged(bot))
+            foreach (var idle in bot.HeldItems.Where(i => i.Prefab.Identifier == StunGun || i.Prefab.Identifier == "harpoongun").ToList())
+                inv.TryPutItem(idle, bot, CharacterInventory.AnySlot);
         if (bot.HeldItems.Any(i => i.GetComponent<RangedWeapon>() is not null && !i.HasTag(Tags.StunnerItem))) return;
         if (bot.HeldItems.Any()) return;   // a tool in his hands: he is working
         var gun = Guns.Select(id => inv.FindItem(i => i.Prefab.Identifier == id, recursive: true)).FirstOrDefault(i => i is not null);
@@ -317,13 +327,13 @@ internal static class Guard
     private static readonly HashSet<ushort> stowed = new();
 
     /// <summary>Into a cabinet in his room or the nearest one aboard; with none, it stays with him.</summary>
-    private static void Stow(Character bot, Item baton)
+    internal static void Stow(Character bot, Item baton)
     {
         var cabinet = Item.ItemList.Where(i => !i.Removed && i.Submarine == bot.Submarine && i.GetComponent<ItemContainer>() is { } c && c.Inventory.CanBePut(baton)
                 && i.GetRootInventoryOwner() is not Character && i.ParentInventory is null && i.GetComponent<Pickable>() is null)
             .OrderBy(i => i.CurrentHull == bot.CurrentHull ? 0 : 1).ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, bot.WorldPosition)).FirstOrDefault();
         if (cabinet?.OwnInventory is not { } into || !into.TryPutItem(baton, bot)) return;
-        if (stowed.Add(bot.ID)) Rkkf.Log($"СБ: {bot.Name} убрал дубинку в «{cabinet.Name}» — на службе с автоматом, задержание шокером", null);
+        if (baton.Prefab.Identifier == Baton && stowed.Add(bot.ID)) Rkkf.Log($"СБ: {bot.Name} убрал дубинку в «{cabinet.Name}» — на службе с автоматом, задержание шокером", null);
     }
 
     /// <summary>The stun gun with a dart in it, and two spare: from the sub's stock (the Legat's arsenal), else out of the quartermaster's pocket.</summary>

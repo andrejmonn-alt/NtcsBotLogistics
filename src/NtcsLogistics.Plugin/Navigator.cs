@@ -144,8 +144,14 @@ internal static class Navigator
 
         atHelm = Character.CharacterList.Any(c => !c.IsDead && c.SelectedItem == steering.Item);
         var (wanted, point, label) = Decide(sub);
-        // A creature at the hull and no gun can reach it: turn the sub so that one can (a point for the autopilot, kept 20 s).
-        if (wanted is not ("hold" or "climb") && mode != "docking" && Maneuver(nav, steering, sub, print)) return;
+        // The way to the point comes first. The hull is turned for the guns only when the creature is the task itself and we already
+        // stand by it: in the round of 25 December the Legat turned after every pentalith within 60 m and made 43 m in ten minutes
+        // (20:33–20:44), and then, left alone, 600 m in four. A chance creature: the guns shoot on the way, the sub keeps going.
+        if (hunting && wanted == "point-hold")
+        {
+            if (Maneuver(nav, steering, sub, print)) return;
+        }
+        else EndManeuver(print, null);
         // No mission points left and the outpost ahead: docking takes the helm (checked twice a second while it runs).
         if (wanted == "destination" && Docking.Update(nav, steering, sub, print))
         {
@@ -330,8 +336,12 @@ internal static class Navigator
     }
 
     /// <summary>What to do now: hold (crew outside, or at a mission point), go to a mission point, or go to the destination.</summary>
+    /// <summary>Standing by the mission's own monster (set by <see cref="Decide"/>).</summary>
+    private static bool hunting;
+
     private static (string Mode, Vector2? Point, string Label) Decide(Submarine sub)
     {
+        hunting = false;
         if (Rkkf.HoldUs) return ("hold", null, "переговоры и стыковка (РККФ или патруль Коалиции)");
         if (Sweep.Active) return ("hold", null, "СБ на зачистке");
         if (CrewOutside(sub) is { } diver) return ("hold", null, $"{diver.Name} снаружи");
@@ -375,6 +385,7 @@ internal static class Navigator
                 .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition)).FirstOrDefault();
             if (prey is not null)
             {
+                hunting = true;
                 var away = Vector2.Distance(prey.WorldPosition, sub.WorldPosition) - sub.Borders.Width / 2f;
                 // Carried down to the abyss (unless the prey is of the abyss itself): up first, the guns work on the way.
                 var floor = Floor(sub);

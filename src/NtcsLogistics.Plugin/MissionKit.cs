@@ -58,6 +58,31 @@ internal static class MissionKit
     }
 
     /// <summary>
+    /// A spare oxygen tank in each bot's pocket, once a round. Under a long alarm the suits stay on: they were put on at 20:34–20:38, at
+    /// 20:45 the crew changed to the last tanks («кроме этого больше нет»), at 20:49 half of the officers suffocated.
+    /// </summary>
+    internal static void SpareTanks(Action<string, Color?> print)
+    {
+        if (tanksGiven || GameMain.GameSession is not { Campaign: null } || Submarine.MainSub is not { } sub || Entity.Spawner is null) return;
+        if (ItemPrefab.FindByIdentifier("oxygentank".ToIdentifier()) is not ItemPrefab tank) return;
+        var crew = Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.IsDead && c.IsOurCrew() && c.Submarine == sub && c.Inventory is not null).ToList();
+        if (crew.Count == 0) return;
+        tanksGiven = true;
+        var given = 0;
+        foreach (var bot in crew)
+        {
+            if (!Enumerable.Range(0, bot.Inventory.Capacity).Any(n => bot.Inventory.SlotTypes[n] == InvSlotType.Any && bot.Inventory.GetItemAt(n) is null)) continue;
+            Entity.Spawner.AddItemToSpawnQueue(tank, bot.Inventory, onSpawned: Census.MarkOwned);
+            given++;
+        }
+        print($"режим миссий: запасной кислородный баллон выдан — {given} из {crew.Count}", Color.LightGreen);
+    }
+
+    private static bool tanksGiven;
+
+    internal static void Reset() => tanksGiven = false;
+
+    /// <summary>
     /// A suit (with a tank) for every man of our crew: the mission crew is set by hand and can be bigger than the sub's lockers — on
     /// the Комарик eight men had suits for few, and two drowned at the airlock shouting «мне нужно подводное снаряжение».
     /// </summary>
