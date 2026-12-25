@@ -632,6 +632,8 @@ internal sealed class RoundCoordinator
     /// care team, so the wounded brought to an outpost are treated by its medics (and our medics there help its people).
     /// </summary>
     internal static int CareTeam(Character c) =>
+        // A prisoner of the escort mission, cuffed or down: he must arrive alive, whatever he did before.
+        NtcsLogistics.Prisoners.Tame(c) && c.Submarine == Submarine.MainSub ? (int)CharacterTeamType.Team1 :
         // An outsider who fights our crew: nobody's patient (NtcsLogistics.Foes).
         c.TeamID == CharacterTeamType.FriendlyNPC && NtcsLogistics.Foes.Is(c) ? -1000 - c.ID
         : c.Submarine is { } in_ && (in_.Info.IsOutpost || in_ == Submarine.MainSub && DockedAtOutpost())

@@ -305,7 +305,8 @@ internal static class Esteem
             {
                 if (dead.CauseOfDeath?.Killer is not { } slayer || !slayer.IsOurCrew()) continue;
                 if (dead.IsHuman && Wanted.FactionOf(dead) is { } deadFaction) Ideology.Offended(slayer, deadFaction, $"убил {dead.Name}", killed: true);
-                if (dead.WasHostile() || Foes.Was(dead)) Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12);
+                if (Prisoners.Is(dead)) Deed(slayer, -6, "outsider", $"убил пленного {dead.Name}, которого надо было довезти живым", everyone: true, cap: 18);
+                else if (dead.WasHostile() || Foes.Was(dead)) Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12);
                 else if (!Storm.Active && !Wanted.LawfulArrest(slayer))
                 {
                     // A man who was no enemy, killed by one of ours: shock all round.

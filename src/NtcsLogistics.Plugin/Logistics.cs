@@ -86,6 +86,7 @@ internal sealed class Logistics
         ReactorGuard.Reset();
         Ladders.Reset();
         Foes.Reset();
+        Prisoners.Reset();
         Mechanic.NewRound();
         Hydrophone.Reset();
         SteamPipes.Reset();
@@ -157,7 +158,7 @@ internal sealed class Logistics
                     case 3: Guard.Update(dt, print); break;
                     case 4: Esteem.Update(dt, print); break;
                     case 5: Morale.Update(dt, print); break;
-                    case 6: Brig.Update(dt, print); Sleep.Update(dt); break;
+                    case 6: Brig.Update(dt, print); Prisoners.Update(dt, print); Sleep.Update(dt); break;
                     case 7: Suits.Update(dt, print); Outfit.Update(dt); break;
                     case 8: Sickbay.Update(dt); Sobering.Update(dt, print); break;
                     case 9: Readiness.Update(dt, print); Psychosis.Update(dt, print); break;

@@ -82,6 +82,7 @@ internal static class Brig
     }
 
     private static double openUntil;
+    private static bool airing;
     private static readonly HashSet<Barotrauma.Items.Components.Door> disposal = new();
 
     /// <summary>
@@ -120,7 +121,10 @@ internal static class Brig
         var inside = Character.CharacterList.Where(c => c.IsHuman && !c.Removed && !c.IsDead && c.CurrentHull == room).ToList();
         var freeInside = inside.Any(c => !IsHeld(c) && !c.IsHandcuffed && !c.IsIncapacitated && !Security.IsSentenced(c));
         var prisoners = inside.Any(c => IsHeld(c) || c.IsHandcuffed);
-        if (freeInside) Door(room, open: true);
+        // Shut in for the whole trip: air is let in when it runs low.
+        if (room.OxygenPercentage < 45) airing = true;
+        else if (room.OxygenPercentage > 75) airing = false;
+        if (freeInside || prisoners && airing) Door(room, open: true);
         else if (prisoners) Door(room, open: false);
     }
 

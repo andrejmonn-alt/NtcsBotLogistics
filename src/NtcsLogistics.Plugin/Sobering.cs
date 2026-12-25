@@ -1,4 +1,5 @@
 using Barotrauma;
+using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
 
 namespace NtcsLogistics;
@@ -250,13 +251,15 @@ internal sealed class DrunkArrestObjective : AIObjective
             Sleep.Put(Target, Sleep.ArrestSeconds);
             Cuff();
             asleep = true;
-            character.Report($"{Target.Name}, спать. Три минуты подумаешь.", identifier: $"ntcslogistics.brig.sleep.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
+            character.Report(Prisoners.Is(Target) ? $"{Target.Name}, пойдёшь со мной. Без фокусов." : $"{Target.Name}, спать. Три минуты подумаешь.", identifier: $"ntcslogistics.brig.sleep.{Target.ID}".ToIdentifier(), minDurationBetweenSimilar: 30);
             log($"гауптвахта: {character.Name} усыпил {Target.Name} на 3 мин и надел наручники ({reason})", Color.Orange);
             return;
         }
 
         // Our own: carried, asleep, to the guardhouse (the Legat's morgue) and left there behind the hatch.
-        if (!delivered && Target.IsOurCrew() && Brig.Room() is { } room)
+        // A prisoner we are carrying (Prisoners) likewise; one badly hurt stays where he is, for the medics.
+        if (!delivered && (Target.IsOurCrew() || Prisoners.Is(Target) && !BadlyHurt(Target)) && Brig.Room() is { } room
+            && (Target.IsOurCrew() || room.WaterPercentage < 30 && room.FireSources.Count == 0))
         {
             if (Target.CurrentHull == room)
             {
@@ -293,9 +296,15 @@ internal sealed class DrunkArrestObjective : AIObjective
         Done(sedate ? "в наручниках, спит до вытрезвления" : "задержан, в наручниках");
     }
 
+    private static bool BadlyHurt(Character c) => NtcsBotAi.Runtime.Round?.AssessmentOf(c.ID)?.Category is NtcsBotAi.Core.TriageCategory.Immediate;
+
     /// <summary>Handcuffs on him: the officer's own pair, or a new one; what he held drops.</summary>
     private void Cuff()
     {
+        // A prisoner is searched: the baton and the shotgun he picked up go to the officer, or on the floor.
+        if (Prisoners.Is(Target) && Target.Inventory is { } pockets)
+            foreach (var arm in pockets.FindAllItems(i => !i.HasTag(Tags.HandLockerItem) && (i.GetComponent<RangedWeapon>() is not null || i.Components.Any(k => k.GetType().Name == "MeleeWeapon")), recursive: true).ToList())
+                if (character.Inventory?.TryPutItem(arm, character, CharacterInventory.AnySlot) != true) arm.Drop(Target);
         if (Target.IsHandcuffed || Target.Inventory is not { } inv) return;
         foreach (var held in Target.HeldItems.ToList()) held.Drop(Target);
         var cuffs = character.Inventory?.FindItem(i => i.HasTag(Tags.HandLockerItem), recursive: true);
@@ -310,6 +319,13 @@ internal sealed class DrunkArrestObjective : AIObjective
         // An outsider (outpost people, a patrol) arrested by our officers: always (drunk or sober) to the brig and the medic takes his
         // organs, as with our own convicts (his share of the body's price goes to the bank). Should the medic give up, the sentence
         // is handed to him again (Security.RetrySentences).
+        if (Prisoners.Is(Target))
+        {
+            if (character.SelectedCharacter == Target) character.DeselectCharacter();
+            log($"пленные: {Target.Name} — {(Target.CurrentHull == Brig.Room() ? "сдан на гауптвахту" : "в наручниках, оставлен на месте")} ({character.Name})", Color.LightGreen);
+            IsCompleted = true;
+            return;
+        }
         if (!Target.IsOurCrew())
         {
             Security.Convict(Target);
