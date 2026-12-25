@@ -21,8 +21,32 @@ internal static class Mechanic
     /// left — nobody is sent out on a long swim for them.
     /// </summary>
     internal const float Range = 5000;
-    /// <summary>No mining while a hostile creature is this close to the submarine.</summary>
-    internal const float DangerRange = 2500;
+    /// <summary>No going out with a hostile creature in open water within 100 m of the hull or of what he goes for; out there, he flees.</summary>
+    internal const float DangerRange = 10000;
+    /// <summary>One shut inside another vessel (a wreck, a station) counts only this near: it does not come out to him.</summary>
+    private const float ShutInRange = 2500;
+
+    /// <summary>The nearest danger to a diver at this point (or to the hull he starts from), with its distance.</summary>
+    internal static (Character Foe, float Distance)? Threat(Submarine home, Vector2? diver)
+    {
+        (Character, float)? nearest = null;
+        foreach (var c in SubCache.GetHostiles())
+        {
+            // One aboard our own sub is the alarm's business (Readiness), no reason to swim to it faster.
+            if (c.Removed || c.IsDead || c.IsIncapacitated || c.Submarine == home) continue;
+            var distance = DistanceToHull(home, c.WorldPosition);
+            if (diver is { } at) distance = Math.Min(distance, Vector2.Distance(at, c.WorldPosition));
+            if (distance < (c.Submarine is null ? DangerRange : ShutInRange) && (nearest is not { } n || distance < n.Item2)) nearest = (c, distance);
+        }
+        return nearest;
+    }
+
+    /// <summary>Nothing hostile in open water within 100 m of the thing, nor inside the wreck it lies in.</summary>
+    private static bool Quiet(Entity target) => !SubCache.GetHostiles().Any(c => !c.Removed && !c.IsDead && !c.IsIncapacitated
+        && (c.Submarine is null ? Vector2.Distance(c.WorldPosition, target.WorldPosition) < DangerRange : c.Submarine == target.Submarine));
+
+    /// <summary>He fled from a monster: not out again for two minutes (and then only if it is gone).</summary>
+    internal static void Fled(Character mechanic) => SortieCut[mechanic.ID] = Timing.TotalTime;
 
     private static float timer;
 
@@ -174,8 +198,8 @@ internal static class Mechanic
         // Never the minerals another mechanic is already going for: before, every idle mechanic was sent for the same ones and the
         // rest milled about at the airlock while the first swam off with them.
         var taken = Taken();
-        var minerals = Minerals(sub).Where(m => !taken.Contains(m)).Take(MiningObjective.MaxPerTrip).ToList();
-        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет"; return false; }
+        var minerals = Minerals(sub).Where(m => !taken.Contains(m) && Quiet(m)).Take(MiningObjective.MaxPerTrip).ToList();
+        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет (или рядом с ними монстр)"; return false; }
 
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
         mechanic.Report($"Выхожу за борт за минералами: {minerals.Count} шт. в радиусе {Range / 100:0} м. Шлюз — на выход.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
@@ -223,8 +247,9 @@ internal static class Mechanic
         if (!force && Navigator.Approaching) { line = "навигатор ещё подводит лодку к точке задания — ждём"; return false; }
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
         if (SubCache.GetOuterGaps(main).Any(g => Leaks.Real(g, main))) { line = "есть пробоины — сначала их"; return false; }
-        if (SubCache.GetHostiles().Any(c => DistanceToHull(main, c.WorldPosition) < DangerRange))
-        { line = "рядом монстры — наружу не выходим"; return false; }
+        if (SubCache.GetHostiles().Any(c => c.Submarine == main && !c.IsDead)) { line = "враг на борту — наружу не выходим"; return false; }
+        if (Threat(main, null) is { } threat)
+        { line = $"рядом {Ustav.ContactName(threat.Foe)}, {threat.Distance / 100:0} м — наружу не выходим"; return false; }
         // Deeper than the best suit aboard can take: the pressure would crush him (and the game turns him back at the hatch anyway).
         var depth = Level.Loaded?.GetRealWorldDepth(main.WorldPosition.Y) ?? 0;
         var bestSuit = Item.ItemList
@@ -256,9 +281,9 @@ internal static class Mechanic
     internal static bool TryStartWreck(Character mechanic, bool force, out string line)
     {
         if (!CanGoOut(mechanic, force, out line, out var manager, out var sub)) return false;
-        var loot = Loot(sub).Take(MiningObjective.MaxPerTrip).ToList();
-        var bodies = WreckBodies(sub).Take(1).ToList();
-        if (loot.Count == 0 && bodies.Count == 0) { line = $"в радиусе {WreckRange / 100:0} м с затонувших подлодок брать нечего"; return false; }
+        var loot = Loot(sub).Where(Quiet).Take(MiningObjective.MaxPerTrip).ToList();
+        var bodies = WreckBodies(sub).Where(Quiet).Take(1).ToList();
+        if (loot.Count == 0 && bodies.Count == 0) { line = $"в радиусе {WreckRange / 100:0} м с затонувших подлодок брать нечего (или там враги)"; return false; }
         manager.AddObjective(new MiningObjective(mechanic, manager, loot, sub, bodies));
         var parts = new List<string>();
         if (loot.Count > 0) parts.Add($"добыча: {loot.Count} шт.");
@@ -364,6 +389,11 @@ internal sealed class MiningObjective : AIObjective
     private float cut;
     private float elapsed;
     private bool returning;
+    /// <summary>A monster near: everything dropped, back to the sub at full speed.</summary>
+    private bool fleeing;
+    private float watch;
+    private int returnFails;
+    public override bool ForceRun => fleeing;
     /// <summary>Leaving the sub: the outdoor point just past the exit hatch, then a few seconds of swimming straight away from it.</summary>
     private WayPoint? exitPoint;
     private Vector2 outward;
@@ -397,32 +427,88 @@ internal sealed class MiningObjective : AIObjective
         // is safe out there (suit, air, the suit holds the depth) the trip outranks it; when he is not, it does not, and he goes in.
         if (character.CurrentHull is null && Mechanic.SafeOutside(character)) basePriority = Mechanic.OutsidePriority;
         Priority = Abandon || IsCompleted ? 0 : FabricateObjective.Sticky(this, objectiveManager, basePriority);
+        // Fleeing, he does not turn round to fight (the game's own fights are 91–100).
+        if (Priority > 0 && fleeing && character.Submarine != home) Priority = AIObjectiveManager.MaxObjectivePriority + 1;
         return Priority;
     }
 
     protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+
+    /// <summary>
+    /// The watch runs all the time, twice a second. Before, danger, air and the leaving sub were looked at only while he stood and
+    /// cut: the work step does not run while he swims somewhere, so he swam on right into a monster's jaws.
+    /// </summary>
+    public override void Update(float deltaTime)
+    {
+        if ((watch -= deltaTime) <= 0 && !IsCompleted && !Abandon)
+        {
+            watch = 0.5f;
+            Watch();
+        }
+        base.Update(deltaTime);
+    }
+
+    private void Watch()
+    {
+        if (!fleeing && Mechanic.Threat(home, character.WorldPosition) is { } threat)
+        {
+            fleeing = true;
+            Mechanic.Fled(character);
+            StopSwimming();
+            var foe = Ustav.ContactName(threat.Foe);
+            if (character.Submarine == home)
+            {
+                // Not out yet: he stays.
+                character.Report($"Рядом {foe}, {threat.Distance / 100:0} м. За борт не иду.", identifier: "ntcslogistics.miningback".ToIdentifier(), minDurationBetweenSimilar: 20);
+                Mechanic.Log($"{character.Name}: выход отменён — {foe}, {threat.Distance / 100:0} м", Color.Orange);
+                if (haul.Count == 0) { IsCompleted = true; return; }
+            }
+            else
+            {
+                // A body in tow would slow him down: left behind.
+                if (dragging is not null)
+                {
+                    if (character.SelectedCharacter == dragging) character.DeselectCharacter();
+                    dragging = null;
+                }
+                character.Report($"{foe}, {threat.Distance / 100:0} м! Бегу на лодку!", identifier: "ntcslogistics.miningflee".ToIdentifier(), minDurationBetweenSimilar: 20);
+                Mechanic.Log($"{character.Name}: убегает на лодку — {foe}, {threat.Distance / 100:0} м", Color.Orange);
+            }
+            returning = true;
+            cut = 0;
+            return;
+        }
+        if (returning) return;
+        if (OxygenLow() is { } o2) { StopSwimming(); Return($"кислород в баллоне {o2}%"); }
+        else if (cleared && character.CurrentHull is null && !character.IsProtectedFromPressure) { StopSwimming(); Return("скафандр не держит давление на этой глубине"); }
+        else if (SubLeaving() is { } why)
+        {
+            StopSwimming();
+            returning = true;
+            cut = 0;
+            character.Report($"Лодка уходит ({why})! Возвращаюсь!", identifier: "ntcslogistics.subleaving".ToIdentifier(), minDurationBetweenSimilar: 30);
+            Mechanic.Log($"{character.Name}: лодка уходит — {why}, возвращается", Color.Orange);
+        }
+    }
+
+    /// <summary>Whatever he was swimming for, he lets it be (the way home is set anew).</summary>
+    private void StopSwimming()
+    {
+        RemoveSubObjective(ref gotoObjective);
+        RemoveSubObjective(ref getCutter);
+        RemoveSubObjective(ref getSuit);
+    }
 
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
         if (subObjectives.Any()) return;
 
-        // Back when done, out of time, in danger, or when the submarine starts to leave (a little drift from the airlock water is fine).
+        // Danger, air and the leaving sub: Watch. Back when done or out of time.
         if (!returning)
         {
             if (elapsed > MaxSeconds) Return("вышло время вылазки");
             else if (targets.Count == 0 && bodies.Count == 0) Return(haul.Count > 0 ? "добыча собрана" : "до добычи не добраться");
-            else if (DangerNear() is { } monster) Return($"рядом {monster}");
-            else if (OxygenLow() is { } o2) Return($"кислород в баллоне {o2}%");
-            else if (character.CurrentHull is null && !character.IsProtectedFromPressure) Return("скафандр не держит давление на этой глубине");
-        }
-        // The sub is leaving: faster than 20 km/h, or more than 500 m away from him. Back at once, whatever the haul.
-        if (!returning && SubLeaving() is { } why)
-        {
-            returning = true;
-            cut = 0;
-            character.Report($"Лодка уходит ({why})! Возвращаюсь!", identifier: "ntcslogistics.subleaving".ToIdentifier(), minDurationBetweenSimilar: 30);
-            Mechanic.Log($"{character.Name}: лодка уходит — {why}, возвращается", Color.Orange);
         }
 
         if (returning)
@@ -444,7 +530,8 @@ internal sealed class MiningObjective : AIObjective
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager) { AllowGoingOutside = true },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
+                // No way found: tried again (from another spot) three times before the game's own safety takes over.
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); if (++returnFails >= 3) Abandon = true; });
             return;
         }
 
@@ -650,10 +737,6 @@ internal sealed class MiningObjective : AIObjective
         var tank = suit?.OwnInventory?.AllItems.FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier()));
         return tank is not null && tank.ConditionPercentage < 25 ? (int)tank.ConditionPercentage : null;
     }
-
-    /// <summary>A monster within 15 m of him: its name.</summary>
-    private string? DangerNear() => Character.CharacterList.FirstOrDefault(c => c.IsHostile()
-        && Vector2.Distance(c.WorldPosition, character.WorldPosition) < 1500) is { } foe ? Ustav.ContactName(foe) : null;
 
     public override void Reset()
     {
