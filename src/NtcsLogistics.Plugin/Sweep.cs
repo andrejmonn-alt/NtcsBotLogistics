@@ -31,6 +31,7 @@ internal static class Sweep
     /// <summary>Enemies (or the brain) nobody got to: until when they are left alone, and how often it failed.</summary>
     private static readonly Dictionary<Entity, (double At, int Fails)> passed = new();
     private static float timer, captainTimer, elapsed, clearFor;
+    private static double orderAt = -10;
     private static int startFoes;
     private static bool hadBrain, entered;
     private static Action<string, Color?> log = (_, _) => { };
@@ -42,6 +43,7 @@ internal static class Sweep
         team.Clear();
         done.Clear();
         passed.Clear();
+        orderAt = -10;
         timer = captainTimer = elapsed = clearFor = 0;
     }
 
@@ -91,6 +93,10 @@ internal static class Sweep
     /// <summary>A player's revolver round in an officer's or the captain's inventory: go, or (with a sweep on) come back.</summary>
     internal static void OnHandover(Character giver, Character bot)
     {
+        // A stack of rounds comes one by one: all of them are one order.
+        var again = Timing.TotalTime - orderAt < 4;
+        orderAt = Timing.TotalTime;
+        if (again) return;
         void Say(string text) => bot.Report(text, channel: Channel.Guard, identifier: "ntcslogistics.sweep.answer".ToIdentifier(), minDurationBetweenSimilar: 3);
         if (Active) { Recall($"приказ {giver.Name}"); return; }
         if (Storm.Active) { Say("Сначала закончим штурм."); return; }
@@ -346,6 +352,8 @@ internal sealed class SweepObjective : AIObjective
     {
         this.site = site;
         this.foot = foot;
+        // An enemy out of reach or a way not found ends that step, not the whole sortie.
+        AbandonWhenCannotCompleteSubObjectives = false;
     }
 
     private bool Safe => character.CurrentHull is null || character.CurrentHull.WaterPercentage > 50 || character.Submarine == site && !foot
