@@ -93,6 +93,7 @@ internal sealed class Logistics
         SteamPipes.Reset();
         EngineerGear.Reset();
         BotWipe.Reset();
+        BotArrival.Reset();
         Blasts.Reset();
         Bearers.Reset();
         AbyssWatch.Reset();
@@ -141,6 +142,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
         BotWipe.Update(deltaTime, print);
+        BotArrival.Update(deltaTime, print);
         { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Blasts.Update(deltaTime, print); Bearers.Update(deltaTime, print); AbyssWatch.Update(deltaTime, print); DepthCharges.Update(deltaTime, print); Ladders.Update(deltaTime, print); Exits.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
         {
             var t = Perf.Start();

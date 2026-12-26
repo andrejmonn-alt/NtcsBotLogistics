@@ -76,9 +76,23 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
+        Service.RegisterSetting(botsFinish = new FloatSetting("ntcslog.botsfinish".ToIdentifier(), 1f, "РККФ: боты доводят рейс без игроков")
+        {
+            ToolTip = "Все игроки погибли, без тела или в свободной камере, а боты пристыковали лодку к станции назначения — через 10 с рейс завершается как обычный: прогресс сохраняется. Так же с отходом от стоянки. Выключено — как в игре: без живого игрока рейс не засчитывается.",
+            Range = new Vector2(0f, 1f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.5f ? "выключено" : "включено",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
     }
 
-    private static FloatSetting? botWipe;
+    private static FloatSetting? botWipe, botsFinish;
+
+    /// <summary>A sub brought to its destination by bots alone completes the round.</summary>
+    internal static bool BotsFinish => (botsFinish?.Value ?? 1f) >= 0.5f;
 
     /// <summary>End the round by itself once every bot of our crew is dead.</summary>
     internal static bool EndRoundOnBotWipe => (botWipe?.Value ?? 1f) >= 0.5f;
@@ -156,7 +170,8 @@ internal static class ModSettings
         Scrub(swearing);
         Scrub(monitor);
         Scrub(botWipe);
-        visitChance = botMode = rankMode = swearing = monitor = botWipe = null;
+        Scrub(botsFinish);
+        visitChance = botMode = rankMode = swearing = monitor = botWipe = botsFinish = null;
         Service = null;
     }
 

@@ -78,6 +78,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Chatter.Patch();
 #endif
         Rkkf.PatchMissionMode();
+        BotArrival.Patch();
         try
         {
             console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn/cult] | storm [start/stop] | sweep [start/stop] | addict [имя стадия] | medal [имя] | auto on/off | stop — логистика ботов",
@@ -186,6 +187,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Addict.Unpatch();
         Prisoners.Unpatch();
         Ranks.Unpatch();
+        try { BotArrival.Unpatch(); } catch { /* closing */ }
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
 #if CLIENT
         try { Ustav.Alarm.Dispose(); } catch { /* closing */ }
