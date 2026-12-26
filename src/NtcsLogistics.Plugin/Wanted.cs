@@ -322,7 +322,7 @@ internal static class Wanted
         {
             var guard = Character.CharacterList
                 .Where(g => !g.IsDead && !g.IsIncapacitated && g.IsHuman && g.TeamID == CharacterTeamType.FriendlyNPC && g.AIController is HumanAIController
-                    && g.Submarine == outpost && Inspection.Armed(g) && !Arrests.Any(a => a.Arrester == g && a.Live))
+                    && g.Submarine == outpost && Inspection.Guardsman(g) && !Arrests.Any(a => a.Arrester == g && a.Live))
                 .OrderBy(g => Vector2.DistanceSquared(g.WorldPosition, target.WorldPosition)).FirstOrDefault();
             if (guard is null) { print($"розыск: {target.Name} на аванпосте «{FactionName(faction)}», но свободной охраны нет", Color.Gray); break; }
             var who = target;

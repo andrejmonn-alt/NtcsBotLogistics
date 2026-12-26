@@ -85,7 +85,12 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
-                args => Safe("command", () => RunCommand(args)));
+                args => Safe("command", () =>
+                {
+                    answering = true;
+                    try { RunCommand(args); }
+                    finally { answering = false; }
+                }));
 
             hooks = PluginServiceProvider.GetService<ISimpleHookService>();
             var loop = logistics = new Logistics(Print);
@@ -159,7 +164,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         var original = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "NtcsBotAi");
         if (original)
         {
-            console?.NewMessage("[NTCS Bot Logistics] включён отдельный мод NTCS Bot AI Support — медицина ботов из NTCS Bot Logistics не запущена. Выключи NTCS Bot AI Support в списке модов.", Color.Orange);
+            Print("[NTCS Bot Logistics] включён отдельный мод NTCS Bot AI Support — медицина ботов из NTCS Bot Logistics не запущена. Выключи NTCS Bot AI Support в списке модов.", Color.Orange);
             return;
         }
         try
@@ -169,7 +174,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         }
         catch (Exception ex)
         {
-            console?.NewMessage($"[NTCS Bot Logistics] медицина ботов не запустилась: {ex.GetType().Name}: {ex.Message}", Color.Red);
+            Print($"[NTCS Bot Logistics] медицина ботов не запустилась: {ex.GetType().Name}: {ex.Message}", Color.Red);
             medicine = null;
         }
     }
@@ -453,11 +458,16 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print($"  …ещё {plans.Count - PlansShown} поз. (можно сделать сейчас: {plans.Skip(PlansShown).Count(p => p.Complete)})", null);
     }
 
+    /// <summary>A command typed in the console is being answered.</summary>
+    private bool answering;
+
     /// <summary>The game already prefixes the package name, so messages carry no tag of their own.</summary>
     private void Print(string message, Color? color)
     {
-        console?.NewMessage(message, color);
-        // Also into a file in the game folder (NtcsLogistics_Server.log / _Client.log): the server's console is hidden from a host
+        // The console only answers a command typed there: whatever the mod does by itself every player could read in his own
+        // console (what is short in the medbay, who does what), so it goes to the file alone.
+        if (answering) console?.NewMessage(message, color);
+        // Into a file in the game folder (NtcsLogistics_Server.log / _Client.log): the server's console is hidden from a host
         // playing from the menu, and the file shows what the mod did. Started anew at each launch.
         FileLog(LogPath, message);
     }

@@ -45,7 +45,7 @@ internal static class Inspection
 
         var squad = Character.CharacterList
             .Where(c => !c.IsDead && !c.IsIncapacitated && c.IsHuman && c.TeamID == CharacterTeamType.FriendlyNPC && c.AIController is HumanAIController
-                && c.Submarine is { Info.IsOutpost: true } && Armed(c))
+                && c.Submarine is { Info.IsOutpost: true } && Guardsman(c))
             .OrderBy(c => Vector2.DistanceSquared(c.WorldPosition, us.WorldPosition)).Take(SquadSize).ToList();
         if (squad.Count == 0) { print("досмотр: на аванпосте нет вооружённой охраны — досмотра не будет", Color.Gray); return; }
 
@@ -91,6 +91,14 @@ internal static class Inspection
     /// <summary>The share of one of <paramref name="of"/> inspectors: a run of neighbouring rooms, not every third one of the whole sub.</summary>
     internal static List<Hull> Share(List<Hull> rooms, int index, int of) =>
         rooms.Skip(index * rooms.Count / of).Take((index + 1) * rooms.Count / of - index * rooms.Count / of).ToList();
+
+    /// <summary>
+    /// A guard of the outpost: by his trade, and free to go. Not a shopkeeper, miner or idler who happens to carry a weapon (they came
+    /// to search us, and ran to and fro between our sub and the post they are ordered to keep), nor a security instructor behind his desk.
+    /// </summary>
+    internal static bool Guardsman(Character c) => c.IsSecurity && c.CampaignInteractionType == CampaignMode.InteractionType.None
+        && !((c.Info?.HumanPrefabIds.NpcIdentifier.Value ?? "").ToLowerInvariant() is var id && (id.Contains("instructor") || id.Contains("trainee")))
+        && (c.AIController as HumanAIController)?.ObjectiveManager.CurrentOrder is null;
 
     internal static bool Armed(Character c) =>
         c.Inventory?.FindItem(i => i.GetComponent<Barotrauma.Items.Components.RangedWeapon>() is not null || i.HasTag("weapon".ToIdentifier())
@@ -261,6 +269,27 @@ internal sealed class InspectObjective : AIObjective
     private Hull? current;
     private float leaving;
     private int outTries;
+
+    /// <summary>
+    /// In the room: the walk ends there, not at its very middle, which may be out of reach. 40 s on the way to one room: given up
+    /// (he shuffled at a wall for up to seven minutes).
+    /// </summary>
+    public override void Update(float deltaTime)
+    {
+        base.Update(deltaTime);
+        if (returning || current is null || walk is null) { onWay = 0; return; }
+        onWay += deltaTime;
+        inside = character.CurrentHull == current ? inside + deltaTime : 0;
+        if (inside > 1.2f) { inside = onWay = 0; RemoveSubObjective(ref walk); return; }
+        if (onWay < 40) return;
+        onWay = 0;
+        RemoveSubObjective(ref walk);
+        unreachable.Add(current.DisplayName.Value);
+        rooms.Remove(current);
+        current = null;
+    }
+
+    private float onWay, inside;
 
     private void Leave()
     {

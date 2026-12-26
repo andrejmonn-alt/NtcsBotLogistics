@@ -52,7 +52,6 @@ internal static class Log
     private static void Write(string area, string message, Color? color)
     {
         NtcsLogistics.NtcsLogisticsPlugin.FileLog(NtcsLogistics.NtcsLogisticsPlugin.MedicLogPath, $"[ИИ медика] [{area}] {message}");
-        if (console is null || !throttle.TryPass(area, Runtime.RealTime, out var suppressed)) return;
-        console.NewMessage(suppressed > 0 ? $"[{area}] {message} (+{suppressed} suppressed)" : $"[{area}] {message}", color);
+        // Not into the console: the players read it there (the commands answer in it as before).
     }
 }

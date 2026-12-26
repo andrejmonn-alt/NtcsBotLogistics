@@ -397,7 +397,7 @@ internal static class Morale
         if (Submarine.Loaded.FirstOrDefault(s => s.Info.IsOutpost) is not { } outpost || Prison.BrigOf(outpost) is not { } brig) return;
         var guard = Character.CharacterList
             .Where(g => !g.IsDead && !g.IsIncapacitated && g.IsHuman && g.TeamID == CharacterTeamType.FriendlyNPC && g.AIController is HumanAIController
-                && g.Submarine == outpost && Inspection.Armed(g) && !Wanted.Arrests.Any(a => a.Arrester == g && a.Live))
+                && g.Submarine == outpost && Inspection.Guardsman(g) && !Wanted.Arrests.Any(a => a.Arrester == g && a.Live))
             .OrderBy(g => Vector2.DistanceSquared(g.WorldPosition, speaker.WorldPosition)).FirstOrDefault();
         if (guard is null) return;
         var name = Talk.SideName(side);
