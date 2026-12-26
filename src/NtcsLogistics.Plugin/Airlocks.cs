@@ -38,7 +38,11 @@ internal static class Airlocks
             var door = outerDoors.Where(d => d.IsClosed && !stuckMarked.ContainsKey(d) && !marked.Contains(d)
                     && Vector2.Distance(d.Item.WorldPosition, c.WorldPosition) < AtDoor)
                 .OrderBy(d => Vector2.DistanceSquared(d.Item.WorldPosition, c.WorldPosition)).FirstOrDefault();
-            if (door is null || c.AIController is not HumanAIController ai || ai.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle)
+            // Only one whose way leads through that very door: a man at work in the airlock is not waiting for it to open, and a good
+            // airlock was struck off for three minutes on his account (Аркадий Козлов, 26 Dec, 18:32). A trip through an exit keeps its own time.
+            if (door is null || c.AIController is not HumanAIController ai || ai.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle
+                || ai.ObjectiveManager.CurrentObjective.GetSubObjectivesRecursive(true).Any(o => o is PassExitObjective)
+                || ai.PathSteering?.CurrentPath?.Nodes.Any(n => n.ConnectedDoor == door) != true)
             {
                 waiting.Remove(c.ID);
                 continue;

@@ -442,6 +442,7 @@ internal sealed class MiningObjective : AIObjective
     private float watch;
     private int returnFails;
     private PassExitObjective? pass;
+    private AIObjectiveContainItem? loadCutter;
     public override bool ForceRun => fleeing;
     /// <summary>Leaving the sub: the outdoor point just past the exit hatch, then a few seconds of swimming straight away from it.</summary>
     private WayPoint? exitPoint;
@@ -548,6 +549,7 @@ internal sealed class MiningObjective : AIObjective
         RemoveSubObjective(ref getCutter);
         RemoveSubObjective(ref getSuit);
         RemoveSubObjective(ref pass);
+        RemoveSubObjective(ref loadCutter);
     }
 
     protected override void Act(float deltaTime)
@@ -608,6 +610,23 @@ internal sealed class MiningObjective : AIObjective
                     character.Report("Скафандра на эту глубину нет — за борт не иду.", identifier: "ntcslogistics.nosuit".ToIdentifier(), minDurationBetweenSimilar: 120);
                     Abandon = true;
                 }))) return;
+        // A tank in the cutter before going out: Радим swam to the ore, found the cutter empty and turned back (26 Dec, 18:29:38).
+        if (!cleared && cutter is not null && needsCutter && character.Submarine is not null && !(cutter.OwnInventory?.AllItems.Any(i => i.Condition > 20) ?? false)
+            && cutter.GetComponent<ItemContainer>() is { } fuel)
+        {
+            TryAddSubObjective(ref loadCutter,
+                constructor: () => new AIObjectiveContainItem(character, "oxygentank".ToIdentifier(), fuel, objectiveManager) { ConditionLevel = 50, RemoveExisting = true },
+                onCompleted: () => RemoveSubObjective(ref loadCutter),
+                onAbandon: () =>
+                {
+                    RemoveSubObjective(ref loadCutter);
+                    character.Report("Резак пустой, баллона для него нет — за борт не иду.", identifier: "ntcslogistics.cutterempty".ToIdentifier(), minDurationBetweenSimilar: 60);
+                    Mechanic.Log($"{character.Name}: вылазки нет — резак пустой, заправить нечем", Color.Orange);
+                    Mechanic.Fled(character);
+                    Abandon = true;
+                });
+            return;
+        }
         if (!cleared && !LeaveSub(deltaTime)) return;
 
         if (targets.Count == 0)
@@ -734,7 +753,8 @@ internal sealed class MiningObjective : AIObjective
                 onAbandon: () =>
                 {
                     RemoveSubObjective(ref pass);
-                    character.Report("Ни один шлюз не открывается — вылазки не будет.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+                    Mechanic.Fled(character);   // not again at once: he went round the same three airlocks four times in five minutes
+                    character.Report("Через шлюзы не выйти — вылазку откладываю.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 30);
                     Abandon = true;
                 });
             return false;
@@ -789,6 +809,7 @@ internal sealed class MiningObjective : AIObjective
         getSuit = null;
         exitPoint = null;
         pass = null;
+        loadCutter = null;
         clearTimer = 0;
         cleared = false;
     }

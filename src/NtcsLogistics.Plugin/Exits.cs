@@ -22,6 +22,8 @@ internal static class Exits
     /// <summary>Exits a bot has just failed at (bot, outer door's waypoint): the others come first until this time.</summary>
     private static readonly Dictionary<(ushort Bot, ushort Exit), double> failed = new();
     private static readonly Dictionary<ushort, float> adrift = new();
+    /// <summary>What the crew has learned this round about each exit: how often someone got through, how often not.</summary>
+    private static readonly Dictionary<ushort, (int Passed, int Failed)> known = new();
     private static float timer;
 
     internal static bool HasAir(Character c, float percent) => HumanAIController.HasDivingSuit(c, conditionPercentage: percent);
@@ -66,7 +68,17 @@ internal static class Exits
     internal static Exit? Next(Character c, Submarine sub)
     {
         double Until(Exit e) => failed.TryGetValue((c.ID, e.Door.ID), out var until) && until > Timing.TotalTime ? until : 0;
-        return All(c, sub).OrderBy(Until).FirstOrDefault();
+        bool Dead(Exit e) => known.GetValueOrDefault(e.Door.ID) is { Passed: 0, Failed: >= 2 };
+        // All() gives them nearest first, and the sorting keeps that order among equals.
+        return All(c, sub).OrderBy(e => Dead(e) ? 1 : 0).ThenBy(Until).FirstOrDefault();
+    }
+
+    internal static void Passed(Character c, Exit e)
+    {
+        failed.Remove((c.ID, e.Door.ID));
+        var k = known.GetValueOrDefault(e.Door.ID);
+        known[e.Door.ID] = (k.Passed + 1, k.Failed);
+        Mechanic.Log($"шлюз: {c.Name} прошёл через {e.Name}", Color.LightGreen);
     }
 
     internal static int Count(Character c, Submarine sub) => All(c, sub).Count;
@@ -74,6 +86,8 @@ internal static class Exits
     internal static void Fail(Character c, Exit e)
     {
         failed[(c.ID, e.Door.ID)] = Timing.TotalTime + 120;
+        var k = known.GetValueOrDefault(e.Door.ID);
+        known[e.Door.ID] = (k.Passed, k.Failed + 1);
         // What held it, for the log: the next round shows why.
         var d = e.Door.ConnectedDoor;
         var state = d is null ? "без двери" : $"{(d.IsOpen ? "открыт" : "закрыт")}{(d.IsStuck ? ", заварен" : "")}{(d.IsJammed ? ", заклинен" : "")}, доступ {(d.HasAccess(c) ? "есть" : "нет")}, прочность {d.Item.ConditionPercentage:0}%";
@@ -128,6 +142,7 @@ internal static class Exits
     internal static void Reset()
     {
         failed.Clear();
+        known.Clear();
         adrift.Clear();
     }
 }
@@ -141,13 +156,17 @@ internal sealed class PassExitObjective : AIObjective
     public override bool KeepDivingGearOn => true;
     public override bool ForceRun => home;
 
-    /// <summary>Seconds beside the door, and on the way in all, before the next exit is tried.</summary>
-    private const float AtDoor = 12, OnTheWay = 45, PushAfter = 2;
+    /// <summary>
+    /// Seconds beside a door that stays shut; beside an open one (the lock fills, the stream pushes him back); on the way in all.
+    /// Then the next exit.
+    /// </summary>
+    private const float AtShut = 12, AtOpen = 45, OnTheWay = 90, PushAfter = 2;
 
     private readonly Submarine sub;
     private readonly bool home;
     private AIObjectiveGoTo? walk;
-    private float beside, total, pushed;
+    private float shut, open, total, pushed;
+    private int lost;
     private bool through, hopeless;
     private int tries;
     /// <summary>The exit he is at, or came through.</summary>
@@ -172,7 +191,12 @@ internal sealed class PassExitObjective : AIObjective
 
     protected override bool CheckObjectiveState()
     {
-        if (Passed) { IsCompleted = true; return true; }
+        if (Passed)
+        {
+            if (Current is { } way) Exits.Passed(character, way);
+            IsCompleted = true;
+            return true;
+        }
         if (hopeless && !Abandon) Abandon = true;
         return false;
     }
@@ -192,15 +216,22 @@ internal sealed class PassExitObjective : AIObjective
         var now = Timing.TotalTime;
         var passed = last <= 0 ? 0 : (float)Math.Min(now - last, 1);
         last = now;
-        if (Current is not { } exit || Abandon || hopeless || Passed) return;
+        if (Current is not { } exit || Abandon || hopeless) return;
+        // While a walk is on, the game neither asks whether he is through nor lets him do anything else: it is ended here, once he is
+        // through or in the open doorway (the rest is swum by hand).
+        var inDoorway = Doorway(exit, out _, out var along, out _);
+        if (Passed || inDoorway) RemoveSubObjective(ref walk);
+        if (Passed) return;
         total += passed;
-        if (Vector2.Distance(character.WorldPosition, exit.Door.WorldPosition) < 300) beside += passed;
-        if (beside > PushAfter && (pushed -= passed) <= 0)
+        var near = Vector2.Distance(character.WorldPosition, exit.Door.WorldPosition);
+        var closed = !(inDoorway && along > 40) && exit.Door.ConnectedDoor is { IsOpen: false, IsBroken: false };
+        if (near < 300) { if (closed) shut += passed; else open += passed; }
+        if (closed && near < 200 && (shut > PushAfter || open > 0) && (pushed -= passed) <= 0)
         {
             pushed = 0.5f;
             Exits.Push(character, exit);
         }
-        if (beside > AtDoor || total > OnTheWay) Give();
+        if (shut > AtShut || open > AtOpen || total > OnTheWay) Give();
     }
 
     private void Give()
@@ -211,11 +242,12 @@ internal sealed class PassExitObjective : AIObjective
         PathSteering?.ResetPath();
         Current = null;
         through = false;
-        beside = total = 0;
+        shut = open = total = 0;
+        lost = 0;
         // Going out: every exit once. Home: round and round, there is nowhere else to go.
         // Said through the check, not here: this may run while the task above goes through its steps, and it must not lose one meanwhile.
         if (++tries >= Math.Max(1, Exits.Count(character, sub)) && !home) { hopeless = true; return; }
-        character.Report("Шлюз не открывается — иду к другому.", identifier: $"ntcslogistics.nextexit.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
+        character.Report("Здесь не пройти — иду к другому шлюзу.", identifier: $"ntcslogistics.nextexit.{character.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
     }
 
     protected override void Act(float deltaTime)
@@ -227,8 +259,9 @@ internal sealed class PassExitObjective : AIObjective
             if (Current is null) { Abandon = true; return; }
             Mechanic.Log($"{character.Name}: {(home ? "возвращаюсь" : "выхожу")} через {Current.Name}", Color.LightBlue);
         }
-        if (subObjectives.Any()) return;
         var exit = Current;
+        if (Swim(deltaTime, exit)) return;
+        if (subObjectives.Any()) return;
         // First up to the door on his own side, then through it.
         if (!through)
         {
@@ -247,7 +280,57 @@ internal sealed class PassExitObjective : AIObjective
             ? new AIObjectiveGoTo(to, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = close }
             : new AIObjectiveGoTo(to, character, objectiveManager) { AllowGoingOutside = true },
         onCompleted: () => RemoveSubObjective(ref walk),
-        onAbandon: () => { RemoveSubObjective(ref walk); Give(); });
+        // Lost his way far from the door (the suit just put on, a door on the way closing): not the airlock's fault, twice more.
+        onAbandon: () =>
+        {
+            RemoveSubObjective(ref walk);
+            if (Current is { } exit && Vector2.Distance(character.WorldPosition, exit.Door.WorldPosition) > 300 && ++lost < 3)
+            {
+                PathSteering?.ResetPath();
+                through = false;
+                return;
+            }
+            Give();
+        });
+
+    /// <summary>
+    /// In the open doorway he swims straight through, and on. The game counts him as aboard until he is 1.5 m from every opening of the
+    /// hull, while the way it gives him ends 1.1 m behind the door: before, he reached that point in the sea, was still «aboard», waited
+    /// out his time, turned round and said the airlock did not work (26 Dec, 18:21–18:28, seven times).
+    /// </summary>
+    private bool Swim(float deltaTime, Exits.Exit exit)
+    {
+        if (!Doorway(exit, out var dir, out var along, out var off)) return false;
+        RemoveSubObjective(ref walk);
+        if (character.IsClimbing && dir.Y < 0) character.AnimController.StopClimbing();
+        var steer = dir;
+        if (along < 40) steer -= off / 60;
+        SteeringManager.SteeringManual(deltaTime, Vector2.Normalize(steer) * 2);
+        return true;
+    }
+
+    /// <summary>In or just beside the open doorway: the way through it, how far along it he is, how far to the side.</summary>
+    private bool Doorway(Exits.Exit exit, out Vector2 dir, out float along, out Vector2 off)
+    {
+        dir = off = Vector2.Zero;
+        along = 0;
+        var door = exit.Door.WorldPosition;
+        // Along the door's own axis, not towards the waypoint, which may lie to one side.
+        var gap = exit.Door.ConnectedGap;
+        var side = exit.Out.WorldPosition - door;
+        var outward = gap is { IsHorizontal: true } ? new Vector2(Math.Sign(side.X), 0) : new Vector2(0, Math.Sign(side.Y));
+        if (outward == Vector2.Zero) return false;
+        dir = home ? -outward : outward;
+        var from = character.WorldPosition - door;
+        along = Vector2.Dot(from, dir);
+        off = from - dir * along;
+        // Shut: nothing to do before it; behind it (the airlock's own circuit shuts it after him) he just goes on.
+        if (along <= 40 && exit.Door.ConnectedDoor is { IsOpen: false, IsBroken: false }) return false;
+        // From beside the doorway on his own side, till he is counted as through.
+        if (along < -130 || along > 400 || off.Length() > (along > 40 ? 300 : 90)) return false;
+        // Up through a hatch out of a dry room: the ladder first.
+        return !(dir.Y > 0 && !character.AnimController.InWater);
+    }
 
     public override void Reset()
     {
