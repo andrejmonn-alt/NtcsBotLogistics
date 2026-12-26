@@ -411,6 +411,9 @@ internal static class Security
     /// <summary>The second officer (and any after him) follows a crew member who is outside.</summary>
     private static void Escort(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
+        // A monster near: the guard's battle drill takes the escort off again (Guard.Battle). Before, one order gave it and the other took it
+        // away every two seconds, 134 times in ten minutes, the gun drawn and put away each time (26 Dec, 16:17–16:27).
+        if (Guard.InBattle) return;
         MateEscort(sub, print);
         if (bots.Count < 2) return;
         var escorted = bots.SelectMany(b => b.AIController is HumanAIController ai
@@ -827,8 +830,10 @@ internal sealed class EscortObjective : AIObjective
     public override Identifier Identifier { get; set; } = "ntcs logistics escort".ToIdentifier();
     protected override bool AllowOutsideSubmarine => true;
     protected override bool AllowInAnySub => true;
+    public override bool KeepDivingGearOn => true;
     internal Character Target { get; }
 
+    private AIObjectiveContainItem? getTank;
     private AIObjectiveGoTo? follow;
     private AIObjectiveGetItem? getGun;
     private AIObjectiveFindDivingGear? getSuit;
@@ -884,6 +889,13 @@ internal sealed class EscortObjective : AIObjective
         if (!Mechanic.Suited(character, s => TryAddSubObjective(ref getSuit, () => (AIObjectiveFindDivingGear)s,
                 onCompleted: () => RemoveSubObjective(ref getSuit),
                 onAbandon: () => { RemoveSubObjective(ref getSuit); Abandon = true; }))) return;
+        // Nor with a tank half spent.
+        if (character.Submarine is not null && Lifeline.LowTank(character) is { } gear)
+        {
+            TryAddSubObjective(ref getTank, constructor: () => Lifeline.FreshTank(character, gear, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref getTank), onAbandon: () => { RemoveSubObjective(ref getTank); Abandon = true; });
+            return;
+        }
         TryAddSubObjective(ref follow,
             constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager, repeat: true) { AllowGoingOutside = true, CloseEnough = 200 },
             onCompleted: () => RemoveSubObjective(ref follow),
@@ -894,6 +906,7 @@ internal sealed class EscortObjective : AIObjective
     {
         base.Reset();
         follow = null;
+        getTank = null;
         getGun = null;
         getSuit = null;
     }
@@ -905,8 +918,11 @@ internal sealed class RescueObjective : AIObjective
     public override Identifier Identifier { get; set; } = "ntcs logistics rescue".ToIdentifier();
     protected override bool AllowOutsideSubmarine => true;
     protected override bool AllowInAnySub => true;
+    public override bool KeepDivingGearOn => true;
     internal Character Target { get; }
 
+    private AIObjectiveContainItem? getTank;
+    private bool tankTried;
     private readonly Hull? medbay;
     private readonly Action<string, Color?> log;
     private AIObjectiveGoTo? gotoObjective;
@@ -989,6 +1005,22 @@ internal sealed class RescueObjective : AIObjective
             if (Target.Submarine is null && !Mechanic.Suited(character, s => TryAddSubObjective(ref getSuit, () => (AIObjectiveFindDivingGear)s,
                     onCompleted: () => RemoveSubObjective(ref getSuit),
                     onAbandon: () => { RemoveSubObjective(ref getSuit); log($"СБ: {character.Name} — нет скафандра на эту глубину, наружу за {Target.Name} не пойдёт", Color.Orange); Abandon = true; }))) return;
+            // And air for the way there and back: Владимир Баранов swam out on a nearly empty tank and choked a minute later (16:26–16:31).
+            if (!tankTried && Target.Submarine is null && character.Submarine is not null && Lifeline.LowTank(character) is { } gear)
+            {
+                tankTried = true;
+                TryAddSubObjective(ref getTank, constructor: () => Lifeline.FreshTank(character, gear, objectiveManager),
+                    onCompleted: () => RemoveSubObjective(ref getTank), onAbandon: () =>
+                    {
+                        RemoveSubObjective(ref getTank);
+                        if (!Lifeline.HasAir(character, 20))
+                        {
+                            log($"СБ: {character.Name} — баллон пуст, полного нет: наружу за {Target.Name} не пойдёт", Color.Orange);
+                            Abandon = true;
+                        }
+                    });
+                return;
+            }
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 60 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
@@ -1011,6 +1043,7 @@ internal sealed class RescueObjective : AIObjective
     {
         base.Reset();
         gotoObjective = null;
+        getTank = null;
         getSuit = null;
     }
 }

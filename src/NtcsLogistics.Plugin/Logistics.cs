@@ -141,7 +141,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
         BotWipe.Update(deltaTime, print);
-        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Blasts.Update(deltaTime, print); Bearers.Update(deltaTime, print); AbyssWatch.Update(deltaTime, print); DepthCharges.Update(deltaTime, print); Ladders.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
+        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Blasts.Update(deltaTime, print); Bearers.Update(deltaTime, print); AbyssWatch.Update(deltaTime, print); DepthCharges.Update(deltaTime, print); Ladders.Update(deltaTime, print); Lifeline.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
         {
             var t = Perf.Start();
             for (int i = 0; i < PeriodicSlots; i++) slotDt[i] += deltaTime;
@@ -249,6 +249,12 @@ internal sealed class Logistics
             if (manager.CurrentObjective is not (null or AIObjectiveIdle or StayInMedbayObjective))
             {
                 notes.Add($"{medic.Name} занят ({manager.CurrentObjective.DebugTag})");
+                continue;
+            }
+            // Under arrest or sobering up in cuffs: no work (Денис, drunk, was sent for the diamond every 8 seconds from the guardhouse, 15:38).
+            if (medic.LockHands || Sobering.IsHeld(medic))
+            {
+                notes.Add($"{medic.Name} под стражей");
                 continue;
             }
             // Not aboard (in the outpost at a stop): the game will not let him carry our things from there — every craft and salvage

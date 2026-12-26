@@ -481,6 +481,7 @@ internal sealed class MiningObjective : AIObjective
     }
 
     protected override bool CheckObjectiveState() => !Abandon && IsCompleted;
+    public override bool KeepDivingGearOn => !IsCompleted;
 
     /// <summary>
     /// The watch runs all the time, twice a second. Before, danger, air and the leaving sub were looked at only while he stood and
@@ -573,7 +574,9 @@ internal sealed class MiningObjective : AIObjective
                 IsCompleted = true;
                 return;
             }
-            var hull = Hull.HullList.Where(h => h.Submarine == home).OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
+            // To an airlock he may use, not to the room nearest through the wall (Олег Ильин hung at the hull for six minutes, 16:20–16:26).
+            var hull = returnFails < 2 ? Lifeline.Airlock(character, home) : null;
+            hull ??= Hull.HullList.Where(h => h.Submarine == home).OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
             if (hull is null) { Abandon = true; return; }
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager) { AllowGoingOutside = true },

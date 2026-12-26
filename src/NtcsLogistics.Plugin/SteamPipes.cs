@@ -173,6 +173,9 @@ internal sealed class SteamWeldObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics steam weld".ToIdentifier();
     public override bool ForceRun => true;
+    // Without this the game takes the suit off him in a dry room between two steps: he put it on, lost it, «found no suit» and gave up,
+    // four mechanics in turn, 31 times in ten minutes (26 Dec, 16:36–16:46), with 40 suits aboard.
+    public override bool KeepDivingGearOn => true;
     internal object Node => burst.Node;
     private readonly SteamPipes.Burst burst;
     private readonly Action<string, Color?> print;

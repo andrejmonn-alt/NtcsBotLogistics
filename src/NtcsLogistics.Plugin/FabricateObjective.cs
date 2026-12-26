@@ -124,6 +124,10 @@ internal sealed class FabricateObjective : AIObjective
                 return;
             }
 
+            // The input is stuffed with things this recipe does not take: out with them first. On the Legat-3 it is filled up by design (three
+            // stacks of chemicals), the leftovers of dropped jobs took the rest, and the machine made nothing for a whole campaign (26 Dec).
+            if (!fabricator.InputContainer.Inventory.CanBePut(unit) && ClearInput(deltaTime)) return;
+
             TryAddSubObjective(ref moveObjective,
                 constructor: () => new AIObjectiveMoveItem(character, unit, objectiveManager,
                     sourceContainer: unit.Container?.GetComponent<ItemContainer>(), targetContainer: fabricator.InputContainer)
@@ -142,6 +146,39 @@ internal sealed class FabricateObjective : AIObjective
             return;
         }
         phase = Phase.Start;
+    }
+
+    private float clearing;
+    private int cleared;
+
+    /// <summary>
+    /// At the machine, takes out what the recipe does not use, a stack a second: into a cabinet with room, else on the floor (the tidying
+    /// picks it up). False when there is nothing foreign inside.
+    /// </summary>
+    private bool ClearInput(float deltaTime)
+    {
+        var foreign = fabricator.InputContainer.Inventory.AllItems.Where(i => !Job.Recipe.Ingredients.Any(g => Matches(i, g))).ToList();
+        if (foreign.Count == 0) return false;
+        if (!character.CanInteractWith(fabricator.Item))
+        {
+            TryAddSubObjective(ref gotoObjective,
+                constructor: () => new AIObjectiveGoTo(fabricator.Item, character, objectiveManager),
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () => Fail("не могу подойти к фабрикатору"));
+            return true;
+        }
+        if ((clearing += deltaTime) < 1) return true;
+        clearing = 0;
+        var kind = foreign[0].Prefab;
+        var stack = foreign.Where(i => i.Prefab == kind).Take(8).ToList();
+        foreach (var item in stack)
+        {
+            if (Census.FindCabinet(item, character) is { } box && box.Inventory.TryPutItem(item, character)) { cleared++; continue; }
+            item.Drop(character);
+            cleared++;
+        }
+        if (foreign.Count == stack.Count) report($"{character.Name}: освободил вход фабрикатора — вынул лишнего {cleared} шт.");
+        return true;
     }
 
     private bool IsRecharge(Ingredient ingredient) => ingredient.ItemId.Equals(Job.Recipe.OutputId, StringComparison.OrdinalIgnoreCase);

@@ -6,7 +6,7 @@
     The sub file is copied into this mod by tools/deploy.ps1 from LocalMods (see Rkkf/subs.txt).
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_rkkfkomarik"
     team="FriendlyNPC"
     identifier="rkkfkomarik"
     tags="rkkf,rkkfsub,rkkfencounter,rkkfkomarik"
@@ -77,7 +77,7 @@
     Hails when it passes the crew; fights monsters and pirates with its own turrets. Needs the "ЖУЧАРА-K2" package.
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_rkkfzhuchara"
     team="FriendlyNPC"
     identifier="rkkfzhuchara"
     tags="rkkf,rkkfsub,rkkfencounter,rkkfzhuchara"
@@ -137,7 +137,7 @@
     Needs the "Сейманус-19-M4-3-K" package.
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_rkkfseimanus"
     team="FriendlyNPC"
     identifier="rkkfseimanus"
     tags="rkkf,rkkfsub,rkkfencounter,rkkfseimanus"
@@ -199,7 +199,7 @@
     Needs the "ЛЕГАТ-3" package.
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_rkkflegat"
     team="FriendlyNPC"
     identifier="rkkflegat"
     tags="rkkf,rkkfsub,rkkfencounter,rkkflegat"
@@ -262,7 +262,7 @@
     The sub file is copied in by tools/deploy.ps1 from LocalMods (Rkkf/subs.txt).
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_ntcscoalitionpatrol"
     team="FriendlyNPC"
     identifier="ntcscoalitionpatrol"
     tags="ntcspatrol,ntcsvisit"
@@ -309,7 +309,7 @@
     прилетают на Комарике. Behaviour: ProfsoyuzVisit.
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_rkkfprofsoyuz"
     team="FriendlyNPC"
     identifier="rkkfprofsoyuz"
     tags="rkkf,rkkfsub,rkkfencounter,rkkfprofsoyuz"
@@ -372,7 +372,7 @@
     Behaviour: PatrolVisit with faction separatists (inspection, arrests of those wanted by the separatists).
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_ntcsseparatistpatrol"
     team="FriendlyNPC"
     identifier="ntcsseparatistpatrol"
     tags="ntcspatrol,ntcsvisit"
@@ -419,7 +419,7 @@
     Behaviour: PatrolVisit with faction separatists (inspection, arrests of those wanted by the separatists).
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_ntcsseparatistnikitandr"
     team="FriendlyNPC"
     identifier="ntcsseparatistnikitandr"
     tags="ntcspatrol,ntcsvisit"
@@ -468,7 +468,7 @@
     Not tagged rkkfencounter: the plugin draws it on its own (Rkkf.UBoatChance), only when that package is enabled.
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_rkkfuboat"
     team="FriendlyNPC"
     identifier="rkkfuboat"
     tags="rkkf,rkkfsub,rkkfuboat"
@@ -511,7 +511,7 @@
     game's own cultists'; the syringe guns with calyx extract are given by the plugin. The sub file is copied by tools/deploy.ps1.
   -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_ntcshuskcult"
     team="FriendlyNPC"
     identifier="ntcshuskcult"
     tags="ntcscult,ntcsvisit"
@@ -555,7 +555,7 @@
 
   <!-- The arrest shuttles: for a player wanted at -50, on top of whatever else sails the crossing (Rkkf.RunHunter). -->
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_ntcscoalitionarrest"
     team="FriendlyNPC"
     identifier="ntcscoalitionarrest"
     tags="ntcsarrest,ntcsvisit"
@@ -598,7 +598,7 @@
     <LocationType from="Any" to="Any"/>
   </SubmarineEncounterMission>
   <SubmarineEncounterMission
-    type="Encounter"
+    type="ntcs_ntcsseparatistarrest"
     team="FriendlyNPC"
     identifier="ntcsseparatistarrest"
     tags="ntcsarrest,ntcsvisit"

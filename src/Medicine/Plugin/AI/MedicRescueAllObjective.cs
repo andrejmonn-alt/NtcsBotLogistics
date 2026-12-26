@@ -89,7 +89,14 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
     /// <summary>Safety checks of the base game (AIObjectiveRescueAll.IsValidTargetForAI), in the order of 02 §6.4.</summary>
     private (string Reason, bool Transient)? Veto(Character target, DutyState duty)
     {
-        if (target.CurrentHull is null) return duty.HasDivingProtection ? null : ("outside the sub without protection", false);
+        // Outside: security swims for him and brings him aboard (or the lifeline does). Six people in suits tried one after another, «unreachable»
+        // each time, and the officer sent for him was handed the treatment instead, on and off (26 Dec, 16:26–16:31).
+        if (target.CurrentHull is null)
+        {
+            if (!duty.HasDivingProtection) return ("outside the sub without protection", false);
+            if (character.CurrentHull is not null || Microsoft.Xna.Framework.Vector2.Distance(character.WorldPosition, target.WorldPosition) > 500)
+                return ("outside the sub: security brings him in", false);
+        }
         if (character.Submarine is { } sub && !sub.IsEntityFoundOnThisSub(target.CurrentHull, includingConnectedSubs: true, allowDifferentTeam: true, allowDifferentType: true))
             return ("other submarine", false);
         // A medic (or acting medic) without a suit is not left out: the "go to" objective fetches diving gear when the path requires it.

@@ -413,6 +413,10 @@ internal static class Rkkf
             if (modeType is null) return;
             var byTypes = HarmonyLib.AccessTools.Constructor(modeType, new[] { typeof(GameModePreset), typeof(IEnumerable<Identifier>), typeof(string) });
             var byPrefabs = HarmonyLib.AccessTools.Constructor(modeType, new[] { typeof(GameModePreset), typeof(IEnumerable<MissionPrefab>) });
+            // An encounter without its sub (the game refused to spawn it: another mission of the same type) crashes server and clients at the
+            // start of the round when it is to start hidden: it moves a sub that is not there (26 Dec, 17:00:25, «Квизах»).
+            var encounterStart = HarmonyLib.AccessTools.Method(typeof(SubmarineEncounterMission), "StartMissionSpecific");
+            if (encounterStart is not null) harmony.Patch(encounterStart, finalizer: new HarmonyLib.HarmonyMethod(typeof(Rkkf), nameof(NoSubNoCrash)));
 #if SERVER
             // A visit (an RKKF sub, the Coalition patrol) is a side event of the round, never its end. The game ends a mission-mode round
             // two seconds after an encounter mission is «completed» (its crew dead) — and does it from inside the loop over the missions,
@@ -426,6 +430,13 @@ internal static class Rkkf
 #endif
         }
         catch (Exception ex) { Log($"РККФ: режим миссий не подключён — {ex.GetType().Name}: {ex.Message}", Color.Red); }
+    }
+
+    private static Exception? NoSubNoCrash(SubmarineEncounterMission __instance, Exception? __exception)
+    {
+        if (__exception is not NullReferenceException || __instance.MissionSub is not null) return __exception;
+        Log($"РККФ: задание «{__instance.Prefab.Identifier}» началось без подлодки (игра не дала её поставить) — раунд идёт без неё", Color.Orange);
+        return null;
     }
 
     /// <summary>Our visit, finished (state 2 = completed), outside the campaign: its update is skipped — the part that would end the round.</summary>

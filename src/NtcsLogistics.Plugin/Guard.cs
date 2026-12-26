@@ -182,6 +182,7 @@ internal static class Guard
             var c = hostiles[i];
             if (!c.IsHuman && Vector2.DistanceSquared(c.WorldPosition, sub.WorldPosition) < rangeSq) { monsters = true; break; }
         }
+        InBattle = monsters;
         MissionKit.SpareTanks(print);
         Formation(bots, sub, monsters, print);
         if (monsters) Battle(bots, sub, print);
@@ -263,6 +264,9 @@ internal static class Guard
     }
 
     // ---- the fight with a monster ----
+
+    /// <summary>Monsters in battle range at the last look.</summary>
+    internal static bool InBattle { get; private set; }
 
     private static void Battle(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
