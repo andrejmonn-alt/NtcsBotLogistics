@@ -89,7 +89,7 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
     /// <summary>Safety checks of the base game (AIObjectiveRescueAll.IsValidTargetForAI), in the order of 02 §6.4.</summary>
     private (string Reason, bool Transient)? Veto(Character target, DutyState duty)
     {
-        // Outside: security swims for him and brings him aboard (or the lifeline does). Six people in suits tried one after another, «unreachable»
+        // Outside: security swims for him and brings him aboard . Six people in suits tried one after another, «unreachable»
         // each time, and the officer sent for him was handed the treatment instead, on and off (26 Dec, 16:26–16:31).
         if (target.CurrentHull is null)
         {

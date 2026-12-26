@@ -441,6 +441,7 @@ internal sealed class MiningObjective : AIObjective
     private bool fleeing;
     private float watch;
     private int returnFails;
+    private PassExitObjective? pass;
     public override bool ForceRun => fleeing;
     /// <summary>Leaving the sub: the outdoor point just past the exit hatch, then a few seconds of swimming straight away from it.</summary>
     private WayPoint? exitPoint;
@@ -546,6 +547,7 @@ internal sealed class MiningObjective : AIObjective
         RemoveSubObjective(ref gotoObjective);
         RemoveSubObjective(ref getCutter);
         RemoveSubObjective(ref getSuit);
+        RemoveSubObjective(ref pass);
     }
 
     protected override void Act(float deltaTime)
@@ -574,15 +576,11 @@ internal sealed class MiningObjective : AIObjective
                 IsCompleted = true;
                 return;
             }
-            // To an airlock he may use, not to the room nearest through the wall (Олег Ильин hung at the hull for six minutes, 16:20–16:26).
-            var hull = returnFails < 2 ? Lifeline.Airlock(character, home) : null;
-            hull ??= Hull.HullList.Where(h => h.Submarine == home).OrderBy(h => Vector2.DistanceSquared(h.WorldPosition, character.WorldPosition)).FirstOrDefault();
-            if (hull is null) { Abandon = true; return; }
-            TryAddSubObjective(ref gotoObjective,
-                constructor: () => new AIObjectiveGoTo(hull, character, objectiveManager) { AllowGoingOutside = true },
-                onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                // No way found: tried again (from another spot) three times before the game's own safety takes over.
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); if (++returnFails >= 3) Abandon = true; });
+            // Through an airlock, trying every one (Олег Ильин hung at the hull for six minutes, 26 Dec, 16:20–16:26).
+            TryAddSubObjective(ref pass,
+                constructor: () => new PassExitObjective(character, objectiveManager, home, home: true),
+                onCompleted: () => RemoveSubObjective(ref pass),
+                onAbandon: () => { RemoveSubObjective(ref pass); if (++returnFails >= 3) Abandon = true; });
             return;
         }
 
@@ -718,36 +716,30 @@ internal sealed class MiningObjective : AIObjective
     /// </summary>
     private bool LeaveSub(float deltaTime)
     {
-        if (exitPoint is null)
-        {
-            if (character.Submarine is null) { cleared = true; return true; } // already outside
-            var exit = WayPoint.WayPointList
-                .Where(w => w.Submarine == home && w.ConnectedGap is { IsRoomToRoom: false }
-                    && (w.ConnectedDoor is null || !w.ConnectedDoor.Item.IgnoreByAI(character)))
-                .SelectMany(w => w.linkedTo.OfType<WayPoint>().Where(o => o.CurrentHull is null && o.ConnectedGap is null).Select(o => (Door: w, Out: o)))
-                .OrderBy(x => Vector2.DistanceSquared(x.Door.WorldPosition, character.WorldPosition))
-                .ThenByDescending(x => Vector2.DistanceSquared(x.Out.WorldPosition, home.WorldPosition)) // the point farthest from the hull
-                .FirstOrDefault();
-            if (exit.Out is null) { cleared = true; return true; } // no marked exit: leave it to the game's pathing
-            exitPoint = exit.Out;
-            outward = exit.Out.WorldPosition - exit.Door.WorldPosition;
-            outward = outward.LengthSquared() > 1 ? Vector2.Normalize(outward) : Vector2.UnitY;
-            Mechanic.Log($"{character.Name}: выхожу через {exit.Door.ConnectedDoor?.Item.Name ?? "проём"} у ({(int)exit.Door.Position.X}, {(int)exit.Door.Position.Y})", Color.LightBlue);
-        }
-
         if (character.CurrentHull is not null)
         {
-            TryAddSubObjective(ref gotoObjective,
-                constructor: () => new AIObjectiveGoTo(exitPoint, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 40 },
-                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+            // The nearest airlock; if it does not open, the next one, until all have been tried.
+            TryAddSubObjective(ref pass,
+                constructor: () => new PassExitObjective(character, objectiveManager, home, home: false),
+                onCompleted: () =>
+                {
+                    if (pass?.Current is { } way)
+                    {
+                        exitPoint = way.Out;
+                        outward = way.Out.WorldPosition - way.Door.WorldPosition;
+                        outward = outward.LengthSquared() > 1 ? Vector2.Normalize(outward) : Vector2.UnitY;
+                    }
+                    RemoveSubObjective(ref pass);
+                },
                 onAbandon: () =>
                 {
-                    RemoveSubObjective(ref gotoObjective);
-                    character.Report("Через шлюз к точке выхода пройти не могу — плыву напрямую.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 30);
-                    cleared = true;
+                    RemoveSubObjective(ref pass);
+                    character.Report("Ни один шлюз не открывается — вылазки не будет.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+                    Abandon = true;
                 });
             return false;
         }
+        if (exitPoint is null) { cleared = true; return true; } // already outside
 
         // Outside: swim straight out (up from a roof hatch) for up to 4 s, until 3 m from the hatch.
         clearTimer += deltaTime;
@@ -796,6 +788,7 @@ internal sealed class MiningObjective : AIObjective
         getCutter = null;
         getSuit = null;
         exitPoint = null;
+        pass = null;
         clearTimer = 0;
         cleared = false;
     }

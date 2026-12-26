@@ -110,6 +110,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             onRoundEnded = _ => Safe("round end", () =>
             {
                 Airlocks.Reset();
+                Exits.Reset();
                 Brig.Reset();
                 Guard.Reset();
                 Wanted.ClearHullWatches();
@@ -218,6 +219,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             if (onRoundStarted is not null) hooks?.DeregisterHook(onRoundStarted);
             if (onPostUpdate is not null) hooks?.DeregisterHook(onPostUpdate);
             Airlocks.Reset();
+            Exits.Reset();
             Brig.Reset();
             Guard.Reset();
             if (onRoundEnded is not null) hooks?.DeregisterHook(onRoundEnded);

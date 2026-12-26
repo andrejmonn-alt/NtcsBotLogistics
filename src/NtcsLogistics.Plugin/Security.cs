@@ -352,17 +352,21 @@ internal static class Security
     /// to the medical bay. Out there it is too dangerous for the medic.
     /// </summary>
     private static readonly Dictionary<Character, double> rescueTried = new();
+    /// <summary>Who could not get to whom, and when: another goes next time.</summary>
+    private static readonly Dictionary<(ushort Rescuer, ushort Victim), double> rescueFailed = new();
+    internal static void RescueFailed(Character rescuer, Character victim) => rescueFailed[(rescuer.ID, victim.ID)] = Timing.TotalTime;
+    private static bool FailedLately(Character b, Character victim) => rescueFailed.TryGetValue((b.ID, victim.ID), out var at) && Timing.TotalTime - at is >= 0 and < 120;
 
     private static void Rescue(List<Character> bots, Submarine sub, Action<string, Color?> print)
     {
         foreach (var gone in rescueTried.Keys.Where(c => c.Removed).ToList()) rescueTried.Remove(gone);
-        var rescuing = bots.SelectMany(b => b.AIController is HumanAIController ai
+        var rescuing = Life.Bots().Concat(bots).Distinct().SelectMany(b => b.AIController is HumanAIController ai
             ? ai.ObjectiveManager.Objectives.OfType<RescueObjective>().Select(o => o.Target) : Enumerable.Empty<Character>()).ToHashSet();
         var down = Character.CharacterList.Where(c => c.IsHuman && !c.Removed && c.IsOurCrew() && c.Submarine is null
             && (c.IsDead || c.IsIncapacitated) && c.SelectedBy is null && !rescuing.Contains(c)
             // A rescue that gave up (no path out, the walk dropped) is not handed to the next officer 2 s later: round 6 sent three
             // of them after Maurice Banks one after another, every 2 s for a minute, between them and the capacitors.
-            && !(rescueTried.TryGetValue(c, out var at) && Timing.TotalTime - at < 30)
+            && !(rescueTried.TryGetValue(c, out var at) && Timing.TotalTime - at < (c.IsDead ? 30 : 8))
             && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 30000)
             .OrderBy(c => c.IsDead ? 1 : 0);
         foreach (var victim in down)
@@ -370,10 +374,17 @@ internal static class Security
             var alarm = Readiness.Current >= Readiness.Grade.Боевая;
             var rescuer = bots.Where(b => b != victim && (victim.CurrentHull is not null || !Morale.AfraidOutside(b)) && !(b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or RescueObjective))
                     && SecurityTeam.Guards(b, alarm))
-                .OrderBy(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is EscortObjective e && e.Target == victim) ? 0 : 1)
+                .OrderBy(b => FailedLately(b, victim) ? 1 : 0)
+                .ThenBy(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is EscortObjective e && e.Target == victim) ? 0 : 1)
                 .ThenBy(SecurityTeam.GuardRank)
                 .ThenBy(b => Vector2.DistanceSquared(b.WorldPosition, victim.WorldPosition))
                 .FirstOrDefault();
+            // No officer, or he has just failed to reach a living man: a mechanic or an assistant who can dive goes.
+            if (!victim.IsDead && (rescuer is null || FailedLately(rescuer, victim)))
+                rescuer = Life.Bots().Where(b => b != victim && (b.HasJob("mechanic") || b.HasJob("assistant")) && b != Navigator.Bot() && Life.Able(b) && b.Submarine == sub
+                        && !b.LockHands && CanDive(b, sub) && !FailedLately(b, victim)
+                        && !(b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is RescueObjective or MiningObjective or SteamWeldObjective)))
+                    .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, victim.WorldPosition)).FirstOrDefault() ?? rescuer;
             if (rescuer?.AIController is not HumanAIController ai) return;
             ai.ObjectiveManager.Objectives.RemoveAll(o => o is EscortObjective e && e.Target == victim);
             rescueTried[victim] = Timing.TotalTime;
@@ -834,6 +845,7 @@ internal sealed class EscortObjective : AIObjective
     internal Character Target { get; }
 
     private AIObjectiveContainItem? getTank;
+    private PassExitObjective? pass;
     private AIObjectiveGoTo? follow;
     private AIObjectiveGetItem? getGun;
     private AIObjectiveFindDivingGear? getSuit;
@@ -890,10 +902,16 @@ internal sealed class EscortObjective : AIObjective
                 onCompleted: () => RemoveSubObjective(ref getSuit),
                 onAbandon: () => { RemoveSubObjective(ref getSuit); Abandon = true; }))) return;
         // Nor with a tank half spent.
-        if (character.Submarine is not null && Lifeline.LowTank(character) is { } gear)
+        if (character.Submarine is not null && Exits.LowTank(character) is { } gear)
         {
-            TryAddSubObjective(ref getTank, constructor: () => Lifeline.FreshTank(character, gear, objectiveManager),
+            TryAddSubObjective(ref getTank, constructor: () => Exits.FreshTank(character, gear, objectiveManager),
                 onCompleted: () => RemoveSubObjective(ref getTank), onAbandon: () => { RemoveSubObjective(ref getTank); Abandon = true; });
+            return;
+        }
+        if (character.CurrentHull is not null && Target.Submarine is null && Submarine.MainSub is { } ours && character.Submarine == ours)
+        {
+            TryAddSubObjective(ref pass, constructor: () => new PassExitObjective(character, objectiveManager, ours, home: false),
+                onCompleted: () => RemoveSubObjective(ref pass), onAbandon: () => { RemoveSubObjective(ref pass); Abandon = true; });
             return;
         }
         TryAddSubObjective(ref follow,
@@ -907,6 +925,7 @@ internal sealed class EscortObjective : AIObjective
         base.Reset();
         follow = null;
         getTank = null;
+        pass = null;
         getGun = null;
         getSuit = null;
     }
@@ -922,6 +941,7 @@ internal sealed class RescueObjective : AIObjective
     internal Character Target { get; }
 
     private AIObjectiveContainItem? getTank;
+    private PassExitObjective? pass;
     private bool tankTried;
     private readonly Hull? medbay;
     private readonly Action<string, Color?> log;
@@ -1006,14 +1026,14 @@ internal sealed class RescueObjective : AIObjective
                     onCompleted: () => RemoveSubObjective(ref getSuit),
                     onAbandon: () => { RemoveSubObjective(ref getSuit); log($"СБ: {character.Name} — нет скафандра на эту глубину, наружу за {Target.Name} не пойдёт", Color.Orange); Abandon = true; }))) return;
             // And air for the way there and back: Владимир Баранов swam out on a nearly empty tank and choked a minute later (16:26–16:31).
-            if (!tankTried && Target.Submarine is null && character.Submarine is not null && Lifeline.LowTank(character) is { } gear)
+            if (!tankTried && Target.Submarine is null && character.Submarine is not null && Exits.LowTank(character) is { } gear)
             {
                 tankTried = true;
-                TryAddSubObjective(ref getTank, constructor: () => Lifeline.FreshTank(character, gear, objectiveManager),
+                TryAddSubObjective(ref getTank, constructor: () => Exits.FreshTank(character, gear, objectiveManager),
                     onCompleted: () => RemoveSubObjective(ref getTank), onAbandon: () =>
                     {
                         RemoveSubObjective(ref getTank);
-                        if (!Lifeline.HasAir(character, 20))
+                        if (!Exits.HasAir(character, 20))
                         {
                             log($"СБ: {character.Name} — баллон пуст, полного нет: наружу за {Target.Name} не пойдёт", Color.Orange);
                             Abandon = true;
@@ -1021,13 +1041,33 @@ internal sealed class RescueObjective : AIObjective
                     });
                 return;
             }
+            // Out through whichever airlock opens: every one is tried before he gives up.
+            if (Target.Submarine is null && character.CurrentHull is not null && home is not null && character.Submarine == home)
+            {
+                TryAddSubObjective(ref pass, constructor: () => new PassExitObjective(character, objectiveManager, home, home: false),
+                    onCompleted: () => RemoveSubObjective(ref pass), onAbandon: () =>
+                    {
+                        RemoveSubObjective(ref pass);
+                        log($"СБ: {character.Name} не вышел к {Target.Name} — ни один шлюз не пустил", Color.Orange);
+                        Security.RescueFailed(character, Target);
+                        Abandon = true;
+                    });
+                return;
+            }
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(Target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 60 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => { RemoveSubObjective(ref gotoObjective); log($"СБ: {character.Name} не нашёл пути к {Target.Name} — повтор через 30 с", Color.Orange); Abandon = true; });
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); log($"СБ: {character.Name} не нашёл пути к {Target.Name} — пойдёт другой", Color.Orange); Security.RescueFailed(character, Target); Abandon = true; });
             return;
         }
         grabFails = 0;
+        // In with him first, by any airlock that opens; then to the medical bay.
+        if (character.Submarine is null && home is not null)
+        {
+            TryAddSubObjective(ref pass, constructor: () => new PassExitObjective(character, objectiveManager, home, home: true),
+                onCompleted: () => RemoveSubObjective(ref pass), onAbandon: () => { RemoveSubObjective(ref pass); Release(); Abandon = true; });
+            return;
+        }
         TryAddSubObjective(ref gotoObjective,
             constructor: () => new AIObjectiveGoTo(destination, character, objectiveManager) { AllowGoingOutside = true },
             onCompleted: () => RemoveSubObjective(ref gotoObjective),
@@ -1044,6 +1084,7 @@ internal sealed class RescueObjective : AIObjective
         base.Reset();
         gotoObjective = null;
         getTank = null;
+        pass = null;
         getSuit = null;
     }
 }

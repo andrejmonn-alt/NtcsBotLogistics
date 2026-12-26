@@ -19,12 +19,12 @@ internal static class Airlocks
     private static readonly Dictionary<Door, double> stuckMarked = new();
     /// <summary>Per bot: the hatch he stands at, since when, and where he stood.</summary>
     private static readonly Dictionary<ushort, (Door Door, double Since, Vector2 At)> waiting = new();
-    private const double StuckSeconds = 60;
+    private const double StuckSeconds = 25;
     private const double GiveUpSeconds = 180;
     private const float AtDoor = 160;
 
     /// <summary>
-    /// Standing a minute at a closed outer hatch that will not open for him (a broken motor, a circuit holding it, no access): the
+    /// Standing 25 s at a closed outer hatch that will not open for him (a broken motor, a circuit holding it, no access): the
     /// hatch is given up for three minutes — the bots' pathfinding takes another exit — and his path is worked out anew.
     /// </summary>
     private static void Stuck(Submarine sub, List<Door> outerDoors, Action<string, Color?> print)
@@ -59,7 +59,7 @@ internal static class Airlocks
             stuckMarked[door] = now + GiveUpSeconds;
             (ai.SteeringManager as IndoorsSteeringManager)?.ResetPath();
             c.Speak("Люк не открывается — иду через другой шлюз.", identifier: $"ntcslogistics.hatchstuck.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
-            print($"люк {door.Item.Name}: {c.Name} простоял у него минуту — на 3 минуты боты выходят через другие шлюзы", Color.LightBlue);
+            print($"люк {door.Item.Name}: {c.Name} простоял у него 25 с — на 3 минуты боты выходят через другие шлюзы", Color.LightBlue);
         }
     }
 
