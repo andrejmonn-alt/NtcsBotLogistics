@@ -195,6 +195,15 @@ internal sealed class AcquireStep : IStepHandler
             planned = false;
             return null;
         }
+        // Nor, while the sub is in distress, on one who is on his feet and working: with 91% water aboard and the grid dead two of the three
+        // engineers were taken off the junction boxes to have their ribs set, and were gone for five and eight minutes.
+        if (!choice.Procedure.LifeSaving && !choice.CloseOnly && NtcsLogistics.Grid.Crisis && !ctx.Patient.IsIncapacitated && !ctx.Patient.IsPlayer
+            && !choice.Procedure.Open(assessment.Snapshot, choice.Site))
+        {
+            planned = false;
+            ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery put off (the sub is in distress): {choice.Procedure.Id}");
+            return null;
+        }
         session.Surgery = new SurgeryState(choice.Procedure.Id, choice.Site, choice.NeedsPropofol, choice.NeedsAnalgesia)
         {
             // Whoever arrived cannot continue the open surgery: only closes (design §7.3).

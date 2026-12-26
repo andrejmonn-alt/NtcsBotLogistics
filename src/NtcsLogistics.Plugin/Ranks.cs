@@ -186,10 +186,31 @@ internal static class Ranks
         else info.Rename(to);
         Life.QueueRename(from, info.Name);   // carried through the mod's memory in one pass after the round of ranks
 #if SERVER
-        // Tell the clients (the crew list and the name above the head); a player's own character takes the new name next round.
-        if (GameMain.GameSession?.Campaign is MultiPlayerCampaign mp) mp.SendCrewState((info.ID, info.Name), null, createNotification: false);
+        // The clients are told later, one name at a time (SendNames): at the round's start they do not have the crew yet, and every name
+        // sent then was a red line in the players' consoles, «Could not find a character to rename with the ID …».
+        if (GameMain.GameSession?.Campaign is MultiPlayerCampaign && !toSend.Contains(info)) toSend.Enqueue(info);
 #endif
         log($"звания: «{from}» → «{info.Name}»", null);
+    }
+
+#if SERVER
+    private static readonly Queue<CharacterInfo> toSend = new();
+    private static double nextSend;
+#endif
+
+    /// <summary>Tells the clients the new names (the crew list and the name above the head), once everybody has loaded the round.</summary>
+    internal static void SendNames()
+    {
+#if SERVER
+        if (toSend.Count == 0) return;
+        var now = Timing.TotalTime;
+        if (now < nextSend && nextSend - now < 5) return;
+        nextSend = now + 0.3;
+        if (GameMain.GameSession is not { Campaign: MultiPlayerCampaign mp, CrewManager: { } crew } || GameMain.Server is not { } server) { toSend.Clear(); return; }
+        if (GameMain.GameSession.RoundDuration < 20 || server.ConnectedClients.Any(c => !c.InGame)) return;
+        var info = toSend.Dequeue();
+        if (crew.GetCharacterInfos(includeReserveBench: true).Contains(info)) mp.SendCrewState((info.ID, info.Name), null, createNotification: false);
+#endif
     }
 
     private static void Arrive()

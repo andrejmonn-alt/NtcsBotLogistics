@@ -9,8 +9,9 @@ namespace NtcsLogistics;
 /// a few percent a second. A fresh rod put into an almost empty reactor running at full fission multiplies the heat at once (heat =
 /// fission × fuel): «Реактор перегрет!» came 2–3 s after each of the three refuellings of Legat-3 (22:29, 22:30, 22:33), and the
 /// engine room caught fire. So: when the fuel jumps up, the fission rate is cut to what the new fuel needs; above the safe
-/// temperature it is cut fast, below it the automatic control takes over again. The turbine is not touched (more output would mean
-/// overvoltage in the grid).
+/// temperature it is cut fast, below it the automatic control takes over again. The turbine is never turned up; it is turned
+/// down when it gives far more than the grid takes: with half the junction boxes dead the load falls at once, the game's control follows
+/// slowly, and the overvoltage burns the boxes just mended.
 /// </summary>
 internal static class ReactorGuard
 {
@@ -69,6 +70,19 @@ internal static class ReactorGuard
                 reactor.TargetFissionRate = Math.Min(reactor.TargetFissionRate, reactor.FissionRate);
                 changed = true;
                 Report(item, print, $"реактор: температура {reactor.Temperature:0}% — гашу деление до {reactor.FissionRate:0}%");
+            }
+            var load = reactor.Load;
+            var output = -reactor.CurrPowerConsumption;
+            if (reactor.MaxPowerOutput > 0 && output > 200 && output > load * 1.5f)
+            {
+                var fit = MathHelper.Clamp(load * 1.05f / reactor.MaxPowerOutput * 100, 0, 100);
+                if (reactor.TurbineOutput > fit + 1)
+                {
+                    reactor.TurbineOutput = Math.Max(fit, reactor.TurbineOutput - 40 * Interval);
+                    reactor.TargetTurbineOutput = Math.Min(reactor.TargetTurbineOutput, reactor.TurbineOutput);
+                    changed = true;
+                    Report(item, print, $"реактор: перенапряжение — даёт {output:0} кВт при нагрузке {load:0} — сбавляю турбину до {reactor.TurbineOutput:0}%");
+                }
             }
             if (changed) Sync(item, reactor);
         }

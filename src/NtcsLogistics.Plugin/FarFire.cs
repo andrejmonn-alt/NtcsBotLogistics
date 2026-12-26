@@ -44,6 +44,7 @@ internal static class FarFire
         harmony = null;
         told.Clear();
         chosen.Clear();
+        way.Clear();
     }
 
     /// <summary>Torpedo tubes and rocket launchers (not depth charges).</summary>
@@ -88,6 +89,43 @@ internal static class FarFire
         });
     }
 
+    private static readonly Dictionary<ushort, (double At, bool Bad)> way = new();
+
+    /// <summary>
+    /// The shell's way, and three metres past the target, runs through our own rooms: on 27 Dec a gunner fired the coilgun at a Pentalith
+    /// that had got inside, tore five holes in our walls herself and hit two of ours. What is aboard is for the guard's small arms.
+    /// </summary>
+    private static bool IntoOurs(Item gun, Submarine sub, ISpatialEntity aim)
+    {
+        var target = aim.WorldPosition;
+        if (Mechanic.DistanceToHull(sub, target) > 800) return false;
+        var now = Timing.TotalTime;
+        if (way.TryGetValue(gun.ID, out var w) && now - w.At is >= 0 and < 0.2) return w.Bad;
+        var bad = aim is Character { CurrentHull: { } inside } && inside.Submarine == sub;
+        var dir = target - gun.WorldPosition;
+        var length = dir.Length();
+        if (!bad && length > 1)
+        {
+            dir /= length;
+            // The gun may be set into a room's outline: the way counts from where it first comes out (8 m at the most).
+            var outside = false;
+            for (var at = 60f; at <= length + 300 && !bad; at += 60)
+            {
+                var p = gun.WorldPosition + dir * at;
+                var within = false;
+                foreach (var h in SubCache.GetHulls(sub))
+                {
+                    var r = h.WorldRect;   // Y is the top edge
+                    if (p.X > r.X && p.X < r.Right && p.Y < r.Y && p.Y > r.Y - r.Height) { within = true; break; }
+                }
+                if (!within) outside = true;
+                else if (outside || at > 800) bad = true;
+            }
+        }
+        way[gun.ID] = (now, bad);
+        return bad;
+    }
+
     /// <summary>The target is ours to choose: the game's own search is put off for as long as he is at this gun.</summary>
     private static void BeforeOperate(Turret __instance, Character character)
     {
@@ -121,6 +159,7 @@ internal static class FarFire
             else if (OursBy(gun, target.WorldPosition)) why = "у цели свои";
             else if (Blocked(gun, target)) why = "тварь у самого орудия";
         }
+        else if (gun.Submarine is { } home && targetOf?.Invoke(__instance) is { } aim && IntoOurs(gun, home, aim)) why = "снаряд уйдёт в свою лодку";
         if (why is null) return true;
         Tell(gun, character, why);
         __result = false;

@@ -60,6 +60,7 @@ internal static class Life
     internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
     {
         Flora.Restore();
+        Ranks.SendNames();
         fast -= deltaTime;
         slow -= deltaTime;
         Guard("реакции", () => Reactions.Update(deltaTime, sub, print), print);

@@ -146,10 +146,14 @@ internal static class Mechanic
         for (int i = 0; i < outerGaps.Count; i++)
             if (Leaks.Real(outerGaps[i], sub))
             {
+                // In distress every second one of the mechanics is at the pumps and the grid, the others at the holes.
+                if (Grid.Crisis && Hands(sub) is { Count: >= 2 } hands && hands.IndexOf(mechanic) % 2 == 0 && Engineer.Distress(mechanic, sub, Log)) return;
                 if (Machinist(mechanic, manager, sub)) return;
                 Order(mechanic, "fixleaks");
                 return;
             }
+
+        if (Engineer.Distress(mechanic, sub, Log)) return;
 
         static bool Needs(Item i) => i.Repairables.Any(r => r.IsBelowRepairThreshold);
         var mine = new List<Item>();
@@ -192,12 +196,11 @@ internal static class Mechanic
     /// </summary>
     private static bool Machinist(Character mechanic, AIObjectiveManager manager, Submarine sub)
     {
-        var crew = Bots().Where(b => b.Submarine == sub && b.AIController is HumanAIController a
-            && !a.ObjectiveManager.Objectives.Any(o => o is MiningObjective or SalvageObjective)).OrderBy(b => b.ID).ToList();
+        var crew = Hands(sub);
         if (crew.Count < 3 || crew[0] != mechanic) return false;
         var now = Timing.TotalTime;
         var broken = SubCache.GetRepairables(sub).Select(r => r.Item)
-            .Where(i => !i.Removed && i.Submarine == sub && (i.GetComponent<Pump>() is not null || i.GetComponent<Engine>() is not null)
+            .Where(i => !i.Removed && i.Submarine == sub && (i.GetComponent<Pump>() is not null || i.GetComponent<Engine>() is not null && !Grid.Drowned(i))
                 && i.Repairables.Any(r => r.IsBelowRepairThreshold) && !(machineTried.TryGetValue(i.ID, out var at) && now - at.Since > 45 && now - at.Since < 120))
             .OrderBy(i => i.GetComponent<Pump>() is not null && i.CurrentHull is { IsWetRoom: true } ? 0 : i.GetComponent<Engine>() is not null ? 1 : 2)
             .ThenBy(i => i.ConditionPercentage).FirstOrDefault();
@@ -213,6 +216,10 @@ internal static class Mechanic
         Log($"механик {mechanic.Name}: при течах — чинит «{broken.Name}» ({broken.ConditionPercentage:0}%, {broken.CurrentHull?.DisplayName.Value ?? "?"})", Color.LightBlue);
         return true;
     }
+
+    /// <summary>The mechanics aboard and free of errands outside, always in the same order.</summary>
+    private static List<Character> Hands(Submarine sub) => Bots().Where(b => b.Submarine == sub && b.AIController is HumanAIController a
+        && !a.ObjectiveManager.Objectives.Any(o => o is MiningObjective or SalvageObjective)).OrderBy(b => b.ID).ToList();
 
     private static readonly Dictionary<ushort, (double Since, float Condition)> machineTried = new();
 

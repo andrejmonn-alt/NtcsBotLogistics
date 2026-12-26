@@ -42,7 +42,7 @@ internal static class Engineer
     {
         timer -= deltaTime;
         if (timer > 0) return;
-        timer = Interval;
+        timer = Grid.Crisis ? 1 : Interval;
         if (Submarine.MainSub is not { } sub) return;
         Airlocks.Update(sub, print);
 
@@ -66,7 +66,7 @@ internal static class Engineer
         // Air and suits: empty tanks to the refill shelves, missing tanks and suits made in the fabricator (EngineerGear).
         EngineerGear.Update(sub, print);
 
-        var taken = Bots().SelectMany(Repairing).ToHashSet();
+        var taken = InHand();
         foreach (var engineer in Bots())
         {
             if (engineer.AIController is not HumanAIController ai) continue;
@@ -80,14 +80,68 @@ internal static class Engineer
             // it for 3 minutes. Before, three engineers took turns at a dead junction box every few seconds.
             if (sentTo.TryGetValue(broken, out var last) && Timing.TotalTime - last.At < 30 && broken.Condition <= last.Condition + 0.5f)
             {
-                gaveUp[broken] = Timing.TotalTime + 180;
-                print($"{engineer.Name}: «{broken.Name}» не чинится — оставлю на 3 минуты", Color.Orange);
+                // In distress it is only passed over for a while: the box by the reactor is the one everything hangs on.
+                var pause = Grid.Crisis ? 15 : 180;
+                gaveUp[broken] = Timing.TotalTime + pause;
+                print($"{engineer.Name}: «{broken.Name}» не чинится — оставлю на {pause} с", Color.Orange);
                 continue;
             }
             sentTo[broken] = (Timing.TotalTime, broken.Condition);
             ai.ObjectiveManager.AddObjective(new EngineerRepairObjective(engineer, ai.ObjectiveManager, broken));
-            print($"{engineer.Name}: иду чинить {broken.Name} ({(int)broken.ConditionPercentage}%)", Color.LightBlue);
+            print($"{engineer.Name}: иду чинить {broken.Name} ({(int)broken.ConditionPercentage}%{Place(sub, broken)})", Color.LightBlue);
         }
+    }
+
+    /// <summary>For the log: where it is, and how far from the reactor by the wires.</summary>
+    internal static string Place(Submarine sub, Item i) =>
+        $", {i.CurrentHull?.DisplayName.Value ?? "?"}" + (Grid.IsBox(i) && Grid.Steps(sub, i) is < 99 and var n ? $", {n}-я от реактора" : "");
+
+    /// <summary>What someone of the crew is mending already, engineer, mechanic or guard.</summary>
+    internal static HashSet<Item> InHand()
+    {
+        var set = new HashSet<Item>();
+        foreach (var c in SubCache.GetOurBots())
+        {
+            if (c.IsDead || c.IsIncapacitated || c.AIController is not HumanAIController ai) continue;
+            foreach (var o in ai.ObjectiveManager.Objectives)
+            {
+                if (o is EngineerRepairObjective e) set.Add(e.Target);
+                else if (o is AIObjectiveRepairItem { IsCompleted: false, Abandon: false } r) set.Add(r.Item);
+            }
+        }
+        return set;
+    }
+
+    /// <summary>
+    /// A mechanic in the sub's distress: pumps, then (with the hands for it) junction boxes from the reactor outwards, then an engine that is
+    /// not under water. Before, all four went round the fabricators, the deconstructor and the guns' loaders while the sub lay at 91% water, and
+    /// mended engines that lost 1% a second in it. True while he has such work.
+    /// </summary>
+    internal static bool Distress(Character mechanic, Submarine sub, Action<string, Color?> print)
+    {
+        if (!Grid.Crisis || mechanic.AIController is not HumanAIController ai || mechanic.Submarine != sub) return false;
+        var manager = ai.ObjectiveManager;
+        if (!manager.Objectives.Any(o => o is EngineerRepairObjective))
+        {
+            var taken = InHand();
+            var target = SubCache.GetRepairables(sub).Select(r => r.Item).Distinct()
+                .Where(i => !i.Removed && i.Submarine == sub && !taken.Contains(i) && !Paused(i)
+                    && (i.GetComponent<Pump>() is not null ? i.ConditionPercentage < 50
+                        : Grid.IsBox(i) ? i.Condition <= 0
+                        : i.GetComponent<Engine>() is not null && i.ConditionPercentage < 50 && !Grid.Drowned(i))
+                    && !i.IgnoreByAI(mechanic) && i.HasAccess(mechanic) && AIObjectiveRepairItems.IsValidTarget(i, mechanic)
+                    && i.Repairables.Average(r => r.DegreeOfSuccess(mechanic)) > 0.4f)
+                .OrderBy(i => i.GetComponent<Pump>() is not null ? 0 : Grid.IsBox(i) ? 1 : 2)
+                .ThenBy(i => Grid.IsBox(i) ? Grid.Steps(sub, i) : 0)
+                .ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, mechanic.WorldPosition)).FirstOrDefault();
+            if (target is null) return false;
+            manager.AddObjective(new EngineerRepairObjective(mechanic, manager, target));
+            print($"механик {mechanic.Name}: авария — чинит «{target.Name}» ({(int)target.ConditionPercentage}%{Place(sub, target)})", Color.LightBlue);
+        }
+        // A standing order of the mod's own would weigh about as much as the work in hand.
+        if (mechanic.CurrentOrders?.FirstOrDefault(o => o.OrderGiver is null && o.Identifier is { } id && (id == "fixleaks" || id == "repairmechanical")) is { } standing)
+            mechanic.SetOrder(standing.GetDismissal(), isNewOrder: true, speak: false, force: true);
+        return true;
     }
 
     private static readonly Dictionary<Item, (double At, float Condition)> sentTo = new();
@@ -109,28 +163,41 @@ internal static class Engineer
         }
     }
 
-    private static IEnumerable<Item> Repairing(Character engineer) =>
-        engineer.AIController is HumanAIController ai
-            ? ai.ObjectiveManager.Objectives.OfType<EngineerRepairObjective>().Select(o => o.Target)
-            : Enumerable.Empty<Item>();
-
-    /// <summary>Items of the crew's own sub below their repair threshold: pumps first, then the most damaged.</summary>
     /// <summary>
     /// Broken items of the crew's own sub (condition 0 — not merely worn below a percentage) that the game itself would let this bot repair and that his skills
-    /// can actually fix (not one he would fail at), minus those he just gave up on: pumps first, then the most damaged.
+    /// can actually fix (not one he would fail at), minus those he just gave up on: pumps first, then the junction boxes
+    /// from the reactor outwards; in distress (<see cref="Grid.Crisis"/>) the boxes first of all, for a pump without current does not pump,
+    /// then pumps, batteries, and the guns' capacitors last.
     /// </summary>
     internal static IEnumerable<Item> Broken(Submarine sub, Character engineer) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine is { } where && (where == sub || sub.IsConnectedTo(where)) && where.Info is { IsPlayer: true }
             && i.Condition <= 0 && !i.IgnoreByAI(engineer) && i.HasAccess(engineer)
             && AIObjectiveRepairItems.IsValidTarget(i, engineer)
             && i.Repairables.Average(r => r.DegreeOfSuccess(engineer)) > 0.4f
-            && !(gaveUp.TryGetValue(i, out var until) && Timing.TotalTime < until))
-        .OrderBy(i => i.GetComponent<Pump>() is not null ? 0 : 1)
-        .ThenBy(i => i.ConditionPercentage);
+            && !Paused(i))
+        .OrderBy(i => Rank(i, Grid.Crisis))
+        .ThenBy(i => Grid.IsBox(i) ? Grid.Steps(sub, i) : 0)
+        .ThenBy(i => Vector2.DistanceSquared(i.WorldPosition, engineer.WorldPosition));
+
+    private static int Rank(Item i, bool crisis) =>
+        i.GetComponent<Pump>() is not null ? (crisis ? 2 : 0)
+        : i.GetComponent<Reactor>() is not null ? 0
+        : Grid.IsBox(i) ? 1
+        : crisis && i.GetComponent<Engine>() is not null && Grid.Drowned(i) ? 6
+        : Grid.IsCapacitor(i) ? 5
+        : i.GetComponent<PowerContainer>() is not null ? 3 : 4;
+
+    private static bool Paused(Item i) => gaveUp.TryGetValue(i, out var until) && Timing.TotalTime < until;
 
     /// <summary>Items a repair was abandoned on (out of reach, breaking faster than he repairs, someone better at it): left for 2 minutes.</summary>
     private static readonly Dictionary<Item, double> gaveUp = new();
-    internal static void GaveUp(Item item) => gaveUp[item] = Timing.TotalTime + 120;
+    internal static void NewRound()
+    {
+        gaveUp.Clear();
+        sentTo.Clear();
+    }
+
+    internal static void GaveUp(Item item) => gaveUp[item] = Timing.TotalTime + (Grid.Crisis ? 12 : 120);
 
     /// <summary>
     /// Fuel rods aboard that still have fuel: in the reactor, in cabinets and in the crew's pockets alike (unlike the medicine count,
