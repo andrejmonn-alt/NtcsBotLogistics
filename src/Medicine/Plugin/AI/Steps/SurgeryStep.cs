@@ -259,6 +259,8 @@ internal sealed class SurgeryStep : IStepHandler
         // there is no morphine; a planned one under propofol, and under morphine when there is no propofol.
         var urgent = procedure.LifeSaving;
         var shortProcedure = procedure.ShockLoad < ProcedureSelector.AwakeShockLimit || urgent;
+        // Afraid of opiates (he was pulled out of an overdose): the anesthetic instead, while there is any.
+        if (shortProcedure && OpiateFear.Refuses(ctx.Patient.ID) && Has(profile.AnestheticItemId)) shortProcedure = false;
         // Looked up only when the decision needs it (this runs every frame while waiting for the anesthesia).
         string Analgesic() => Has(profile.AnalgesicItemId) ? profile.AnalgesicItemId : Has(Fentanyl) ? Fentanyl : profile.AnalgesicItemId;
         bool HasDrug(string id) => id == profile.AnalgesicItemId ? Has(Analgesic()) : Has(id);

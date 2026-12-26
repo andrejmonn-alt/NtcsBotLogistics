@@ -51,10 +51,15 @@ internal static class Life
         Kin.Reset();
         Ranks.Reset();
         Pastime.Reset();
+        Convicts.Reset();
+        Passengers.Reset();
+        Addict.Reset();
+        Flora.Reset();
     }
 
     internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
     {
+        Flora.Restore();
         fast -= deltaTime;
         slow -= deltaTime;
         Guard("реакции", () => Reactions.Update(deltaTime, sub, print), print);
@@ -80,12 +85,15 @@ internal static class Life
             case 6: Pastime.Tick(step); Guard("просьбы", () => Favours.Update(step, sub, print), print); break;
             case 7: Guard("игры", () => Games.Update(step, sub, print), print); break;
             case 8: Guard("праздники", () => Feasts.Update(step, sub, print), print); break;
+            case 9: Guard("пленные: речь", () => Convicts.Update(sub, print), print); break;
+            case 10: Guard("пассажиры", () => Passengers.Update(sub, print), print); break;
+            case 11: Guard("зависимый", () => Addict.Update(sub, print), print); break;
             default: return;
         }
         phase++;
     }
 
-    private static int phase = 9;
+    private static int phase = 99;
 
     private static readonly Dictionary<string, double> erredAt = new();
 
@@ -112,6 +120,7 @@ internal static class Life
         Nicknames.Save(e);
         Favours.Save(e);
         Feasts.Save(e);
+        Addict.Save(e);
         root.Add(e);
     }
 
@@ -129,6 +138,7 @@ internal static class Life
         Nicknames.Load(e);
         Favours.Load(e);
         Feasts.Load(e);
+        Addict.Load(e);
     }
 
     internal static IEnumerable<string> Describe()

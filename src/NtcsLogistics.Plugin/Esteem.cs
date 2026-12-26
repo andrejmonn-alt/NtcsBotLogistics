@@ -61,6 +61,7 @@ internal static class Esteem
         if (outcome.Kind != NtcsBotAi.OutcomeKind.Completed || medicId == patientId || !Logistics.RunsAi) return;
         if (Entity.FindEntityByID((ushort)medicId) is not Character medic || Entity.FindEntityByID((ushort)patientId) is not Character patient) return;
         if (!medic.IsOurCrew() || !patient.IsOurCrew() || patient.IsDead) return;
+        Addict.Tended(patient);
         if (outcome.Reason.StartsWith("surgery completed"))
             Deed(medic, 2, "surgery", $"прооперировал {patient.Name}", patient.WorldPosition, cap: 10, about: patient.Name);
         else if (outcome.Reason == "completed")
@@ -139,6 +140,7 @@ internal static class Esteem
             p[subject.Name] = p.GetValueOrDefault(subject.Name) + delta * weight;
         }
         if (Math.Abs(delta) >= 2) lastDeed[subject.Name] = (why, kind, about);
+        Medal.Score(subject, kind, delta);
         log($"экипаж: {subject.Name} {delta:+0;-0} — {why}", null);
         React(subject, kind, about, delta, where);
         Collective.OnDeed(subject, delta, kind, why, about, where);
@@ -706,6 +708,7 @@ internal static class Esteem
                 e.Add(new XElement("opinion", new XAttribute("of", o), new XAttribute("about", s), new XAttribute("value", 0), new XAttribute("pending", v)));
         foreach (var (s, d) in lastDeed)
             e.Add(new XElement("deed", new XAttribute("about", s), new XAttribute("text", d.Why), new XAttribute("kind", d.Kind), new XAttribute("to", d.About ?? "")));
+        foreach (var (n, v) in Medal.Points) e.Add(new XElement("merit", new XAttribute("of", n), new XAttribute("value", v)));
         root.Add(e);
     }
 
@@ -716,6 +719,7 @@ internal static class Esteem
         opinion.Clear();
         pending.Clear();
         lastDeed.Clear();
+        Medal.Points.Clear();
         StrikeTarget = null;
         if (root?.Element("esteem") is not { } e) return;
         var ci = System.Globalization.CultureInfo.InvariantCulture;
@@ -726,6 +730,8 @@ internal static class Esteem
             if (float.TryParse(x.Attribute("value")?.Value, System.Globalization.NumberStyles.Float, ci, out var v) && v != 0) Map(opinion, o)[s] = v;
             if (float.TryParse(x.Attribute("pending")?.Value, System.Globalization.NumberStyles.Float, ci, out var p) && p != 0) Map(pending, o)[s] = p;
         }
+        foreach (var x in e.Elements("merit"))
+            if (float.TryParse(x.Attribute("value")?.Value, System.Globalization.NumberStyles.Float, ci, out var m)) Medal.Points[x.Attribute("of")?.Value ?? ""] = m;
         foreach (var x in e.Elements("deed"))
             lastDeed[x.Attribute("about")?.Value ?? ""] = (x.Attribute("text")?.Value ?? "", x.Attribute("kind")?.Value ?? "",
                 x.Attribute("to")?.Value is { Length: > 0 } to ? to : null);

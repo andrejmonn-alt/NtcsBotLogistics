@@ -116,6 +116,7 @@ public static class TreatmentSelector
                     Charges = content.Charges };
             var reason =
                 surgicalSite ? "surgery in progress at the site"
+                : item is not null && OpiateFear.IsOpiate(item.ItemId) && OpiateFear.Refuses(patient.PatientId) ? "afraid of opiates"
                 : def.Blocker(new BlockerContext(patient, site, item, m)) is { } blocker ? $"blocker: {blocker}"
                 : def.MaxPatientCategory is { } max && a.Category > max ? $"patient worse than {max}"
                 : def.NeedsModProcessing && m.Restricted ? "mod processing not verifiable"

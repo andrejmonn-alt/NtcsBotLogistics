@@ -85,6 +85,8 @@ internal static class Mechanic
         {
             ReportOutsideWelding(mechanic);
             ReportInterruption(mechanic);
+            // Ballast flora: he burns it out, his other work waits.
+            if (Submarine.MainSub is { } main && Flora.Duty(mechanic, main, print)) continue;
             Duty(mechanic);
             if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
             else if (TryStartWreck(mechanic, force: false, out var wreckLine)) print(wreckLine, Color.LightBlue);

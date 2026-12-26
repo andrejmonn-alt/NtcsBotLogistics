@@ -71,6 +71,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Amputation.Patch();
         FarFire.Patch();
         OfficerArms.Patch();
+        Addict.Patch();
         Prisoners.Patch();
         Ranks.Patch();
 #if CLIENT
@@ -79,7 +80,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Rkkf.PatchMissionMode();
         try
         {
-            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn/cult] | storm [start/stop] | sweep [start/stop] | auto on/off | stop — логистика ботов",
+            console.RegisterCommand(CommandName, "ntcslog stock | where | craft | blood | fund | bodies | outpost | mine [wreck] | eng | nav [on/off] | sec | captain [test] | rkkf [spawn/cult] | storm [start/stop] | sweep [start/stop] | addict [имя стадия] | medal [имя] | auto on/off | stop — логистика ботов",
                 // Read-only report: run it where it was typed. Relayed to the server (the default), its answer went to the server console,
                 // which a host playing from the menu never sees.
                 CommandFlags.DoNotRelayToServer,
@@ -136,7 +137,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             });
             hooks.RegisterHook(onCampaignLoad);
 
-            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}; орудия: {FarFire.Status}; {Prisoners.Status}; {OfficerArms.Status}", Color.LightGreen);
+            Print($"v{Version} ({Side}) loaded; скафандры: {Suits.Status}; орудия: {FarFire.Status}; {Prisoners.Status}; {OfficerArms.Status}; {Addict.Status}", Color.LightGreen);
         }
         catch (Exception ex)
         {
@@ -181,6 +182,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Amputation.Unpatch();
         FarFire.Unpatch();
         OfficerArms.Unpatch();
+        Addict.Unpatch();
         Prisoners.Unpatch();
         Ranks.Unpatch();
         try { Rkkf.UnpatchMissionMode(); } catch { /* closing */ }
@@ -253,7 +255,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
             Print(Ustav.Alarm.Test(), Color.Orange);
         else if (verb == "where" && args.Length > 1)
             PrintWhere(string.Join(" ", args.Skip(1)));
-        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "sweep" or "life" or "ammo" or "rank" && !Logistics.RunsAi)
+        else if (verb is "craft" or "auto" or "stop" or "outpost" or "fund" or "pay" or "rep" or "morale" or "bodies" or "mine" or "eng" or "nav" or "sec" or "captain" or "rkkf" or "storm" or "sweep" or "life" or "ammo" or "rank" or "addict" or "medal" && !Logistics.RunsAi)
             Print("в мультиплеере ботами управляет сервер: там авто-режим включён сам", Color.Orange);
         else if (verb == "craft" && logistics is not null)
         {
@@ -357,6 +359,10 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         {
             foreach (var line in Life.Describe()) Print(line, null);
         }
+        else if (verb == "addict")
+            Print(Addict.FromConsole(args.Skip(1).ToArray()), null);
+        else if (verb == "medal")
+            Print(Medal.FromConsole(string.Join(" ", args.Skip(1)), Print), null);
         else if (verb == "rank" && args.Length > 2)
             Print(Ranks.SetFromConsole(string.Join(" ", args.Skip(1).Take(args.Length - 2)), args[^1]), null);
         else if (verb == "rep")

@@ -355,14 +355,20 @@ internal static class Collective
     /// </summary>
     private static void CrewMeeting(List<Character> bots)
     {
-        if (bots.Count < 3 || PlaceFor(bots) is not { } place) return;
+        // The medal of the stop: given after the meeting; if the meeting does not come together, without it.
+        var hero = Medal.Best();
+        var medalGiven = hero is null;
+        void Award() { if (medalGiven) return; medalGiven = true; Medal.Present(hero!.Value.Who, log); }
+        if (hero is not null) Later.Invoke(Award, 200);
+        if (bots.Count < 3 || PlaceFor(bots) is not { } place) { Award(); return; }
         var promo = Ranks.PromotionCandidate();
         var demote = Ranks.DemotionCandidate(promo?.Subject);
-        if (promo is null && demote is null) { log("собрание: кандидатов на повышение и понижение нет — собрания нет", null); return; }
+        if (promo is null && demote is null && hero is null) { log("собрание: кандидатов на повышение и понижение нет — собрания нет", null); return; }
         var who = bots.Where(b => Able(b) && b.Submarine == place.Submarine).ToList();
         foreach (var s in new[] { promo?.Subject, demote })
             if (s is { IsBot: true } && Able(s) && !who.Contains(s)) who.Add(s);
-        var what = string.Join("; ", new[] { promo is { } p0 ? $"повышение {p0.Subject.Name}" : null, demote is { } d0 ? $"понижение {d0.Name}" : null }.Where(x => x is not null));
+        if (hero is { Who: { IsBot: true } h0 } && Able(h0) && !who.Contains(h0)) who.Add(h0);
+        var what = string.Join("; ", new[] { hero is { } m0 ? $"медаль {m0.Who.Name}" : null, promo is { } p0 ? $"повышение {p0.Subject.Name}" : null, demote is { } d0 ? $"понижение {d0.Name}" : null }.Where(x => x is not null));
         Gather(place, who, $"собрание: {what}", sit: true, run: here =>
         {
             var chair = Chair(here, promo?.Subject) ?? here.FirstOrDefault();
@@ -370,8 +376,10 @@ internal static class Collective
             var script = new List<(Character, string)> { (chair, Talk.Pick(random, TalkCollective.AgendaOpen)) };
             if (promo is { } p) Vote(script, here, chair, p.Subject, promote: true, p.Next);
             if (demote is { } d) Vote(script, here, chair, d, promote: false, 0);
+            if (hero is { } best) Medal.Announce(script, chair, best.Who, best.Points);
             script.Add((chair, Talk.Pick(random, TalkCollective.AgendaClose)));
             holdFor = Morale.Play(script, $"собрание: {what}", log, gap: 4f);
+            if (hero is not null) Later.Invoke(Award, holdFor + 1);
         });
     }
 
