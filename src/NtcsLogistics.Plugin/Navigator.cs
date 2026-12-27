@@ -353,7 +353,7 @@ internal static class Navigator
             .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value, Standoff: m.GetType().Name == "MonsterMission", Mission: m)))
             .Where(p => Hull.FindHull(p.Pos, null, useWorldCoordinates: true)?.Submarine is not { } on || on != sub) // a cargo carried aboard
             .ToList();
-        if (points.Count == 0) return ("destination", null, "");
+        if (points.Count == 0 || Autonomy.SkipTasks && Autonomy.Active) return ("destination", null, "");
 
         // Holding at a point: stay while a label is still there.
         // (Not for a monster to kill: there the creatures, not the marker, decide — below.)

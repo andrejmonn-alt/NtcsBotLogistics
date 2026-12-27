@@ -36,7 +36,7 @@ internal static class Captain
     private static readonly HashSet<int> hornsSounded = new();
 
     /// <summary>The captain bot, from the shared cache (tester's fix: the whole character list was sorted 60 times a second).</summary>
-    internal static Character? Bot() => SubCache.CaptainBot();
+    internal static Character? Bot() => SubCache.CaptainBot() ?? Autonomy.Acting();
 
     // The captain's update runs twice a second, with the time gathered since (tester's fix).
     private static float capTick;
@@ -127,7 +127,12 @@ internal static class Captain
         if (!sub.AtEndExit) return;
         var missionsLeft = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
             .Any(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed && m.SonarLabels.Any());
-        if (!missionsLeft) TryDepart(campaign, sub, captain, 2, "задания здесь выполнены", print);
+        if (missionsLeft && !Autonomy.WaitedEnough()) return;
+        if (Autonomy.Active && !departing)
+        {
+            if (LeaveEmpty(campaign, level, sub, print)) return;
+        }
+        else if (!missionsLeft) TryDepart(campaign, sub, captain, 2, "задания здесь выполнены", print);
     }
 
     /// <summary>Leaves as soon as a destination is chosen (whoever is not aboard by then stays behind: the 30 s warning is the only call).</summary>
@@ -135,7 +140,7 @@ internal static class Captain
     {
         if (departing) return;
         // The crew is storming the outpost: nobody leaves until the storm is over.
-        if (Storm.Active || Sweep.Active) return;
+        if ((Storm.Active || Sweep.Active) && !(Autonomy.Active && docked > 3 * StopSeconds)) return;
         // On strike: nobody casts off until it is settled.
         if (Esteem.StrikeTarget is not null)
         {
@@ -152,6 +157,7 @@ internal static class Captain
             waitTalk = 60;
             captain.Report("Пункт назначения не утверждён — отстыковка отложена.", identifier: "ntcslogistics.nodest".ToIdentifier(), minDurationBetweenSimilar: 50);
             print("капитан: отход невозможен — на карте не выбран пункт назначения", Color.Orange);
+            if (Autonomy.Active) print(PlanRoute(campaign, sub, captain), Color.LightBlue);
             return;
         }
         departing = true;
@@ -441,18 +447,25 @@ internal static class Captain
         if (map is null || here is null) return "капитан, маршрут: карты нет";
         var max = Math.Max(1, campaign.Settings.TotalMaxMissionCount);
 
-        var choices = here.Connections.Select(c => c.OtherLocation(here)).Distinct()
+        // A locked passage (the gate to the next biome) cannot be chosen: the game would refuse it with an error.
+        var choices = here.Connections.Where(c => !c.Locked).Select(c => c.OtherLocation(here)).Distinct()
             .Select(dest =>
             {
                 var missions = here.AvailableMissions.Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && m.Locations.Length > 1 && m.Locations[1] == dest)
                     .OrderByDescending(m => m.GetReward(sub)).Take(max).ToList();
                 return (Dest: dest, Missions: missions, Reward: missions.Sum(m => m.GetReward(sub)));
             })
-            .OrderByDescending(c => c.Reward)
+            .OrderBy(c => Autonomy.Lost(c.Dest) ? 1 : 0).ThenByDescending(c => c.Reward)
             .ToList();
         var best = choices.FirstOrDefault();
         if (best.Dest is null || best.Reward <= 0)
         {
+            if (Autonomy.Active && map.SelectedLocation is null && Anywhere(here, null) is { } any)
+            {
+                map.SelectLocation(any);
+                (campaign as MultiPlayerCampaign)?.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
+                return $"капитан, маршрут: заданий нет — идём в {any.DisplayName.Value}";
+            }
             return map.SelectedLocation is { } chosen
                 ? $"капитан, маршрут: заданий нет — идём, куда выбрано: {chosen.DisplayName.Value}"
                 : "капитан, маршрут: заданий нет и пункт назначения не выбран — выбери на карте сам";
@@ -467,6 +480,27 @@ internal static class Captain
         var others = string.Join(", ", choices.Skip(1).Select(c => $"{c.Dest.DisplayName.Value} {c.Reward}"));
         captain.Report($"Оперативный план миссии: курс на {best.Dest.DisplayName.Value}, заданий {best.Missions.Count}, средства миссии {best.Reward} мк.", identifier: "ntcslogistics.route".ToIdentifier(), minDurationBetweenSimilar: 10);
         return $"капитан, маршрут: {best.Dest.DisplayName.Value} — {string.Join("; ", best.Missions.Select(m => $"{m.Name.Value} {m.GetReward(sub)} мк"))} (другие: {(others.Length > 0 ? others : "нет")})";
+    }
+
+    /// <summary>With no missions to go by: a neighbour with an outpost, one not seen yet first; not where the crew was lost twice, not back.</summary>
+    private static Location? Anywhere(Location here, Location? from) => here.Connections.Where(c => !c.Locked).Select(c => c.OtherLocation(here)).Distinct()
+        .OrderBy(l => Autonomy.Lost(l) ? 1 : 0).ThenBy(l => l == from ? 1 : 0).ThenBy(l => l.Type?.HasOutpost == true ? 0 : 1).ThenBy(l => l.Visited ? 1 : 0)
+        .FirstOrDefault();
+
+    /// <summary>
+    /// The bots alone at a place without an outpost: the map is moved there, as the game does when a player presses «leave», the next leg is
+    /// chosen, and on. True when the sub is leaving.
+    /// </summary>
+    private static bool LeaveEmpty(CampaignMode campaign, Level level, Submarine sub, Action<string, Color?> print)
+    {
+        if (campaign.Map is not { } map || level.EndLocation is not { } end || campaign.GetAvailableTransition() != CampaignMode.TransitionType.ProgressToNextEmptyLocation) return false;
+        if (Anywhere(end, level.StartLocation) is not { } next) return false;
+        departing = true;
+        map.SetLocation(map.Locations.IndexOf(end));
+        map.SelectLocation(next);
+        print($"капитан: «{end.DisplayName.Value}» без станции — идём дальше, в {next.DisplayName.Value}", Color.LightGreen);
+        campaign.LoadNewLevel();
+        return true;
     }
 
     internal static string Describe()

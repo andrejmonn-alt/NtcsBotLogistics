@@ -76,6 +76,19 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
+        Service.RegisterSetting(selfRunning = new FloatSetting("ntcslog.selfrunning".ToIdentifier(), 0f, "РККФ: кампания идёт сама")
+        {
+            ToolTip = "Кампания без участия игроков: зайди на свой сервер наблюдателем и оставь игру открытой. Боты сами выбирают путь и задания, "
+                + "ходят от станции к станции, а после провала кампания загружается с последнего сохранения и продолжается (6 провалов подряд — стоп). "
+                + "Пока жив хоть один игрок, не действует. Дневник — NtcsLogistics_Campaign.log в папке игры.",
+            Range = new Vector2(0f, 1f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => x < 0.5f ? "выключено" : "включено",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
         Service.RegisterSetting(botsFinish = new FloatSetting("ntcslog.botsfinish".ToIdentifier(), 1f, "РККФ: боты доводят рейс без игроков")
         {
             ToolTip = "Все игроки погибли, без тела или в свободной камере, а боты пристыковали лодку к станции назначения — через 10 с рейс завершается как обычный: прогресс сохраняется. Так же с отходом от стоянки. Выключено — как в игре: без живого игрока рейс не засчитывается.",
@@ -89,7 +102,10 @@ internal static class ModSettings
         });
     }
 
-    private static FloatSetting? botWipe, botsFinish;
+    private static FloatSetting? botWipe, botsFinish, selfRunning;
+
+    /// <summary>The campaign runs without any living player (<see cref="Autonomy"/>).</summary>
+    internal static bool SelfRunning => (selfRunning?.Value ?? 0f) >= 0.5f;
 
     /// <summary>A sub brought to its destination by bots alone completes the round.</summary>
     internal static bool BotsFinish => (botsFinish?.Value ?? 1f) >= 0.5f;
@@ -171,7 +187,8 @@ internal static class ModSettings
         Scrub(monitor);
         Scrub(botWipe);
         Scrub(botsFinish);
-        visitChance = botMode = rankMode = swearing = monitor = botWipe = botsFinish = null;
+        Scrub(selfRunning);
+        visitChance = botMode = rankMode = swearing = monitor = botWipe = botsFinish = selfRunning = null;
         Service = null;
     }
 

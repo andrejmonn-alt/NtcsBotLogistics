@@ -29,7 +29,7 @@ internal static class BotWipe
         if (timer > 0) return;
         timer = Interval;
 #if SERVER
-        if (GameMain.Server is not { GameStarted: true } server || !ModSettings.EndRoundOnBotWipe) { since = -1; return; }
+        if (GameMain.Server is not { GameStarted: true } server || !ModSettings.EndRoundOnBotWipe || Autonomy.Active) { since = -1; return; }
         if (Level.Loaded is null || Level.IsLoadedOutpost || Outpost.Docked()) { since = -1; return; }
         var bots = Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.Removed && c.IsOurCrew()).ToList();
         if (bots.Any(c => !c.IsDead)) { hadBots = true; if (since >= 0) Cancel(print); return; }

@@ -23,7 +23,7 @@ internal static class Cabin
         if (timer > 0) return;
         timer = Interval;
         if (Submarine.MainSub is not { } sub || Level.Loaded is null || Level.IsLoadedOutpost || Outpost.Docked()) return;
-        if (Captain.Bot() is not { } captain || captain.Submarine != sub || !Life.Able(captain) || captain.AIController is not HumanAIController ai) return;
+        if (SubCache.CaptainBot() is not { } captain || captain.Submarine != sub || !Life.Able(captain) || captain.AIController is not HumanAIController ai) return;
         if (Readiness.Current > Readiness.Grade.Боевая || Navigator.Bot() == captain) return;
         if (ai.ObjectiveManager.Objectives.Any(o => o is CabinObjective) || ai.ObjectiveManager.CurrentObjective is not (null or AIObjectiveIdle)) return;
         if (captain.CurrentOrders?.Any(o => o.Identifier != "dismissed") == true) return;

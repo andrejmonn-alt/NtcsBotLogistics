@@ -109,6 +109,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
                 Safe("monitor", () => Monitor.Update(dt));
 #endif
                 Safe("update", () => loop.Update(dt));
+                Safe("autonomy", () => Autonomy.Update(dt));
             };
             hooks.RegisterHook(onPostUpdate);
 

@@ -22,7 +22,7 @@ internal static class BotArrival
     private static bool PlayerUp() => GameMain.Server?.ConnectedClients.Any(c => c.InGame && c.Character is { IsDead: false }) == true;
 
     /// <summary>Players are connected, none has a living character, and a living bot of ours is aboard the sub (or in the outpost it is docked to).</summary>
-    private static bool BotsAlone() => ModSettings.BotsFinish && GameMain.Server is { } server && server.ConnectedClients.Any() && !PlayerUp()
+    private static bool BotsAlone() => (ModSettings.BotsFinish || Autonomy.Active) && GameMain.Server is { } server && server.ConnectedClients.Any() && !PlayerUp()
         && Submarine.MainSub is { } sub
         && Character.CharacterList.Any(c => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && !c.Removed && c.IsOurCrew()
             && c.Submarine is { } at && (at == sub || sub.DockedTo.Contains(at)));
@@ -61,9 +61,12 @@ internal static class BotArrival
 
     private static bool AtDestination() => Submarine.MainSub is { } sub && Level.Loaded is { Type: LevelData.LevelType.LocationConnection, EndOutpost: { } end } && sub.DockedTo.Contains(end);
 
+    /// <summary>At the far end of a route to a place without an outpost.</summary>
+    private static bool AtEmptyEnd() => Submarine.MainSub is { AtEndExit: true } && Level.Loaded is { Type: LevelData.LevelType.LocationConnection, EndOutpost: null };
+
     private static void LeavingSub(ref Submarine? __result)
     {
-        if (__result is null && AtDestination() && (finishing || BotsAlone())) __result = Submarine.MainSub;
+        if (__result is null && (AtDestination() && (finishing || BotsAlone()) || AtEmptyEnd() && Autonomy.Active)) __result = Submarine.MainSub;
     }
 
     private static void SomeoneAlive(ref bool __result)
