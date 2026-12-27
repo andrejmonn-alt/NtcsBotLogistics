@@ -93,6 +93,12 @@ internal static class Autonomy
             var map = campaign.Map;
             route = Level.IsLoadedOutpost ? $"стоянка «{map?.CurrentLocation?.DisplayName.Value}»"
                 : $"переход «{Level.Loaded.StartLocation?.DisplayName.Value}» → «{Level.Loaded.EndLocation?.DisplayName.Value}»";
+            noted = false;
+        }
+        // The mod musters the missing men five seconds into the round: counted after that.
+        if (!noted && now - startedAt > 10)
+        {
+            noted = true;
             Note($"[{DateTime.Now:dd.MM}] {route}: ботов {Crew().Count(c => !c.IsDead)}, банк {bankAtStart}, задания — "
                 + (GameMain.GameSession.Missions.Where(m => m.Prefab.ShowInMenus).Select(m => m.Name.Value).ToList() is { Count: > 0 } l ? string.Join(", ", l) : "нет")
                 + (PlayerUp() ? " (игрок жив — боты сами не решают)" : ""));
@@ -131,7 +137,7 @@ internal static class Autonomy
     }
 
     private static int tries, done, alive;
-    private static bool atStop;
+    private static bool atStop, noted;
 
     private static void Finished()
     {

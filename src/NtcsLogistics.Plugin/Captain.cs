@@ -93,6 +93,7 @@ internal static class Captain
             if (minutesLeft >= 1 && minutesLeft < lastMinuteSaid && docked > 1)
             {
                 lastMinuteSaid = minutesLeft;
+                Ustav.ToWatchers($"Капитан: до отстыковки {minutesLeft} мин.");
                 captain.Report($"До отстыковки {minutesLeft} мин.", channel: Channel.Command,
                     identifier: $"ntcslogistics.departmin.{minutesLeft}".ToIdentifier(), minDurationBetweenSimilar: 30);
             }
@@ -161,6 +162,7 @@ internal static class Captain
             return;
         }
         departing = true;
+        Ustav.ToWatchers($"Капитан: отходим, курс — {campaign.Map?.SelectedLocation?.DisplayName.Value ?? "дальше"}.");
         captain.Report("Отстыковку разрешаю. Отходим. Уровень — «Боевая готовность».", channel: Channel.Emergency, identifier: "ntcslogistics.depart".ToIdentifier(), minDurationBetweenSimilar: 10);
         print($"капитан: {why} — отходим", Color.LightGreen);
         campaign.LoadNewLevel();
@@ -478,6 +480,7 @@ internal static class Captain
         (campaign as MultiPlayerCampaign)?.IncrementLastUpdateIdForFlag(MultiPlayerCampaign.NetFlags.MapAndMissions);
 
         var others = string.Join(", ", choices.Skip(1).Select(c => $"{c.Dest.DisplayName.Value} {c.Reward}"));
+        Ustav.ToWatchers($"Капитан: курс на {best.Dest.DisplayName.Value}, заданий {best.Missions.Count} на {best.Reward}.");
         captain.Report($"Оперативный план миссии: курс на {best.Dest.DisplayName.Value}, заданий {best.Missions.Count}, средства миссии {best.Reward} мк.", identifier: "ntcslogistics.route".ToIdentifier(), minDurationBetweenSimilar: 10);
         return $"капитан, маршрут: {best.Dest.DisplayName.Value} — {string.Join("; ", best.Missions.Select(m => $"{m.Name.Value} {m.GetReward(sub)} мк"))} (другие: {(others.Length > 0 ? others : "нет")})";
     }

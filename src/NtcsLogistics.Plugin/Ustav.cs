@@ -261,6 +261,19 @@ internal static class Ustav
 #endif
     }
 
+    /// <summary>
+    /// A line in the chat for those who watch (spectators, the dead): the radio reaches only a living man with a headset, and the owner who
+    /// left the campaign to the bots saw no countdown and thought the captain was not going to cast off.
+    /// </summary>
+    internal static void ToWatchers(string text)
+    {
+#if SERVER
+        if (GameMain.Server is not { } server) return;
+        foreach (var client in server.ConnectedClients)
+            if (client.Character is null or { IsDead: true }) server.SendDirectChatMessage(text, client, ChatMessageType.Server);
+#endif
+    }
+
     /// <summary>The channel of a character's headset; null without one.</summary>
     internal static int? HeadsetChannel(Character c) =>
         c.Inventory?.GetItemInLimbSlot(InvSlotType.Headset)?.GetComponent<WifiComponent>()?.Channel;
