@@ -1,5 +1,6 @@
 using Barotrauma;
 using NtcsBotAi.Core;
+using NtcsBotAi.Profiles.Neurotrauma;
 
 namespace NtcsBotAi;
 
@@ -17,15 +18,25 @@ internal sealed class NtItemInspector : IItemInspector
         var battery = Battery(item);
         // AED and defibrillator: ready only with a battery; each shock spends 10 (fulgurium) or 20 condition, and the last charge may be partial.
         // A loose battery also reports the shocks it would give: a nearly empty one in the cabinet does not hide the preference for adrenaline.
-        int? charges = IsShockDevice(id) ? battery is null ? 0 : Shots(battery) : item.HasTag(MobileBattery) ? Shots(item) : null;
+        int? charges = IsShockDevice(id) ? battery is null ? 0 : Shots(battery) : item.HasTag(MobileBattery) ? Shots(item) : Uses(item, id);
         // Ready: no refill of the device itself and not spent (empty battery, tank running out). A spent battery inside the device
         // shows up as charge 0, so selection can plan the swap.
-        var ready = !ItemFinder.Depleted(item);
+        // A rag or a drip that has gone cold does nothing until a heating container warms it again («NTCS Thermal»).
+        var ready = !ItemFinder.Depleted(item) && charges is not 0 || IsShockDevice(id) && !ItemFinder.Depleted(item);
         return new ItemOption(id, source, secondsToHand, item.ID, ready, tags, charges,
             profile?.BloodGroupOfItem(id), Contaminated: profile is not null && tags.Any(profile.IsContaminationTag));
     }
 
     public float? Charge(Item item) => Battery(item)?.Condition;
+
+    /// <summary>Uses left in the addon's items («NTCS Thermal»): the warm rag gives four, the nanites four, the warm drip one.</summary>
+    private static int? Uses(Item item, string id) => id switch
+    {
+        ThermalPack.WarmRag => item.Condition <= ThermalPack.ColdCondition ? 0 : (int)Math.Ceiling((item.Condition - ThermalPack.ColdCondition) / ThermalPack.UseCondition),
+        ThermalPack.WarmBag => item.Condition <= ThermalPack.ColdCondition ? 0 : 1,
+        ThermalPack.Nanites => (int)Math.Ceiling(item.Condition / ThermalPack.UseCondition),
+        _ => null,
+    };
 
     private static bool IsShockDevice(string id) => id is "aed" or "defibrillator";
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Read by LuaCsForBarotrauma where it is installed; the game itself ignores it. -->
+<ModConfig>
+  <Lua File="%ModDir%/Lua/Autorun/ntcs_cumed_bots.lua" Target="Any" IsAutorun="true" LoadPriority="0" />
+</ModConfig>

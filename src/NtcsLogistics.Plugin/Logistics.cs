@@ -67,6 +67,8 @@ internal sealed class Logistics
         Shore.Reset();
         if (GameMain.GameSession?.Campaign is null) Tales.Reset();   // a mission crew is new every round; a campaign crew keeps its tales
         MedicChore.GivenUp.Clear();
+        Justice.GivenToMedicine.Clear();
+        WarmersObjective.Failed.Clear();
         UniformObjective.Done.Clear();
         AutoPulse.Reset();
         MiningObjective.Unreachable.Clear();
@@ -371,6 +373,14 @@ internal sealed class Logistics
             return $"{medic.Name}: кладу лекарства обратно в шкафы ({back.Count}), руки и карманы — для следующего вызова";
         }
 
+        // The addon «NTCS Thermal»: cold rags and drips into the heating container, or they are no use to the frozen.
+        if (Readiness.Current < Readiness.Grade.Повышенная && NtcsBotAi.MedicTeam.Has(medic.ID, NtcsBotAi.MedicRole.Trauma)
+            && !taken.Contains(medic) && WarmersObjective.Next(medic) is not null)
+        {
+            manager.AddObjective(new WarmersObjective(medic, manager, Report));
+            return $"{medic.Name}: кладу грелки в термоконтейнер — должны быть тёплыми";
+        }
+
         var crew = Character.CharacterList.Where(c => c.IsHuman && !c.IsDead && c.IsOurCrew() && !c.Removed).ToList();
         // 2. Blood types of the crew, once the analyzer is on board.
         // Not under an alert: the medic walked the sub taking blood samples through the full alert and the flooding (round 6).
@@ -589,6 +599,7 @@ internal sealed class Logistics
     {
         // A failure earlier this round must not block a fresh hand-over.
         MedicChore.GivenUp.Remove(person);
+        Justice.GivenToMedicine.Add(person);
         if (medic.AIController is not HumanAIController { ObjectiveManager: var manager }) return false;
         if (manager.Objectives.OfType<HarvestObjective>().Any(h => h.Target == person)) return false;
         manager.Objectives.RemoveAll(o => o is FabricateObjective or SalvageObjective or StayInMedbayObjective);

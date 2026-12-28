@@ -64,6 +64,11 @@ internal static class Autonomy
         if (GameMain.Server is not { } server) return;
         // The countdown of «no players left standing» is held at its start (not at zero: at zero the game says it in chat anew each frame).
         if (server.GameStarted && server.EndRoundTimer > 0 && Active) setTimer?.Invoke(server, [0.01f]);
+        if (ending is { } write && (GameMain.GameSession is not { IsRunning: true } || !CoroutineManager.IsCoroutineRunning("LevelTransition") || Timing.TotalTime - endingSince > 10))
+        {
+            ending = null;
+            write();
+        }
         // The transition takes the round apart within a frame or two: looked for every frame.
         if (inRound && CoroutineManager.IsCoroutineRunning("LevelTransition")) Finished();
         timer -= deltaTime;
@@ -82,7 +87,8 @@ internal static class Autonomy
         if (!inRound)
         {
             inRound = true;
-            tries = done = 0;
+            tries = 0;
+            tasks = [];
             atStop = Level.IsLoadedOutpost;
             lost = leaving = stopped = SkipTasks = false;
             startedAt = stillSince = now;
@@ -105,7 +111,7 @@ internal static class Autonomy
         }
         var crew = Crew();
         alive = crew.Count(c => !c.IsDead);
-        done = GameMain.GameSession.Missions.Count(m => m.Completed);
+        if (!atStop) tasks = GameMain.GameSession.Missions.Where(m => m.Prefab.ShowInMenus).ToList();
         foreach (var dead in crew.Where(c => c.IsDead && buried.Add(c)))
             Note($"погиб {dead.Name} — {dead.CauseOfDeath?.Affliction?.Name.Value ?? dead.CauseOfDeath?.Type.ToString() ?? "причина неизвестна"}");
         if (!Active) { noCrewSince = -1; stillSince = now; stillAt = sub.WorldPosition; return; }
@@ -136,14 +142,24 @@ internal static class Autonomy
         if (length > 7200) Lose(server, "рейс идёт два часа и не окончен");
     }
 
-    private static int tries, done, alive;
+    private static int tries, alive;
+
+    /// <summary>The tasks of the crossing: the game marks them done only while it ends the round, and clears its own list.</summary>
+    private static List<Mission> tasks = [];
+
+    /// <summary>The line «завершено», written once the game has settled the tasks and the bank.</summary>
+    private static Action? ending;
+    private static double endingSince;
     private static bool atStop, noted;
 
     private static void Finished()
     {
         inRound = false;
         leaving = true;
-        Note($"завершено: {route} — {(Timing.TotalTime - startedAt) / 60:0} мин, заданий выполнено {done}, банк {bankAtStart} → {GameMain.GameSession?.Campaign?.Bank.Balance ?? 0}, живых ботов {alive}");
+        var (what, minutes, before, living, taken, stop) = (route, (Timing.TotalTime - startedAt) / 60, bankAtStart, alive, tasks, atStop);
+        endingSince = Timing.TotalTime;
+        ending = () => Note($"завершено: {what} — {minutes:0} мин{(stop ? "" : $", заданий выполнено {taken.Count(m => m.Completed)} из {taken.Count}")}, "
+            + $"банк {before} → {GameMain.GameSession?.Campaign?.Bank.Balance ?? 0}, живых ботов {living}");
         if (atStop) return;
         voyages++;
         losses = 0;

@@ -21,6 +21,12 @@ public static class MedicalNorms
         ["antisepticspray"] = 1, // antiseptic sprayer (loaded with saline: washes the abdominal cavity)
         ["bloodanalyzer"] = 1,   // blood analyzer: blood types of the crew
         ["bodybag"] = 2,         // body bags for the dead
+        // the addon «NTCS Thermal» (skipped without it): warmth for the frozen; its other drugs get the common minimum
+        ["heatpads"] = 8,
+        ["warm_rag"] = 3,
+        ["warm_iv_bag"] = 3,     // these two fill one heating container
+        ["heatcontainer"] = 1,
+        ["towel"] = 1,
     });
 }
 

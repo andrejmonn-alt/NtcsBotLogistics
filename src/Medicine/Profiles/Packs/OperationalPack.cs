@@ -93,7 +93,8 @@ public sealed class OperationalPack : IProtocolPack
             Id = "ice_pack", Treats = ["blunt_trauma"], ItemIds = [NtIds.GelIcePack], ReusableItem = true, Supply = SupplyClass.Standard,
             Formula = SkillFormula.Linear, RequiredSkill = 0, Benefit = 0.7f, FailureHarm = 0, ApplySeconds = 2, RedoseSeconds = 10,
             RequiredAfflictionIds = [NtIds.Iced], UsesProfileHandler = true,
-            Blocker = ctx => ctx.Patient.Get(NtIds.Iced, ctx.Site) > 10 ? "already iced" : null,
+            Blocker = ctx => ctx.Patient.Get(NtIds.Iced, ctx.Site) > 10 ? "already iced"
+                : ThermalPack.Cold(ctx.Patient, ctx.Site) ? "the limb is cold: ice would freeze it" : null,
             Evidence = e => e.After.Get(NtIds.Iced, e.Site) > e.Before.Get(NtIds.Iced, e.Site) ? ExecutionSignal.Triggered : ExecutionSignal.None,
         },
         new()

@@ -18,7 +18,8 @@ internal static class GamePolicy
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(IsMedicalConsumable)
             .ToList();
-        var medicines = products.Where(id => !IsPoison(id)).ToList();
+        // «NTCS Thermal»: nanites at 400 € a phial, for vessels already frozen — one is kept, not three.
+        var medicines = products.Where(id => !IsPoison(id) && id != "aafn").ToList();
 
         var explicitMinimums = MedicalNorms.Default.Targets
             .Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _))
@@ -28,7 +29,7 @@ internal static class GamePolicy
             foreach (var (id, n) in LegatNorms.Default.Targets.Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _)))
                 explicitMinimums[id] = Math.Max(n, explicitMinimums.GetValueOrDefault(id));
         // Poisons (cyanide, chloral hydrate, deliriumine…): one of each is kept, for the odd use.
-        foreach (var poison in products.Where(IsPoison)) explicitMinimums.TryAdd(poison, PoisonMinimum);
+        foreach (var poison in products.Where(id => IsPoison(id) || id == "aafn")) explicitMinimums.TryAdd(poison, PoisonMinimum);
 
         var semiFinished = salvage.Sources
             .Where(s => SalvageRules.MedicalInputs.Contains(s.InputId))

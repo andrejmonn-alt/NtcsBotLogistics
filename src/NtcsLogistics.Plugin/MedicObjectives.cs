@@ -534,6 +534,74 @@ internal sealed class StashObjective : MedicChore
 }
 
 /// <summary>
+/// The addon «NTCS Thermal»: a warm rag or a warm drip works only while warm, and outside a heating container it is cold in a minute and a
+/// half. The traumatologist puts those lying in cabinets or on the floor into the heating container, one at a time, while it has room.
+/// </summary>
+internal sealed class WarmersObjective : MedicChore
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics warmers".ToIdentifier();
+    internal override string About => "грелки в термоконтейнер";
+    internal override Character Target => character;
+
+    /// <summary>What could not be moved this round.</summary>
+    internal static readonly HashSet<Item> Failed = new();
+    private static readonly Identifier Heating = "heating".ToIdentifier();
+
+    private AIObjectiveMoveItem? moveObjective;
+
+    internal WarmersObjective(Character character, AIObjectiveManager manager, Action<string> report)
+        : base(character, manager, report) { }
+
+    /// <summary>A cold one and a heating container with room for it, both of our sub and in nobody's hands; null when there is nothing to do.</summary>
+    internal static (Item Warmer, ItemContainer Box)? Next(Character medic)
+    {
+        if (Submarine.MainSub is not { } sub || !ItemPrefab.Prefabs.ContainsKey("heatcontainer".ToIdentifier())) return null;
+        List<ItemContainer>? boxes = null;
+        foreach (var item in Item.ItemList)
+        {
+            if (item.Prefab.Identifier != "warm_rag" && item.Prefab.Identifier != "warm_iv_bag") continue;
+            if (item.Removed || item.Submarine != sub || Failed.Contains(item) || item.Container?.HasTag(Heating) == true
+                || item.GetRootInventoryOwner() is Character owner && owner != medic) continue;
+            boxes ??= Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && i.HasTag(Heating) && i.GetRootInventoryOwner() is not Character && i.HasAccess(medic))
+                .Select(i => i.GetComponent<ItemContainer>()).Where(c => c is not null).Select(c => c!).ToList();
+            if (boxes.Where(b => b.Inventory.CanBePut(item)).OrderBy(b => Vector2.DistanceSquared(b.Item.WorldPosition, item.WorldPosition)).FirstOrDefault() is { } box)
+                return (item, box);
+        }
+        return null;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (subObjectives.Any()) return;
+        if (Next(character) is not { } next)
+        {
+            IsCompleted = true;
+            return;
+        }
+        TryAddSubObjective(ref moveObjective,
+            constructor: () => new AIObjectiveMoveItem(character, next.Warmer, objectiveManager, sourceContainer: null, targetContainer: next.Box) { Equip = false },
+            onCompleted: () =>
+            {
+                // Done by the game's word but not lying there: not again and again.
+                if (next.Warmer.Container?.HasTag(Heating) != true) Failed.Add(next.Warmer);
+                RemoveSubObjective(ref moveObjective);
+            },
+            onAbandon: () =>
+            {
+                Failed.Add(next.Warmer);
+                if (next.Warmer.GetRootInventoryOwner() == character) next.Warmer.Drop(character);
+                RemoveSubObjective(ref moveObjective);
+            });
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        moveObjective = null;
+    }
+}
+
+/// <summary>
 /// A crewmate handed over to medicine (his ID card): a syringe of propofol appears in the medic's hands, he injects it, carries the
 /// sleeping body to the medical bay and takes the body parts there (<see cref="Justice.Carry"/>).
 /// </summary>

@@ -25,6 +25,9 @@ internal static class Collective
     private static readonly Random random = new();
     /// <summary>The sub hit the rocks on this crossing (the helmsman gets no «not a single blow» credit).</summary>
     internal static bool ImpactThisCrossing;
+
+    /// <summary>The hull was holed on this crossing, by anything.</summary>
+    internal static bool BreachThisCrossing;
     /// <summary>The last round ended with missions done and nobody dead: a toast at the next stop.</summary>
     internal static bool Victory;
 
@@ -164,7 +167,7 @@ internal static class Collective
 
     private static void Depart()
     {
-        ImpactThisCrossing = false;
+        ImpactThisCrossing = BreachThisCrossing = false;
         Ideology.FreshCrew = false;
         // The luck rite as the hatch closes.
         var two = Bots().Where(Able).OrderBy(_ => random.Next()).Take(2).ToList();

@@ -118,6 +118,14 @@ internal static class MedTalk
         ["fracture_bandage"] = ["Шина. Не дёргайся.", "Фиксирую перелом."],
         ["morphine"] = ["Сейчас полегчает.", "Морфин. Потерпи минуту.", "Обезболю — держись."],
         ["ointment"] = ["Мажу, потерпи.", "Мазь на ожог."],
+        ["warm_iv"] = ["Тёплая капельница. Сейчас отогреем.", "Тёплое — в вену. Оттаивай, браток."],
+        ["warm_rag"] = ["Грею. Не тереть, само отойдёт.", "Тёплую тряпку на обморожение.", "Потерпи, сейчас защиплет — значит, живое."],
+        ["heatpad"] = ["Грелку сюда.", "Грелка. Держи на месте."],
+        ["nanites"] = ["Наниты в кровь — растопят лёд.", "Сосуды промёрзли. Колю наниты."],
+        ["towel"] = ["Сначала вытрем насухо.", "Мокрый весь. Вытираю."],
+        ["alteplase"] = ["Альтеплаза — растворяем тромб.", "Тромб. Колю альтеплазу."],
+        ["furosemide"] = ["Вода в лёгких. Фуросемид.", "Фуросемид — сгоняем отёк."],
+        ["cool_ice"] = ["Перегрелся. Лёд сюда.", "Охлаждаю."],
         ["tweezers"] = ["Достаю осколок.", "Пинцет… вот он, гад."],
         ["bandage"] = ["Перевязываю.", "Бинт. Держи руку."],
         ["antibiotics"] = ["Антибиотики. Заражение не пройдёт.", "Колю антибиотик."],
@@ -127,6 +135,7 @@ internal static class MedTalk
     {
         var key = interventionId.StartsWith("bvm", StringComparison.Ordinal) ? "bvm"
             : interventionId is "aed" ? "defibrillator"
+            : interventionId.StartsWith("alteplase", StringComparison.Ordinal) ? "alteplase"
             : interventionId.Contains("bandage", StringComparison.Ordinal) || interventionId.StartsWith("rebandage", StringComparison.Ordinal) ? "bandage"
             : interventionId;
         if (!Applied.TryGetValue(key, out var l)) return;

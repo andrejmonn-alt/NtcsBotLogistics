@@ -29,6 +29,7 @@ internal static class Payroll
     // ---- the crossing's record (kept with the campaign until the stop) ----
     internal static readonly Dictionary<string, float> Restored = new();      // engineer → percent of electrical condition
     internal static readonly Dictionary<string, float> HelmSeconds = new();
+    private static float botHelmSeconds;
     internal static readonly Dictionary<string, int> ImpactFines = new();      // helmsman → mk owed for impacts
     internal static readonly Dictionary<string, int> Impacts = new();
     internal static float BlackoutSeconds;
@@ -89,7 +90,13 @@ internal static class Payroll
 
     private static void Helm(Submarine sub, float step)
     {
-        if (!AtSea || AtHelm(sub) is not { } who) return;
+        if (!AtSea) return;
+        if (AtHelm(sub) is not { } who)
+        {
+            if (Character.CharacterList.Any(c => c.IsBot && !c.IsDead && c.IsOurCrew() && c.SelectedItem is { } i && i.Submarine == sub && i.GetComponent<Steering>() is not null))
+                botHelmSeconds += step;
+            return;
+        }
         HelmSeconds[who.Name] = HelmSeconds.GetValueOrDefault(who.Name) + step;
     }
 
@@ -221,11 +228,15 @@ internal static class Payroll
         }
 
         // The helmsman.
-        var helm = HelmSeconds.Where(h => h.Value >= 60).OrderByDescending(h => h.Value).Select(h => players.FirstOrDefault(p => p.Name == h.Key)).FirstOrDefault(p => p is not null);
-        if (helm is not null)
+        // Paid for his share of the time at the helm, bots included: the whole 3% went to a player who only docked, after a bot had
+        // steered all the way (andrejmonn, 28 Dec).
+        var steered = HelmSeconds.Values.Sum() + botHelmSeconds;
+        foreach (var (name, seconds) in HelmSeconds.Where(h => h.Value >= 60).ToList())
         {
-            var clean = Impacts.GetValueOrDefault(helm.Name) == 0;
-            Pay(helm, BasePct * 2 + (clean ? BasePct : 0), clean ? "у руля, переход без ударов" : "у руля");
+            if (players.FirstOrDefault(p => p.Name == name) is not { } helm) continue;
+            var share = steered <= 0 ? 0 : seconds / steered;
+            var clean = Impacts.GetValueOrDefault(name) == 0 && !Collective.BreachThisCrossing;
+            Pay(helm, (BasePct * 2 + (clean ? BasePct : 0)) * share, $"у руля {share * 100:0}% пути{(clean ? ", переход без ударов" : "")}");
         }
         foreach (var (name, owed) in ImpactFines)
             if (players.FirstOrDefault(p => p.Name == name) is { } p) Fine(p, owed, $"ударов о скалы: {Impacts.GetValueOrDefault(name)}");
@@ -250,6 +261,7 @@ internal static class Payroll
     {
         Restored.Clear();
         HelmSeconds.Clear();
+        botHelmSeconds = 0;
         ImpactFines.Clear();
         Impacts.Clear();
         BlackoutSeconds = 0;
@@ -269,7 +281,8 @@ internal static class Payroll
     internal static void Save(XElement root)
     {
         var e = new XElement("payroll", new XAttribute("blackout", BlackoutSeconds), new XAttribute("taken", MissionsTaken),
-            new XAttribute("done", MissionsDone), new XAttribute("impactpaid", ImpactCostPaid));
+            new XAttribute("done", MissionsDone), new XAttribute("impactpaid", ImpactCostPaid),
+            new XAttribute("bothelm", botHelmSeconds), new XAttribute("breach", Collective.BreachThisCrossing));
         foreach (var (n, v) in Restored) e.Add(new XElement("restored", new XAttribute("name", n), new XAttribute("v", v)));
         foreach (var (n, v) in HelmSeconds) e.Add(new XElement("helm", new XAttribute("name", n), new XAttribute("v", v)));
         foreach (var (n, v) in ImpactFines) e.Add(new XElement("impact", new XAttribute("name", n), new XAttribute("v", v), new XAttribute("n", Impacts.GetValueOrDefault(n))));
@@ -286,6 +299,8 @@ internal static class Payroll
         MissionsTaken = (int)F(e, "taken");
         MissionsDone = (int)F(e, "done");
         ImpactCostPaid = (int)F(e, "impactpaid");
+        botHelmSeconds = F(e, "bothelm");
+        Collective.BreachThisCrossing = e.Attribute("breach")?.Value == "true";
         foreach (var x in e.Elements("restored")) Restored[x.Attribute("name")?.Value ?? ""] = F(x, "v");
         foreach (var x in e.Elements("helm")) HelmSeconds[x.Attribute("name")?.Value ?? ""] = F(x, "v");
         foreach (var x in e.Elements("impact"))

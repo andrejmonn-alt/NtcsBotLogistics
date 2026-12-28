@@ -333,7 +333,13 @@ internal static class Esteem
         // Hull breaches welded shut: whoever is at the spot with a welding tool.
         foreach (var gap in SubCache.GetOuterGaps(sub))
         {
-            if (gap.Open > 0.01f) { leaking.Add(gap); continue; }
+            if (gap.Open > 0.01f)
+            {
+                leaking.Add(gap);
+                // Whoever made it — the rock, a creature or a gun: the crossing was not «without a blow».
+                if (gap.Open > 0.1f && !Outpost.Docked() && Leaks.Real(gap, sub)) Collective.BreachThisCrossing = true;
+                continue;
+            }
             if (!leaking.Remove(gap)) continue;
             var welder = ourCrew.Where(c => Vector2.Distance(c.WorldPosition, gap.WorldPosition) < 300
                     && c.HeldItems.Any(i => i.Prefab.Identifier.Value.Contains("weld")))
@@ -423,6 +429,20 @@ internal static class Esteem
         if (Security.IsSentenced(dead))
         {
             Deaths.Add((dead.Name, null, "по приговору"));
+            return;
+        }
+        // A player who left the server: the game ends his body, not the medics nor the captain.
+        if (dead.CauseOfDeath?.Type == CauseOfDeathType.Disconnected)
+        {
+            ill.Remove(dead.ID);
+            Deaths.Add((dead.Name, null, "вышел из игры"));
+            return;
+        }
+        // Gave himself to medicine (or was given, by his card): no murder and no failed cure.
+        if (Justice.GivenToMedicine.Contains(dead))
+        {
+            ill.Remove(dead.ID);
+            Deaths.Add((dead.Name, null, "отдан медицине"));
             return;
         }
         // He took his own life: nobody to blame.
@@ -536,7 +556,7 @@ internal static class Esteem
         var mech = Count("mechanical");
         foreach (var e in Trade("engineer")) Deed(e, elec == 0 ? 2 : -Math.Min(8, elec), elec == 0 ? "stopwork_good" : "stopwork_bad", elec == 0 ? "держит электрику в порядке" : $"оставил сломанными {elec} приборов", everyone: true);
         foreach (var m in Trade("mechanic")) Deed(m, mech == 0 ? 2 : -Math.Min(8, mech), mech == 0 ? "stopwork_good" : "stopwork_bad", mech == 0 ? "держит механику в порядке" : $"оставил сломанными {mech} механизмов", everyone: true);
-        if (!roundCap.Keys.Any(k => k.Item2 == "impact") && !Collective.ImpactThisCrossing && Helmsman(sub) is { } h) Deed(h, 2, "stopwork_good", "провёл лодку без единого удара", everyone: true);
+        if (!roundCap.Keys.Any(k => k.Item2 == "impact") && !Collective.ImpactThisCrossing && !Collective.BreachThisCrossing && Helmsman(sub) is { } h) Deed(h, 2, "stopwork_good", "провёл лодку без единого удара", everyone: true);
         if (!roundCap.Keys.Any(k => k.Item2.StartsWith("death"))) foreach (var m in Trade("medicaldoctor")) Deed(m, 2, "stopwork_good", "сберёг всех", everyone: true);
 
         // What was heard and seen sinks in: at most 10 points a stop.

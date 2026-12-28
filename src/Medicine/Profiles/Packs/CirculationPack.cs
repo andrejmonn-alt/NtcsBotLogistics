@@ -57,7 +57,10 @@ public sealed class CirculationPack : IProtocolPack
             Id = "adrenaline", Treats = [ArrestId], ItemIds = [NtIds.Adrenaline],
             Formula = SkillFormula.None, RequiredSkill = 0, Benefit = 1, FailureHarm = 0, ApplySeconds = 1, RedoseSeconds = 60,
             RequiredAfflictionIds = [NtIds.AfAdrenaline], UsesProfileHandler = true,
-            Blocker = ctx => ctx.Patient.Body(NtIds.AfAdrenaline) > AdrenalineActing ? "adrenaline still acting" : null,
+            // Not over a working autopulse: it takes the arrest off by itself (15 a second) and pushes the pressure up as the adrenaline
+            // does; the two together carried andrejmonn over 150, where Neurotrauma deals strokes (28 Dec).
+            Blocker = ctx => ctx.Patient.Body(NtIds.AfAdrenaline) > AdrenalineActing ? "adrenaline still acting"
+                : ctx.Patient.Body(NtIds.CprBuffAuto) > 0 ? "the autopulse is pumping: adrenaline on top raises the pressure to a stroke" : null,
             Etr = AdrenalineEtr,
             Evidence = e => e.After.Body(NtIds.AfAdrenaline) > e.Before.Body(NtIds.AfAdrenaline) ? ExecutionSignal.Triggered : ExecutionSignal.None,
         },
@@ -179,6 +182,7 @@ public sealed class CirculationPack : IProtocolPack
     /// <summary>Adrenaline among the items, with no other dose still acting and outside the redose window.</summary>
     private static bool AdrenalineUsable(EtrContext ctx) =>
         ctx.AllItems.Any(i => i.ItemId == NtIds.Adrenaline) && ctx.Patient.Body(NtIds.AfAdrenaline) <= AdrenalineActing
+        && ctx.Patient.Body(NtIds.CprBuffAuto) <= 0
         && ctx.LockedOut?.Invoke("adrenaline") != true;
 
     /// <summary>To hand, two seconds to put on, then the arrest at 15 a second (and what fibrillation follows at 1 a second, cut short by a shock).</summary>

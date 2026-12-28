@@ -22,6 +22,9 @@ internal static class Justice
     internal static readonly List<Payout> Payouts = new();
     internal static readonly Dictionary<string, int> DonatedInRound = new();
 
+    /// <summary>Handed over to medicine by a card this round (<see cref="Logistics"/>): his death is nobody's failure.</summary>
+    internal static readonly HashSet<Character> GivenToMedicine = new();
+
     /// <summary>May this person give himself to medicine now? Null when yes, else why not.</summary>
     internal static string? CannotDonate(string name) =>
         DonatedInRound.TryGetValue(name, out var round) && Round - round < Harvest.DonationCooldownRounds

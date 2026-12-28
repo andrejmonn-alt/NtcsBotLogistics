@@ -392,7 +392,7 @@ internal static class Ledger
     {
         Rkkf.UnionCalled = false;
         Collective.Victory = false;
-        Collective.ImpactThisCrossing = false;
+        Collective.ImpactThisCrossing = Collective.BreachThisCrossing = false;
         Fund = StartingFund;
         NewTrip();
         DonorsToPay.Clear();
