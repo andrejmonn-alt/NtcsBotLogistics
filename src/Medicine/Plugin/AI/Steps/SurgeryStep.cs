@@ -294,7 +294,7 @@ internal sealed class SurgeryStep : IStepHandler
         }
         if (Approach(ctx) is { } moving) return moving;
         NtcsLogistics.Beds.Touch(ctx.Medic, ctx.Patient);
-        item!.ApplyTreatment(ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, BodySite.Body));
+        TreatProbe.Apply(item!, ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, BodySite.Body), ctx.Round, $"surgery, {drug}");
         state.MedicatedAt = ctx.Now;
         // In the same history as first aid: the surgery's morphine counts for their window and delivery.
         if (DrugGuard.InterventionFor(ctx.Round.ActiveCatalog, drug) is { } shared)
@@ -332,7 +332,7 @@ internal sealed class SurgeryStep : IStepHandler
                 return Failed(ctx, state, step.Id, refusal ?? "refused") ?? StepResult.Running();
             }
         }
-        else item!.ApplyTreatment(ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, state.Site));
+        else TreatProbe.Apply(item!, ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, state.Site), ctx.Round, $"surgery, {step.Id} on {state.Site}");
 
         if (!state.Acted) Speech.Operating(ctx.Medic, ctx.Patient, state.Closing is null ? procedure.Id : CloseSpeechId);
         state.Acted = true;

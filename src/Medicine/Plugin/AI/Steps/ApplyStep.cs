@@ -54,7 +54,7 @@ internal sealed class ApplyStep : IStepHandler
         session.AttemptId = ctx.Round.Doses.Record(ctx.Patient.ID, ctx.Medic.ID, chosen.Intervention.Id, chosen.Site,
             chosen.Intervention.DeliverySeconds, Runtime.Probe?.UpdateIntervalSeconds ?? 2, ctx.Now).Id;
         session.AppliedAt = ctx.Now;
-        item!.ApplyTreatment(ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, chosen.Site));
+        TreatProbe.Apply(item!, ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, chosen.Site), ctx.Round, $"{chosen.Intervention.Id} on {chosen.Site}");
         ctx.Round.ExpectEvidence(new PendingEvidence(session.AttemptId.Value, session.Key, chosen, before, ctx.Now, chargeBefore));
         ctx.Round.RequestRefresh(ctx.Patient.ID);
         NtcsLogistics.MedTalk.Treated(ctx.Medic, chosen.Intervention.Id);
