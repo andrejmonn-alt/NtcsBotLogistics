@@ -117,11 +117,8 @@ internal static class Donors
 
     // ---------------------------------------------------------------- the hopeless
 
-    private static VitalOrgans Read(Character c) => new(
-        Blood.Strength(c, "heartdamage"), Blood.Strength(c, "lungdamage"), Blood.Strength(c, "neurotrauma"), Blood.Strength(c, "hypoxemia"),
-        Blood.Strength(c, "cardiacarrest") > 0.1f, Has("hearttransplant_q1"), Has("lungtransplant_q1"));
-
-    internal static string? Why(Character c) => Hopeless.Why(Read(c));
+    internal static string? Why(Character c) => Blood.Strength(c, "neurotrauma") is var brain && brain <= Hopeless.LostBrain ? null
+        : Hopeless.Why(brain, Organs.Select(o => new OrganState(o.Kind, Blood.Strength(c, o.Damage), Has(o.Item))));
 
     internal static bool InBag(Character c) => c.Inventory?.GetItemInLimbSlot(InvSlotType.OuterClothes)?.Prefab.Identifier == Bag;
 
@@ -145,9 +142,9 @@ internal static class Donors
                 since.Remove(c);
                 continue;
             }
-            // Not on one reading: Neurotrauma recounts every 2 s, and a shock may have just started the heart.
+            // Not on one reading; but from 170 to death there may be only half a minute.
             if (!since.TryGetValue(c, out var from)) { since[c] = now; continue; }
-            if (now - from < 5 || !HasOrgans(c)) continue;
+            if (now - from < 1.5 || !HasOrgans(c)) continue;
             var medic = Character.CharacterList
                 .Where(b => b.IsBot && b != c && !b.IsDead && !b.IsIncapacitated && b.IsOurCrew() && b.Submarine == sub && NtcsBotAi.DutyReader.IsMedicByJob(b)
                     && b.AIController is HumanAIController ai && !ai.ObjectiveManager.Objectives.Any(o => o is DonorObjective)
@@ -274,8 +271,8 @@ internal sealed class DonorObjective : MedicChore
     {
         if (subObjectives.Any()) return;
         if (Donor.Removed) { IsCompleted = true; return; }
-        // A donor organ came aboard meanwhile (somebody else's): he is no longer hopeless, the surgeon operates.
-        if (!Donor.IsDead && taken.Count == 0 && Donors.Why(Donor) is null && Blood.Strength(Donor, "neurotrauma") < Hopeless.LostBrain)
+        // The brain recovered below the line, or a donor's organ came aboard: he is no longer hopeless.
+        if (!Donor.IsDead && taken.Count == 0 && Donors.Why(Donor) is null)
         {
             Unbag();
             Donors.Release(Donor);
