@@ -31,6 +31,15 @@ internal static class MissionKit
         ("ointment", 3),
         ("suture", 10),          // stitches: the medic stood at the navigator twelve times with "no item" — none on board
         ("antisepticspray", 1),  // washes an infected abdominal cavity (loaded with saline) — without it a gut wound ends in sepsis
+        // The addon «NTCS Thermal» (skipped without it): warmth for the frozen — on the Legat there was not one heat pad aboard.
+        ("heatcontainer", 1),    // the medic moves the rags and drips into it: cold, they do nothing
+        ("heatpads", 8),
+        ("towel", 1),
+        ("warm_rag", 2),
+        ("warm_iv_bag", 2),
+        ("alteplase", 2),        // clots after frostbite
+        ("furosemide", 2),       // water in the lungs
+        ("aafn", 1),             // frozen vessels
     ];
 
     internal static void Stock(Action<string, Color?> print)
