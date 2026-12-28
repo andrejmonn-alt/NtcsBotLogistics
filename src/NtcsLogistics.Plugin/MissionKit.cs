@@ -32,6 +32,8 @@ internal static class MissionKit
         ("ointment", 3),
         ("suture", 10),          // stitches: the medic stood at the navigator twelve times with "no item" — none on board
         ("antisepticspray", 1),  // washes an infected abdominal cavity (loaded with saline) — without it a gut wound ends in sepsis
+        ("stasisbag", 2),        // the hopeless wait in it for the surgeon
+        ("organtoolbox", 2),     // refrigerated: donor organs, six to a box
         // The addon «NTCS Thermal» (skipped without it): warmth for the frozen — on the Legat there was not one heat pad aboard.
         ("heatcontainer", 1),    // the medic moves the rags and drips into it: cold, they do nothing
         ("heatpads", 8),
@@ -58,7 +60,9 @@ internal static class MissionKit
             var have = Item.ItemList.Count(i => i.Prefab == prefab && !i.Removed && i.Submarine == sub);
             for (var n = have; n < min; n++)
             {
-                var cabinet = cabinets[turn++ % cabinets.Count];
+                // The cold box stands in the surgery, where the organs are taken out and put in.
+                var cabinet = id == "organtoolbox" && NtcsBotAi.MedicTeam.SurgeryRoomOf(sub) is { } surgery && cabinets.FirstOrDefault(c => c.Item.CurrentHull == surgery) is { } there
+                    ? there : cabinets[turn++ % cabinets.Count];
                 Entity.Spawner.AddItemToSpawnQueue(prefab, cabinet.Inventory, onSpawned: Census.MarkOwned);
             }
             if (have < min) added.Add($"{prefab.Name} ×{min - have}");

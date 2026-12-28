@@ -124,7 +124,7 @@ internal static class Aid
         if (medbay is null || c.CurrentHull == medbay) return;
         // Lying on a bed or a table, or already a medic's patient (even one who went for a drug): not for a passer-by to drag off —
         // Mckinley Carey was pulled off the reanimation table by three crewmates in turn (22:36–22:45, Legat-3).
-        if (Beds.InBed(c) || NtcsBotAi.Runtime.Round?.Assignments.ContainsKey(c.ID) == true) return;
+        if (Beds.InBed(c) || Donors.Given.Contains(c) || NtcsBotAi.Runtime.Round?.Assignments.ContainsKey(c.ID) == true) return;
         // Already in any room of the medical department (the reanimation, the surgery, the trauma room): he is where the medics are.
         // Sherry Pearson and Johny Stalvey were dragged out of the reanimation towards the trauma room 14 times in 20 minutes (01:08–01:28),
         // the captain among the draggers — between two medics' sessions nobody "owned" them.

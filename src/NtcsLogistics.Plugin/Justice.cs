@@ -76,7 +76,7 @@ internal static class Justice
     }
 
     /// <summary>Pays a person: multiplayer — into their own wallet, when they are on the server; single player — the bank, the only purse.</summary>
-    private static bool PayPerson(CampaignMode? campaign, string name, int amount)
+    internal static bool PayPerson(CampaignMode? campaign, string name, int amount)
     {
         if (campaign is null || amount <= 0) return false;
 #if SERVER
@@ -98,6 +98,7 @@ internal static class Justice
     {
         Round++;
         var lines = new List<string>();
+        Donors.PayDebts();
         var campaign = GameMain.GameSession?.Campaign;
         if (campaign is null) return lines;
         for (var i = Payouts.Count - 1; i >= 0; i--)
@@ -145,6 +146,7 @@ internal static class Justice
     internal static void Save(XElement root)
     {
         root.SetAttributeValue("round", Round);
+        Donors.Save(root);
         foreach (var p in Payouts)
             root.Add(new XElement("payout", new XAttribute("name", p.Donor), new XAttribute("value", p.BodyValue), new XAttribute("left", p.Left),
                 new XAttribute("owed", p.Owed), new XAttribute("convict", p.Convict)));
@@ -156,6 +158,7 @@ internal static class Justice
         Round = 0;
         Payouts.Clear();
         DonatedInRound.Clear();
+        Donors.Load(root);
         if (root is null) return;
         Round = int.TryParse(root.Attribute("round")?.Value, out var r) ? r : 0;
         foreach (var e in root.Elements("payout"))

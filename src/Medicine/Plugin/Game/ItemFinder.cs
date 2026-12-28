@@ -63,6 +63,8 @@ internal static class ItemFinder
         void Add(Item item, ItemSource source, float seconds)
         {
             // The failure memory also applies to what the medic carries: a refill the game refused does not come back in a loop.
+            // Only donor organs out of the refrigerated container are transplanted: not a stranger's from the cabinet, nor one lying about.
+            if (NtcsLogistics.Donors.IsOrgan(item.Prefab.Identifier.Value) && !NtcsLogistics.Donors.Usable(item, medic)) return;
             if (item.Removed || !itemIds.Contains(item.Prefab.Identifier.Value) || InBreathingGear(item)
                 || round.Failures.Has(FailureMemory.UnreachableItem(medic.ID, item.ID), now) || !seen.Add(item.ID)) return;
             if (Runtime.Inspector is { } inspector) options.Add(inspector.Describe(item, source, seconds));

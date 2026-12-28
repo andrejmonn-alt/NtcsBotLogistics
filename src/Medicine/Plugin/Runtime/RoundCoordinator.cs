@@ -338,7 +338,7 @@ internal sealed class RoundCoordinator
     internal void RequestRefresh(int patientId) => refreshRequests.Enqueue(patientId);
 
     /// <summary>The patient needs care according to the last assessment.</summary>
-    internal bool NeedsCare(Character patient) => !patient.IsDead && AssessmentOf(patient.ID) is { Category: not TriageCategory.None };
+    internal bool NeedsCare(Character patient) => !patient.IsDead && !NtcsLogistics.Donors.InHands.Contains(patient) && AssessmentOf(patient.ID) is { Category: not TriageCategory.None };
 
     /// <summary>
     /// Creates or reattaches the pair's session and increments the generation (the previous instance loses authority).
@@ -453,6 +453,7 @@ internal sealed class RoundCoordinator
         foreach (var (id, entry) in board)
         {
             if (entry.Assessment.Category == TriageCategory.None || Entity.FindEntityByID((ushort)id) is not Character { IsDead: false, Removed: false } patient) continue;
+            if (NtcsLogistics.Donors.InHands.Contains(patient)) continue;   // hopeless, on his way to the surgery as a donor
             var player = IsRealPlayer(patient, now);
             var owner = Ownership.OwnerOf(id);
             var session = owner is { } o && sessions.TryGetValue(new AssignmentKey(o, id), out var s) && s.Outcome is null ? s : null;

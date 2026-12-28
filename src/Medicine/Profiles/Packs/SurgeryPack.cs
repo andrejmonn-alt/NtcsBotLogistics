@@ -113,6 +113,12 @@ public sealed class SurgeryPack : IProtocolPack
         // infects and brings sepsis fast. Antibiotic glue takes it down 15 at a time (HemorrhagePack); in surgery the elastic bandage
         // (plastiseal) on the retracted skin replaces the skin and removes the whole burn — the steam-scalded mechanics of Legat-3 died untreated.
         new("third_degree_burn", Tier.O, Limbs, [NtIds.Burn], (ctx, site) => ThirdDegree(ctx.Patient, site) ? Necrosis : 0),
+        // NTCS Bot Logistics — a dead organ. From 99 Neurotrauma holds it at 100 for good: a dead heart stops within seconds of every shock,
+        // dead lungs never breathe; a dead liver or kidneys poison the brain slowly. Only a donor's organ helps.
+        new("dead_heart", Tier.C, [BodySite.Torso], ["heartdamage"], (ctx, _) => ctx.Patient.Max("heartdamage") >= DeadOrgan ? LethalBleed : 0),
+        new("dead_lungs", Tier.R, [BodySite.Torso], ["lungdamage"], (ctx, _) => ctx.Patient.Max("lungdamage") >= DeadOrgan ? LethalBleed : 0),
+        new("dead_liver", Tier.O, [BodySite.Torso], ["liverdamage"], (ctx, _) => ctx.Patient.Max("liverdamage") >= DeadOrgan ? Necrosis : 0),
+        new("dead_kidneys", Tier.O, [BodySite.Torso], ["kidneydamage"], (ctx, _) => ctx.Patient.Max("kidneydamage") >= DeadOrgan ? Necrosis : 0),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
             Opened(ctx.Patient, site) && !All.Any(p => p.Indicated(ctx.Patient, site)) ? AbandonedIncision : 0),
@@ -260,6 +266,10 @@ public sealed class SurgeryPack : IProtocolPack
             Id = "drain_chest", Treats = ["drainage_needed"], Site = f => f.Site, LifeSaving = true, Indicated = At(BodySite.Torso, NeedsDrain), Open = Opened,
             Steps = [.. Opening, Drain, Suture], RequiredAfflictionIds = [NtIds.NeedleCatheter, NtIds.Pneumothorax, NtIds.Tamponade, .. Stages],
         },
+        Transplant("heart", "dead_heart", vital: true),
+        Transplant("lungs", "dead_lungs", vital: true),
+        Transplant("liver", "dead_liver", vital: false),
+        Transplant("kidney", "dead_kidneys", vital: false),
         ReplaceLimb(BodySite.RightArm, "rarm", "rarmp"),
         ReplaceLimb(BodySite.LeftArm, "larm", "larmp"),
         ReplaceLimb(BodySite.RightLeg, "rleg", "rlegp"),
@@ -286,6 +296,40 @@ public sealed class SurgeryPack : IProtocolPack
             Steps = [Suture], RequiredAfflictionIds = Stages,
         },
     ];
+
+    /// <summary>From here Neurotrauma holds an organ at 100: it does not heal any more.</summary>
+    private const float DeadOrgan = 99;
+
+    // Neurotrauma: the scalpel's organ cut on the retracted torso frees the organ («removed» for a dead one, «swap» for one still living),
+    // the transplant takes its place, the suture closes. The cut is a mode of the scalpel, no item of its own: the scalpel stands beside it.
+    private static ProcedureDef Transplant(string organ, string treats, bool vital)
+    {
+        var (id, cut) = organ switch { "lungs" => ("lung", "organscalpel_lungs"), "kidney" => ("kidney", "organscalpel_kidneys"), _ => (organ, "organscalpel_" + organ) };
+        string damage = id + "damage", removed = id + "removed", swap = id + "swap";
+        bool Dead(PatientSnapshot p) => p.Max(damage) >= DeadOrgan;
+        bool Free(PatientSnapshot p) => p.Max(removed) >= 1 || p.Max(swap) >= 1;
+        return new ProcedureDef
+        {
+            Id = "transplant_" + organ, Treats = [treats], Site = f => f.Site, LifeSaving = vital, ReplacesVitalOrgan = vital, Irreversible = true,
+            Indicated = At(BodySite.Torso, Dead), Open = Opened,
+            Steps =
+            [
+                .. Opening,
+                new ProcedureStep
+                {
+                    Id = "cut_" + organ, Action = StepAction.KitTool, Tools = [cut, NtIds.AdvScalpel], RequiredSkill = 40, FailureHarm = 0.2f,
+                    Done = (p, _) => Free(p), Ready = Retracted, ShockSeconds = ConsumableShock,
+                },
+                new ProcedureStep
+                {
+                    Id = "implant_" + organ, Action = StepAction.Item, Tools = [id + "transplant_q1"], RequiredSkill = 40, FailureHarm = 0.1f,
+                    Done = (p, _) => !Dead(p), Ready = (p, s) => Retracted(p, s) && Free(p), ShockSeconds = ConsumableShock,
+                },
+                Suture,
+            ],
+            RequiredAfflictionIds = [damage, removed, swap, .. Stages],
+        };
+    }
 
     /// <summary>Open → suture with the retracted skin mature, which repairs and closes.</summary>
     private static ProcedureDef Repair(string id, string treats, Func<PatientSnapshot, BodySite, bool> indicated, string[] afflictions, bool lifeSaving) => new()

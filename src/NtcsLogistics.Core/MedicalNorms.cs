@@ -63,6 +63,8 @@ public static class LegatNorms
         ["autocpr"] = 3,              // autopulse: one in each room
         ["defibrillator"] = 3,
         ["bodybag"] = 6,
+        ["stasisbag"] = 1,            // the hopeless, till the surgeon takes the organs
+        ["organtoolbox"] = 1,         // refrigerated container for them
         // the batteries (defibrillators, AEDs, autopulses — about 8 minutes of autopulse per cell)
         ["batterycell"] = 30,
         ["fulguriumbatterycell"] = 10,

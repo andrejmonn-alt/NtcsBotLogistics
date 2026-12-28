@@ -150,6 +150,8 @@ internal static class MedicTeam
     /// <summary>What the patient needs first: the heart or the breath at stake — the reanimator; a life-saving operation — the surgeon; else the traumatologist.</summary>
     internal static MedicRole NeedOf(Assessment assessment, Catalog catalog)
     {
+        // A dead heart is stopped, and no shock keeps it going: with a donor's aboard, it is the surgeon's from the start.
+        if (assessment.Findings.Any(f => NtcsLogistics.Donors.CanReplace(f.ConditionId))) return MedicRole.Surgeon;
         if (assessment.Findings.Any(f => f.Threat >= TreatmentSelector.ImmediateThreat && ResusConditions.Contains(f.ConditionId))) return MedicRole.Resus;
         if (assessment.Findings.Any(f => catalog.Procedures.Any(p => p.LifeSaving && p.Treats.Contains(f.ConditionId)))) return MedicRole.Surgeon;
         if (assessment.Findings.Any(f => ResusConditions.Contains(f.ConditionId) && f.Threat >= 0.3f)) return MedicRole.Resus;
@@ -279,6 +281,9 @@ internal static class MedicTeam
 
     /// <summary>The reanimation by name (the Legat's «Реанимация»), or <c>null</c>.</summary>
     internal static Hull? ResusRoomOf(Submarine sub) => Named(sub, ResusRoom);
+
+    /// <summary>The surgery by name, or <c>null</c>.</summary>
+    internal static Hull? SurgeryRoomOf(Submarine sub) => Named(sub, SurgeryRoom);
 
     /// <summary>One of the medical department's rooms by name (reanimation, surgery, trauma).</summary>
     internal static bool IsMedicalRoom(Hull? hull) => hull?.Submarine is { } sub && (hull == Named(sub, ResusRoom) || hull == Named(sub, SurgeryRoom) || hull == Named(sub, TraumaRoom));

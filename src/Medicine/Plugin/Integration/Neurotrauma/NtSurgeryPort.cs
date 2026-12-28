@@ -107,7 +107,9 @@ internal sealed class NtSurgeryPort
             : limb is null ? "limb absent"
             // The kit, or the tool itself in hand or pockets (NT's routine is the same; a loose scalpel works like the kit's button).
             : surgeon.Inventory?.FindItemByIdentifier(KitId.ToIdentifier(), recursive: true) is null
-              && surgeon.Inventory?.FindItemByIdentifier(toolId.ToIdentifier(), recursive: true) is null ? "no surgical kit"
+              && surgeon.Inventory?.FindItemByIdentifier(toolId.ToIdentifier(), recursive: true) is null
+              // The organ cuts are modes of the scalpel, not items of their own.
+              && !(toolId.StartsWith("organscalpel", StringComparison.Ordinal) && surgeon.Inventory?.FindItemByIdentifier(ProbeTool.ToIdentifier(), recursive: true) is not null) ? "no surgical kit"
             : patient != surgeon && !surgeon.CanInteractWith(patient, Reach) ? "out of reach"
             : lastUse.TryGetValue(surgeon.ID, out var last) && now < last + MinIntervalSeconds ? TooSoon
             : null;

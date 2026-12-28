@@ -52,6 +52,8 @@ internal sealed class Logistics
 
     internal OutpostVisit Visit { get; }
 
+    internal void Tell(string line, Color color) => print(line, color);
+
     internal bool Enabled { get; set; } = true;
 
     /// <summary>Trading and blood donation happen once per stop at an outpost (= once per round).</summary>
@@ -71,6 +73,7 @@ internal sealed class Logistics
         WarmersObjective.Failed.Clear();
         UniformObjective.Done.Clear();
         AutoPulse.Reset();
+        Donors.Reset();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();
@@ -143,6 +146,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); Barter.Update(print); Perf.Stop("мена", t); }
         { var t = Perf.Start(); Ledger.Update(deltaTime); Perf.Stop("учёт", t); }
         AutoPulse.Update(deltaTime, print);
+        Donors.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
         BotWipe.Update(deltaTime, print);
@@ -335,7 +339,7 @@ internal sealed class Logistics
         var handsBusy = medic.HeldItems.Any(i => Medical(i));
         if (!handsBusy && NtcsBotAi.ItemFinder.FreeSlots(medic) > NtcsBotAi.ItemFinder.ReservedSlots) return [];
         return inv.AllItems.Distinct()
-            .Where(i => !i.Removed && i.ParentInventory == inv && Medical(i) && !i.HasTag("identitycard".ToIdentifier())
+            .Where(i => !i.Removed && i.ParentInventory == inv && Medical(i) && Donors.OriginOf(i) is null && !i.HasTag("identitycard".ToIdentifier())
                 && !(medic.HasEquippedItem(i) && !medic.HeldItems.Contains(i)))
             .ToList();
     }

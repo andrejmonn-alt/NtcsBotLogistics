@@ -101,7 +101,7 @@ internal sealed class SurgeryStep : IStepHandler
         }
 
         // Immediate threat unrelated to the surgery (e.g. arrest): first aid and return; the lock persists.
-        if (ctx.Now >= state.NextFirstAidCheck)
+        if (ctx.Now >= state.NextFirstAidCheck && !procedure.ReplacesVitalOrgan)
         {
             state.NextFirstAidCheck = ctx.Now + FirstAidCheckSeconds;
             if (AcquireStep.Select(ctx).Chosen is { } urgent && urgent.Finding.Threat >= TreatmentSelector.ImmediateThreat)
@@ -233,7 +233,7 @@ internal sealed class SurgeryStep : IStepHandler
         var needed = procedure.Steps.Where(s => s.Action == StepAction.Item).Select(s => s.Tools)
             .Concat(procedure.Steps.Where(s => s.Content is { Length: > 0 }).Select(s => s.Content!)).ToList();
         // The kit, or else each of its tools the procedure needs (loose scalpel, hemostat, retractors…): one trip picks up what is there.
-        needed.InsertRange(0, procedure.Steps.Where(s => s.Action == StepAction.KitTool).Select(s => s.Tools[0]).Distinct()
+        needed.InsertRange(0, procedure.Steps.Where(s => s.Action == StepAction.KitTool).Select(s => s.Tools[^1]).Distinct()
             .Select(tool => new[] { profile.KitItemId, tool }));
         if (state.NeedsPropofol) needed.Add([profile.AnestheticItemId]);
         if (state.NeedsAnalgesia) needed.Add([profile.AnalgesicItemId]);
@@ -309,7 +309,7 @@ internal sealed class SurgeryStep : IStepHandler
     private static StepResult Act(StepContext ctx, SurgeryState state, ProcedureDef procedure, ISurgeryProfile profile, ProcedureStep step, PatientSnapshot patient)
     {
         Item? item = null;
-        var supply = step.Action == StepAction.KitTool ? Obtain(ctx, state, [profile.KitItemId, step.Tools[0]], null, out _) : Obtain(ctx, state, step.Tools, null, out item);
+        var supply = step.Action == StepAction.KitTool ? Obtain(ctx, state, [profile.KitItemId, step.Tools[^1]], null, out _) : Obtain(ctx, state, step.Tools, null, out item);
         if (supply == Supply.Fetching) return StepResult.Running();
         if (supply == Supply.Missing)
         {
@@ -332,7 +332,13 @@ internal sealed class SurgeryStep : IStepHandler
                 return Failed(ctx, state, step.Id, refusal ?? "refused") ?? StepResult.Running();
             }
         }
-        else TreatProbe.Apply(item!, ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, state.Site), ctx.Round, $"surgery, {step.Id} on {state.Site}");
+        else
+        {
+            var (origin, organ) = (NtcsLogistics.Donors.OriginOf(item!), item!.Prefab.Identifier.Value);
+            TreatProbe.Apply(item!, ctx.Medic, ctx.Patient, LimbMap.FindLimb(ctx.Patient, state.Site), ctx.Round, $"surgery, {step.Id} on {state.Site}");
+            // It took when the organ in him is a good one now (Neurotrauma may reject it on the spot).
+            if (origin is not null && !procedure.Indicated(PatientReader.Read(ctx.Patient, ctx.Now), state.Site)) NtcsLogistics.Donors.Took(origin, organ, ctx.Patient, ctx.Medic);
+        }
 
         if (!state.Acted) Speech.Operating(ctx.Medic, ctx.Patient, state.Closing is null ? procedure.Id : CloseSpeechId);
         state.Acted = true;
@@ -434,6 +440,7 @@ internal sealed class SurgeryStep : IStepHandler
         {
             if (Carried(ctx.Medic, ids) is not null) continue;
             var extra = shelf.AllItems.FirstOrDefault(i => ids.Contains(i.Prefab.Identifier.Value)
+                && (!NtcsLogistics.Donors.IsOrgan(i.Prefab.Identifier.Value) || NtcsLogistics.Donors.Usable(i))
                 && ItemFinder.IsSafeToTake(ctx.Medic, i, ctx.Round, ctx.Session.Key, ctx.Now, requireReach: true));
             if (extra is not null && ItemFinder.StoreItem(ctx.Medic, extra))
                 ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"took along: {extra.Name}");
@@ -442,7 +449,8 @@ internal sealed class SurgeryStep : IStepHandler
 
     private static Item? Carried(Character medic, string[] ids) =>
         medic.Inventory.AllItems.SelectMany(i => i.ContainedItems.Prepend(i))
-            .FirstOrDefault(i => !i.Removed && i.Condition > 0 && ids.Contains(i.Prefab.Identifier.Value));
+            .FirstOrDefault(i => !i.Removed && i.Condition > 0 && ids.Contains(i.Prefab.Identifier.Value)
+                && (!NtcsLogistics.Donors.IsOrgan(i.Prefab.Identifier.Value) || NtcsLogistics.Donors.Usable(i, medic)));
 
     private static StepResult? Approach(StepContext ctx)
     {

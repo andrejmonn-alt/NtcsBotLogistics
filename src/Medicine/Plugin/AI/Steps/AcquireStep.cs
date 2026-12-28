@@ -151,14 +151,15 @@ internal sealed class AcquireStep : IStepHandler
         planned = session.Surgery is not null;
         if (firstAid.Chosen is { Finding.Threat: >= TreatmentSelector.ImmediateThreat }) session.LastImmediate = ctx.Now;
         if (session.Surgery is { } ongoing)
-            return firstAid.Chosen is { Finding.Threat: >= TreatmentSelector.ImmediateThreat } ? null
+            return firstAid.Chosen is { Finding.Threat: >= TreatmentSelector.ImmediateThreat }
+                    && ctx.Round.ActiveCatalog.FindProcedure(ongoing.ProcedureId)?.ReplacesVitalOrgan != true ? null
                 : StepResult.Advance(SessionStep.Surgery, $"resumes surgery: {ongoing.ProcedureId}");
         // NTCS Bot Logistics: a medic who is not the team's surgeon hands an operation over to the surgeon when one is free, and stays on
         // for his own trade (dispatch makes him an assistant).
         if (!MedicTeam.Has(ctx.Medic.ID, MedicRole.Surgeon) && DutyReader.IsMedicByJob(ctx.Medic) && ctx.Round.AssessmentOf(ctx.Patient.ID) is { } needs
             && needs.Findings.Any(f => ctx.Round.ActiveCatalog.Procedures.Any(p => p.LifeSaving && p.Treats.Contains(f.ConditionId)))
             && MedicTeam.FreeSurgeon(ctx.Medic, ctx.Patient, ctx.Round) is { } freeSurgeon
-            && firstAid.Chosen is not { Finding.Threat: >= TreatmentSelector.ImmediateThreat })
+            && (firstAid.Chosen is not { Finding.Threat: >= TreatmentSelector.ImmediateThreat } || needs.Findings.Any(f => NtcsLogistics.Donors.CanReplace(f.ConditionId))))
         {
             ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, 45);
             NtcsLogistics.Ustav.Report(ctx.Medic, $"{freeSurgeon.Name}, тут операция — пациент {ctx.Patient.Name}. Передаю тебе, держу своё.",
@@ -259,6 +260,10 @@ internal sealed class AcquireStep : IStepHandler
         "osteosynthesis" => "остеосинтез",
         "spinal_implant" => "спинной мозг",
         "drain_chest" => "дренаж груди",
+        "transplant_heart" => "пересадка сердца",
+        "transplant_lungs" => "пересадка лёгких",
+        "transplant_liver" => "пересадка печени",
+        "transplant_kidney" => "пересадка почки",
         "amputation" => "ампутация",
         "close_incision" => "зашить разрез",
         "cavity_wash" => "промывание брюшной полости",

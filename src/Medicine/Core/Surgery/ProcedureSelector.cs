@@ -65,6 +65,7 @@ public static class ProcedureSelector
     /// </summary>
     public static bool ShouldOperateNow(Assessment a, Selection firstAid, ProcedureChoice choice)
     {
+        if (choice.Procedure.ReplacesVitalOrgan) return true;
         if (firstAid.Waiting) return false;
         // Closing an open patient is quick and does not wait for the patient to stabilize.
         if (choice.Procedure.LifeSaving || choice.CloseOnly) return firstAid.Chosen is not { } urgent || urgent.Finding.Threat < choice.Finding.Threat;

@@ -60,6 +60,12 @@ public sealed record ProcedureDef
     /// <summary>Life-saving: goes in immediately and accepts a conscious patient with analgesia only if it is short.</summary>
     public bool LifeSaving { get; init; }
 
+    /// <summary>
+    /// Replaces the organ whose failure stops the heart or the breath: goes ahead of first aid and is not broken off for it — while the
+    /// dead organ is in him, every resuscitation is undone within seconds.
+    /// </summary>
+    public bool ReplacesVitalOrgan { get; init; }
+
     /// <summary>Amputation, transplant.</summary>
     public bool Irreversible { get; init; }
 
