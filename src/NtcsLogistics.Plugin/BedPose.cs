@@ -63,6 +63,7 @@ internal static class BedPose
         if (__instance.AllowPuttingInOtherCharacters && __instance.Item.Prefab.Identifier == "opdeco_hospitalbed")
             __instance.ForceUserToStayAttached = user is null || Down(user);
         if (user is null or { Removed: true }) { occupied.Remove(__instance); return; }
+        if (Down(user) && Beds.Throw(__instance, user)) { occupied.Remove(__instance); return; }
         occupied.Add(__instance);
         held = user;
         var middle = __instance.Item.SimPosition;

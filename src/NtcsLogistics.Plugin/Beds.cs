@@ -63,7 +63,7 @@ internal static class Beds
     }
 
     /// <summary>A free bed (or operating table) in this room: nobody lying in it.</summary>
-    internal static Item? FreeIn(Hull? hull) => hull is null ? null : Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == hull && IsBed(i)
+    internal static Item? FreeIn(Hull? hull) => hull is null || Heel(hull.Submarine) > StaysOnAt ? null : Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == hull && IsBed(i)
         && i.Condition > 0 && i.GetComponent<Controller>() is { User: null, AllowPuttingInOtherCharacters: true });
 
     /// <summary>
@@ -110,6 +110,32 @@ internal static class Beds
 
     private static readonly System.Reflection.MethodInfo? SetUser = HarmonyLib.AccessTools.PropertySetter(typeof(Controller), nameof(Controller.User));
     private static readonly System.Reflection.MethodInfo? CancelUsing = HarmonyLib.AccessTools.Method(typeof(Controller), "CancelUsing", new[] { typeof(Character) });
+
+    /// <summary>From this heel a man who cannot hold on slides off; nobody is laid in bed again till it is under <see cref="StaysOnAt"/>.</summary>
+    private const float ThrownAt = 30, StaysOnAt = 25;
+
+    /// <summary>How far the submarine heels over, degrees (0 in the plain game; the SubmarineTilt mod turns the hull itself).</summary>
+    internal static float Heel(Submarine? sub) => sub?.PhysicsBody is { } body ? Math.Abs(MathHelper.ToDegrees(MathHelper.WrapAngle(body.Rotation))) : 0;
+
+    internal static bool TooSteep(Submarine? sub) => Heel(sub) > StaysOnAt;
+
+    /// <summary>
+    /// The heel throws the helpless off the bed: onto the deck or the wall below, inside the submarine. Those awake the SubmarineTilt mod
+    /// throws off itself; the unconscious it does not see in a bed at all.
+    /// </summary>
+    internal static bool Throw(Controller bed, Character patient)
+    {
+        if (GameMain.NetworkMember is { IsClient: true } || patient.Submarine is not { PhysicsBody: { } hull } sub || Heel(sub) < ThrownAt) return false;
+        CancelUsing?.Invoke(bed, [patient]);
+        SetUser?.Invoke(bed, [null]);
+        // Down, as the submarine's own coordinates have it.
+        var slide = new Vector2(-MathF.Sin(hull.Rotation), -MathF.Cos(hull.Rotation)) * 1.8f;
+        patient.AnimController.Collider.LinearVelocity += slide;
+        foreach (var limb in patient.AnimController.Limbs)
+            if (!limb.IsSevered && !limb.Removed && limb.body is { } body) body.LinearVelocity += slide;
+        Rkkf.Log($"койка: {patient.Name} сброшен креном {Heel(sub):0}°", null);
+        return true;
+    }
 
     /// <summary>Takes a patient off his bed to carry him elsewhere (a fire, the surgery) or to pump his heart on the floor; the bed is free at once.</summary>
     internal static void Release(Character patient)

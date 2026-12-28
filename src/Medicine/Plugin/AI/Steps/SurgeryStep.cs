@@ -154,7 +154,7 @@ internal sealed class SurgeryStep : IStepHandler
         // the trauma room): a busy table does not leave the patient on the floor.
         var surgeryRoom = MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round);
         int Rank(Item i) => i.HasTag("operatingtable".ToIdentifier()) ? 0 : i.CurrentHull == surgeryRoom ? 1 : 2;
-        var table = patient.Submarine is not { } sub ? null : Item.ItemList
+        var table = patient.Submarine is not { } sub || NtcsLogistics.Beds.TooSteep(sub) ? null : Item.ItemList
             .Where(i => i.Submarine == sub && (i.HasTag("operatingtable".ToIdentifier())
                     || NtcsLogistics.Beds.IsBed(i) && (i.CurrentHull == surgeryRoom || MedicTeam.IsMedicalRoom(i.CurrentHull))) && i.Condition > 0
                 && i.GetComponent<Barotrauma.Items.Components.Controller>() is { } c && (c.User is null || c.User == patient))
