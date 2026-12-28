@@ -106,6 +106,7 @@ public static class NtIds
     public const string Drainage = "drainage";
     public const string SurgeryKit = "surgerykit";
     public const string Propofol = "propofol";
+    public const string Antiparalysis = "antiparalysis";
 
     /// <summary>Tools that reduce a dislocation.</summary>
     public static readonly string[] Wrenches = ["wrench", "heavywrench", "wrenchhardened", "repairpack"];

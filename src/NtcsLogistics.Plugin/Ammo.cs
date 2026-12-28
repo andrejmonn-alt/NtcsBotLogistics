@@ -64,6 +64,16 @@ internal static class Ammo
         && !i.OrderedToBeIgnored && i.Submarine == sub && i != loader.Item && loader.CanBeContained(i) && !Blasts.Nuclear(i.Prefab) && !InLoader(i)
         && i.GetRootInventoryOwner() is not Character);
 
+    /// <summary>A gun with every loader of it empty and nothing aboard the bots may put in.</summary>
+    internal static bool NothingFor(Item gun, Submarine sub)
+    {
+        var loaders = gun.linkedTo.OfType<Item>().Concat(Item.ItemList.Where(i => i.linkedTo.Contains(gun))).Distinct()
+            .Where(i => LoaderTags.Any(i.HasTag)).Select(i => i.GetComponent<ItemContainer>()).OfType<ItemContainer>().ToList();
+        return loaders.Count > 0 && loaders.All(l => Empty(l) && !RoundsFor(l, sub).Any()
+            // One in somebody's hands is on its way here.
+            && !SubCache.GetOurBots().Any(b => b.Inventory?.AllItems.Any(i => l.CanBeContained(i) && !Blasts.Nuclear(i.Prefab)) == true));
+    }
+
     /// <summary>Another man is already on his way to this very box.</summary>
     internal static bool Claimed(Item i, ReloadObjective me) => loading.Values.Any(o => o != me && !o.Abandon && !o.IsCompleted && o.Round == i);
 

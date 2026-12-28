@@ -18,6 +18,7 @@ public static class MedicalNorms
         ["streptokinase"] = 2,    // heart attack
         // equipment the medic keeps (Neurotrauma; skipped where the game has no such item)
         ["surgerykit"] = 1,      // surgery kit
+        ["antiparalysis"] = 4,   // wakes the operated: under the anaesthesia the heart stops
         ["antisepticspray"] = 1, // antiseptic sprayer (loaded with saline: washes the abdominal cavity)
         ["bloodanalyzer"] = 1,   // blood analyzer: blood types of the crew
         ["bodybag"] = 2,         // body bags for the dead
@@ -52,6 +53,7 @@ public static class LegatNorms
         ["streptokinase"] = 6,
         ["adrenaline"] = 15,
         ["propofol"] = 8,             // the surgeon's anaesthesia
+        ["antiparalysis"] = 8,        // wakes them after it: under it the heart stops
         ["mannitol"] = 8,             // the reanimator's (brain swelling)
         ["needle"] = 10,              // decompression of the chest
         ["drainage"] = 6,

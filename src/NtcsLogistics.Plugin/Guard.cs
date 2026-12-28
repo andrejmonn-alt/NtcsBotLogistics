@@ -41,6 +41,7 @@ internal static class Guard
         nuked.Clear();
         cleaned = null;
         capTried.Clear();
+        armed.Clear();
         OfficerArms.Reset();
     }
 
@@ -115,7 +116,8 @@ internal static class Guard
         // tubes closed whenever anything was within 50 m he was called off to other guns, and in ten minutes they were open for 37 s, not one
         // shot. Whether to fire is decided at every shot (FarFire).
         foreach (var tube in depth) Close(tube, true);
-        foreach (var tube in tubes) Close(tube, false);
+        // Nothing the bots may load it with: closed till there is. The gunner stood there the whole voyage, «заряжаю» and «не удалось» every 20 s.
+        foreach (var tube in tubes) Close(tube, Ammo.NothingFor(tube, sub));
     }
 
     private static void Close(Item tube, bool close)
@@ -282,7 +284,7 @@ internal static class Guard
         var repairing = bots.Where(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is AIObjectiveRepairItem))
             .SelectMany(b => ((HumanAIController)b.AIController).ObjectiveManager.Objectives.OfType<AIObjectiveRepairItem>().Select(r => r.Item)).ToHashSet();
         var caps = Item.ItemList.Where(i => i.Submarine == sub && !i.Removed && i.Prefab.Identifier.Value.Contains("supercapacitor")
-                && i.GetComponent<PowerContainer>() is not null && i.ConditionPercentage < 70 && !repairing.Contains(i))
+                && i.GetComponent<PowerContainer>() is not null && i.Repairables.Any(r => r.IsBelowRepairThreshold) && !repairing.Contains(i))
             .OrderBy(i => i.ConditionPercentage).ToList();
         // Only the guard (or anyone off the guns where there is no guard) — not the hydrophone operator at his sonar.
         foreach (var bot in bots.Where(b => !gunners.Contains(b) && !Engaged(b) && SecurityTeam.Of(b) != SbRole.Hydro
@@ -324,11 +326,16 @@ internal static class Guard
         if (bot.HeldItems.Any()) return;   // a tool in his hands: he is working
         var gun = Guns.Select(id => inv.FindItem(i => i.Prefab.Identifier == id, recursive: true)).FirstOrDefault(i => i is not null);
         if (gun is null) return;
+        // Put away again the moment he took it (his task keeps the hands free): not every three seconds, 1200 times a voyage.
+        var now = Timing.TotalTime;
+        if (armed.TryGetValue(bot.ID, out var at) && now - at is >= 0 and < 30) return;
+        armed[bot.ID] = now;
         if (!inv.TryPutItem(gun, bot, new List<InvSlotType> { InvSlotType.RightHand | InvSlotType.LeftHand }))
             inv.TryPutItem(gun, bot, new List<InvSlotType> { InvSlotType.RightHand });
     }
 
     private static readonly HashSet<ushort> stowed = new();
+    private static readonly Dictionary<ushort, double> armed = new();
 
     /// <summary>Into a cabinet in his room or the nearest one aboard; with none, it stays with him.</summary>
     internal static void Stow(Character bot, Item baton)

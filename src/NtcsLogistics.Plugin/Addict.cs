@@ -195,6 +195,9 @@ internal static class Addict
 
     internal static void Patch()
     {
+        NtcsBotAi.Core.OpiateFear.KeptAsleep = id => Entity.FindEntityByID((ushort)id) is Character c && (Sobering.IsHeld(c) || Sleep.IsAsleep(c)
+            || Prisoners.Is(c) || Sobering.BeingArrested(c)
+            || Character.CharacterList.Any(m => m.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is HarvestObjective h && h.Donor == c)));
         NtcsBotAi.Core.OpiateFear.Refuses = id => Entity.FindEntityByID((ushort)id) is Character c && Refuses(c);
         try
         {
@@ -211,6 +214,7 @@ internal static class Addict
     internal static void Unpatch()
     {
         NtcsBotAi.Core.OpiateFear.Refuses = _ => false;
+        NtcsBotAi.Core.OpiateFear.KeptAsleep = _ => false;
         try { harmony?.UnpatchSelf(); } catch { /* closing */ }
         harmony = null;
     }

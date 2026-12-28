@@ -180,6 +180,7 @@ internal static class FarFire
 
     private static void Tell(Item gun, Character who, string why)
     {
+        if (why == "цели нет") return;   // the usual thing, not news: a line every half a minute
         if (told.TryGetValue(gun.ID, out var at) && Timing.TotalTime - at is >= 0 and <= 30) return;
         told[gun.ID] = Timing.TotalTime;
         Rkkf.Log($"СБ: {who.Name} не стреляет из «{gun.Name}» — {why}", null);

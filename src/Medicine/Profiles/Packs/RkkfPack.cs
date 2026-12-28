@@ -23,7 +23,15 @@ public sealed class RkkfPack : IProtocolPack
                 && ctx.Patient.Body(NtIds.BloodPressure) > PressureFrom && ctx.Patient.Body(NtIds.CardiacArrest) < 0.1f
                 && ctx.Patient.Body(AfMannitol) <= 0.5f
                     ? Math.Clamp(n / 200, 0.3f, 0.7f) : 0),
+        // The anaesthesia outlives the operation by some four minutes, and all that time Neurotrauma deals its side effects at random, a
+        // fibrillation of up to 35 among them. Of 13 hearts that stopped in the campaign of 28 Dec twelve did so one to five minutes after
+        // the propofol, sewn up and left lying alone. Under 10 it is only beginning; an open site is still being worked on.
+        new("anesthesia_left", Tier.C, [BodySite.Body], [NtIds.Anesthesia, .. OpenSite],
+            (ctx, _) => ctx.Patient.Body(NtIds.Anesthesia) >= 10 && !OpenSite.Any(id => ctx.Patient.Max(id) > 0)
+                && ctx.Patient.Max("stasis") <= 0 && !OpiateFear.KeptAsleep(ctx.Patient.PatientId) ? 0.35f : 0),
     ];
+
+    private static readonly string[] OpenSite = ["surgeryincision", "retractedskin", "clampedbleeding", "drilledbones"];
 
     public IReadOnlyList<InterventionDef> Interventions { get; } =
     [
@@ -35,6 +43,14 @@ public sealed class RkkfPack : IProtocolPack
             Blocker = ctx => ctx.Patient.Body(AfMannitol) > 0.5f ? "mannitol still acting"
                 : ctx.Patient.Body(NtIds.BloodPressure) <= PressureFrom ? "blood pressure too low for mannitol" : null,
             Evidence = e => e.After.Body(AfMannitol) > e.Before.Body(AfMannitol) ? ExecutionSignal.Triggered : ExecutionSignal.None,
+        },
+        new()
+        {
+            // Anaparalyzant takes 200 off the anaesthesia at once (medical 64 and up), or 180 over a minute.
+            Id = "wake_up", Treats = ["anesthesia_left"], ItemIds = [NtIds.Antiparalysis], Supply = SupplyClass.Standard,
+            Formula = SkillFormula.None, RequiredSkill = 0, Benefit = 0.9f, FailureHarm = 0, ApplySeconds = 2, RedoseSeconds = 75,
+            RequiredAfflictionIds = [NtIds.Anesthesia], UsesProfileHandler = true,
+            Evidence = e => e.After.Body(NtIds.Anesthesia) < e.Before.Body(NtIds.Anesthesia) ? ExecutionSignal.Triggered : ExecutionSignal.None,
         },
     ];
 }

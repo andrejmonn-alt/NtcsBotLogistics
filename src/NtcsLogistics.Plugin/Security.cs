@@ -619,9 +619,10 @@ internal static class Security
             var loader = kind.First();
             var want = Math.Max(RoundsPerTurret, 2 * kind.Count());
             var loaderItems = kind.Select(k => k.Item).ToHashSet();
-            var have = Item.ItemList.Count(i => i.Condition > 1 && !loaderItems.Contains(i) && loader.CanBeContained(i.Prefab) && Shop.Aboard(i, sub));
+            // Nuclear ones do not count: the bots may not load them. Five in the rack passed for a full stock, and the tubes stood empty.
+            var have = Item.ItemList.Count(i => i.Condition > 1 && !loaderItems.Contains(i) && !Blasts.Nuclear(i.Prefab) && loader.CanBeContained(i.Prefab) && Shop.Aboard(i, sub));
             if (have >= want) { yield return $"стоянка, боеприпасы: «{loader.Item.Name}» — {have} из {want}, хватает"; continue; }
-            var bought = Shop.Buy(campaign, p => loader.CanBeContained(p), want - have, urgent: have == 0,
+            var bought = Shop.Buy(campaign, p => loader.CanBeContained(p) && !Blasts.Nuclear(p), want - have, urgent: have == 0,
                 p => Entity.Spawner?.AddItemToSpawnQueue(p, loader.Item.WorldPosition, onSpawned: Census.MarkOwned), u => Defense.Spendable(campaign, u), m => Defense.Take(campaign, m));
             if (bought is null) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» ({have} из {want}) на станции ничего нет";
             else if (bought.Value.Count == 0) yield return $"стоянка, боеприпасы: для «{loader.Item.Name}» нужно ещё {want - have}, но в Фонде обороны не хватает ({Defense.Fund} мк)";

@@ -30,6 +30,7 @@ internal static class MissionKit
         ("tweezers", 1),         // crush injury and foreign bodies
         ("gelipack", 2),         // ice for a heavy bruise
         ("ointment", 3),
+        ("antiparalysis", 6),    // wakes the operated: the anaesthesia left in them stops the heart
         ("suture", 10),          // stitches: the medic stood at the navigator twelve times with "no item" — none on board
         ("antisepticspray", 1),  // washes an infected abdominal cavity (loaded with saline) — without it a gut wound ends in sepsis
         ("stasisbag", 2),        // the hopeless wait in it for the surgeon

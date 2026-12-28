@@ -106,12 +106,16 @@ internal static class Ledger
         AttackerOf.Clear();
     }
 
+    /// <summary>The voyage's tasks, kept for the reckoning at its end.</summary>
+    private static List<Mission> tasks = [];
+
     internal static void Update(float deltaTime)
     {
         clock += deltaTime;
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 0.5f;
+        if (GameMain.GameSession?.Missions is { } now && now.Any()) tasks = now.ToList();
         // The bots' recent lines (read by reflection) are polled every 2 s only (tester's fix).
         var pollLines = clock >= nextLinePoll;
         if (pollLines) nextLinePoll = clock + 2.0;
@@ -311,7 +315,10 @@ internal static class Ledger
     internal static string? OnRoundEnded()
     {
         if (GameMain.GameSession is not { Campaign: { } campaign } session || Submarine.MainSub is not { } sub) return null;
-        var reward = session.Missions.Where(m => m.Completed).Sum(m => m.GetReward(sub));
+        // At the end of a voyage the game has cleared its own list by now: nothing was ever put in the fund (28 Dec, 3650 mk of rewards).
+        var done = session.Missions.Any() ? session.Missions.ToList() : tasks;
+        var reward = done.Where(m => m.Completed).Sum(m => m.GetReward(sub));
+        tasks = [];
         var share = (int)Math.Round(reward * MissionShare);
         if (share <= 0) return null;
         var taken = Fines.Collectable(share, campaign.Bank.Balance);

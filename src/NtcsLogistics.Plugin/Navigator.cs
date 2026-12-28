@@ -201,7 +201,7 @@ internal static class Navigator
         if (Timing.TotalTime - statusAt < 30) return;
         statusAt = Timing.TotalTime;
         var at = Character.CharacterList.FirstOrDefault(c => !c.IsDead && c.SelectedItem == steering.Item);
-        if (sub.Velocity.Length() < 0.3f)
+        if (sub.Velocity.Length() < 0.3f && mode is not ("point-hold" or "hold"))
         {
             var engines = SubCache.GetRepairables(sub).Select(r => r.Item).Where(i => !i.Removed && i.Submarine == sub && i.GetComponent<Engine>() is not null)
                 .Select(i => $"«{i.Name}» {i.ConditionPercentage:0}%, питание {(i.GetComponent<Engine>()!.Voltage):0.0}, тяга {i.GetComponent<Engine>()!.Force:0}, вода {i.CurrentHull?.WaterPercentage ?? 0:0}%");

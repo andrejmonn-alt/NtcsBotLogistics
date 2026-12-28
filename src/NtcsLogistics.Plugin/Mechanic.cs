@@ -21,6 +21,28 @@ internal static class Mechanic
     /// left — nobody is sent out on a long swim for them.
     /// </summary>
     internal const float Range = 5000;
+    /// <summary>
+    /// The ore a mission was taken for is fetched from 150 m: the sub cannot always come nearer (the uranium of 28 Dec lay 134 m off, she
+    /// held there for a quarter of an hour, twice, nobody went and the captain gave the task up).
+    /// </summary>
+    internal const float MissionRange = 15000;
+
+    private static List<Vector2> MissionPoints() => (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
+        .Where(m => m.GetType().Name == "MineralMission" && !m.Completed).SelectMany(m => m.SonarLabels.Select(l => l.Position)).ToList();
+
+    private static string whyNot = "";
+    private static double whyNotAt = -1000;
+
+    /// <summary>While a mining task is open and the sub stands at it: once a minute in the log, why nobody goes for the ore.</summary>
+    private static void SayWhyNot(string line)
+    {
+        if (line.Length == 0 || Timing.TotalTime - whyNotAt is >= 0 and < 60 && line == whyNot || Timing.TotalTime - whyNotAt is >= 0 and < 20) return;
+        if (Submarine.MainSub is not { } sub || sub.Velocity.Length() > 1 || MissionPoints() is not { Count: > 0 } points
+            || points.All(p => DistanceToHull(sub, p) > MissionRange + 5000)) return;
+        whyNot = line;
+        whyNotAt = Timing.TotalTime;
+        Log($"добыча по заданию: не идём — {line}", Color.Orange);
+    }
     /// <summary>No going out with a hostile creature in open water within 100 m of the hull or of what he goes for; out there, he flees.</summary>
     internal const float DangerRange = 10000;
     /// <summary>One shut inside another vessel (a wreck, a station) counts only this near: it does not come out to him.</summary>
@@ -89,7 +111,11 @@ internal static class Mechanic
             if (Submarine.MainSub is { } main && Flora.Duty(mechanic, main, print)) continue;
             Duty(mechanic);
             if (TryStartMining(mechanic, force: false, out var line)) print(line, Color.LightBlue);
-            else if (TryStartWreck(mechanic, force: false, out var wreckLine)) print(wreckLine, Color.LightBlue);
+            else
+            {
+                if (mechanic == Bots().FirstOrDefault()) SayWhyNot(line);
+                if (TryStartWreck(mechanic, force: false, out var wreckLine)) print(wreckLine, Color.LightBlue);
+            }
         }
     }
 
@@ -254,10 +280,10 @@ internal static class Mechanic
         // rest milled about at the airlock while the first swam off with them.
         var taken = Taken();
         var minerals = Minerals(sub).Where(m => !taken.Contains(m) && Quiet(m)).Take(MiningObjective.MaxPerTrip).ToList();
-        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет (или рядом с ними монстр)"; return false; }
+        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет (по заданию — {MissionRange / 100:0} м) или рядом с ними монстр"; return false; }
 
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
-        mechanic.Report($"Выхожу за борт за минералами: {minerals.Count} шт. в радиусе {Range / 100:0} м. Шлюз — на выход.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
+        mechanic.Report($"Выхожу за борт за минералами: {minerals.Count} шт., до {minerals.Max(m => DistanceToHull(sub, m.WorldPosition)) / 100:0} м. Шлюз — на выход.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
         line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count})";
         return true;
     }
@@ -385,11 +411,17 @@ internal static class Mechanic
         .ToHashSet();
 
     /// <summary>Minerals lying in the level (not in a submarine, not carried) within range of the hull, nearest first.</summary>
-    internal static IEnumerable<Item> Minerals(Submarine sub) => Item.ItemList
+    internal static IEnumerable<Item> Minerals(Submarine sub)
+    {
+        var wanted = MissionPoints();
+        return Item.ItemList
         .Where(i => !i.Removed && i.Submarine is null && i.ParentInventory is null
             && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value) && !MiningObjective.Unreachable.Contains(i)
-            && DistanceToHull(sub, i.WorldPosition) < Range)
-        .OrderBy(i => DistanceToHull(sub, i.WorldPosition));
+            && DistanceToHull(sub, i.WorldPosition) is var away
+            && (away < Range || away < MissionRange && wanted.Any(p => Vector2.DistanceSquared(p, i.WorldPosition) < 3000f * 3000f)))
+        .OrderBy(i => wanted.Any(p => Vector2.DistanceSquared(p, i.WorldPosition) < 3000f * 3000f) ? 0 : 1)
+        .ThenBy(i => DistanceToHull(sub, i.WorldPosition));
+    }
 
     /// <summary>Distance from a point to the submarine's outer edge (0 inside it).</summary>
     internal static float DistanceToHull(Submarine sub, Vector2 point)

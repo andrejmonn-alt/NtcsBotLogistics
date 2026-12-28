@@ -8,5 +8,8 @@ public static class OpiateFear
 {
     public static Func<int, bool> Refuses = _ => false;
 
+    /// <summary>Put to sleep on purpose (an arrest, a sentence carried out): not to be woken by the medics.</summary>
+    public static Func<int, bool> KeptAsleep = _ => false;
+
     public static bool IsOpiate(string itemId) => itemId is "opium" or "antidama1" or "antidama2";
 }

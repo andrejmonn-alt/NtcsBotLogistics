@@ -59,7 +59,7 @@ internal static class EngineerGear
 
         // 1. Empty tanks back onto the refill shelves.
         var empties = Item.ItemList.Where(i => !i.Removed && i.HasTag(Refillable) && i.ConditionPercentage < 15 && Shop.Aboard(i, sub)
-                && !InGear(i) && !OnRefill(i) && i.GetRootInventoryOwner() is not Character { IsBot: false } && !i.IgnoreByAI(engineer))
+                && !InGear(i) && !OnRefill(i) && !(RefillObjective.Failed.TryGetValue(i.ID, out var no) && now - no is >= 0 and < 180) && i.GetRootInventoryOwner() is not Character { IsBot: false } && !i.IgnoreByAI(engineer))
             .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, engineer.WorldPosition)).Take(4).ToList();
         var moves = new List<(Item, ItemContainer)>();
         foreach (var tank in empties)
@@ -161,6 +161,8 @@ internal sealed class RefillObjective : AIObjective
     private readonly Queue<(Item Tank, ItemContainer To)> moves;
     private AIObjectiveMoveItem? move;
     private float elapsed;
+    /// <summary>Tanks he could not bring: left alone for three minutes (the same two were ordered carried every 20 s, for ten minutes).</summary>
+    internal static readonly Dictionary<ushort, double> Failed = new();
 
     internal RefillObjective(Character character, AIObjectiveManager manager, IEnumerable<(Item, ItemContainer)> moves)
         : base(character, manager, priorityModifier: 1) => this.moves = new Queue<(Item, ItemContainer)>(moves);
@@ -186,7 +188,7 @@ internal sealed class RefillObjective : AIObjective
             constructor: () => new AIObjectiveMoveItem(character, tank, objectiveManager, sourceContainer: tank.ParentInventory?.Owner is Item box ? box.GetComponent<ItemContainer>() : null,
                 targetContainer: to) { Equip = false },
             onCompleted: () => { RemoveSubObjective(ref move); moves.Dequeue(); },
-            onAbandon: () => { RemoveSubObjective(ref move); moves.Dequeue(); });
+            onAbandon: () => { Failed[tank.ID] = Timing.TotalTime; RemoveSubObjective(ref move); moves.Dequeue(); });
     }
 
     public override void Reset()

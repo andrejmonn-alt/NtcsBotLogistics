@@ -273,7 +273,7 @@ internal sealed class FabricateObjective : AIObjective
 
     internal sealed class Strikes
     {
-        private const double Pause = 90;
+        private const double Pause = 240;
         private readonly Dictionary<string, (int Count, double At)> items = new(StringComparer.OrdinalIgnoreCase);
 
         internal void Add(string id) => items[id] = (items.GetValueOrDefault(id).Count + 1, Timing.TotalTime);
