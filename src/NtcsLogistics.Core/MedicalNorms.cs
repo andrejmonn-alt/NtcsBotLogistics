@@ -3,7 +3,7 @@ namespace NtcsLogistics.Core;
 /// <summary>Default target stock of the medical bay, in Neurotrauma CS item identifiers. Will become configurable later.</summary>
 public static class MedicalNorms
 {
-    /// <summary>Sized for a crew of 5 with one medic in Neurotrauma: about two of each life-saving item per person.</summary>
+    /// <summary>What is spent on the wounded goes by the number of people aboard (<see cref="CrewNorms"/>, which stands instead of the numbers here); the rest is the same for any crew.</summary>
     public static readonly StockNorms Default = new(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
         ["tourniquet"] = 10,
@@ -41,23 +41,6 @@ public static class LegatNorms
 {
     public static readonly StockNorms Default = new(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["tourniquet"] = 20,
-        ["antibleeding1"] = 40,       // bandage
-        ["suture"] = 64,
-        ["gypsum"] = 16,
-        ["antidama1"] = 20,           // morphine
-        ["antibloodloss2"] = 30,      // blood pack O−: four gunshot cases took two dozen packs in ten minutes
-        ["ringerssolution"] = 20,
-        ["antibiotics"] = 12,
-        ["antibloodloss1"] = 15,      // saline (cavity wash too)
-        ["streptokinase"] = 6,
-        ["adrenaline"] = 15,
-        ["propofol"] = 8,             // the surgeon's anaesthesia
-        ["antiparalysis"] = 8,        // wakes them after it: under it the heart stops
-        ["mannitol"] = 8,             // the reanimator's (brain swelling)
-        ["needle"] = 10,              // decompression of the chest
-        ["drainage"] = 6,
-        ["antinarc"] = 4,             // naloxone
         // equipment of the department
         ["surgerykit"] = 3,           // one for each medic
         ["antisepticspray"] = 2,

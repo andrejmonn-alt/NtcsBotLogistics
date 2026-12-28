@@ -39,15 +39,17 @@ public sealed record StockPolicy(
     /// <param name="medicines">Every medicine the game has (made in the medical fabricator): each gets at least <see cref="DefaultMinimum"/>.</param>
     /// <param name="explicitMinimums">Higher minimums for the important ones (<see cref="MedicalNorms.Default"/>).</param>
     /// <param name="semiFinished">Extra items to use up beyond the medicines themselves (outputs of medical plants and loot).</param>
+    /// <param name="crew">Minimums by the number of people aboard (<see cref="CrewNorms"/>): they stand instead of the others.</param>
     /// <param name="alwaysSalvage">Loot to deconstruct whenever it is on board.</param>
     public static StockPolicy Build(IEnumerable<string> medicines, IReadOnlyDictionary<string, int> explicitMinimums,
-        IEnumerable<string> semiFinished, IEnumerable<string> alwaysSalvage)
+        IEnumerable<string> semiFinished, IEnumerable<string> alwaysSalvage, IReadOnlyDictionary<string, int>? crew = null)
     {
         var minimums = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var id in medicines) minimums[id] = DefaultMinimum;
         foreach (var (id, n) in explicitMinimums) minimums[id] = Math.Max(n, minimums.GetValueOrDefault(id));
+        foreach (var (id, n) in crew ?? new Dictionary<string, int>()) minimums[id] = n;
 
-        var caps = minimums.ToDictionary(m => m.Key, m => CapFor(m.Value), StringComparer.OrdinalIgnoreCase);
+        var caps = minimums.ToDictionary(m => m.Key, m => crew?.ContainsKey(m.Key) == true ? CrewNorms.CapFor(m.Value) : CapFor(m.Value), StringComparer.OrdinalIgnoreCase);
         var surplus = new HashSet<string>(minimums.Keys, StringComparer.OrdinalIgnoreCase);
         surplus.UnionWith(semiFinished);
         return new StockPolicy(minimums, caps, surplus, new HashSet<string>(alwaysSalvage, StringComparer.OrdinalIgnoreCase));

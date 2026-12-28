@@ -114,7 +114,15 @@ internal static class Outpost
             .Select(p => (p.ItemId, p.Wanted))
             .ToList();
         var before = bought.Count;
-        Pay(Trade.Buy(readyMade, OfferFor, Ledger.Fund / 2), fundOnly: true);
+        // In four rounds, a quarter of every shortage in each: twenty packs of blood alone ate the half, and nothing else was bought.
+        var half = Ledger.Fund / 2;
+        var still = readyMade.ToDictionary(r => r.ItemId, r => r.Wanted, StringComparer.OrdinalIgnoreCase);
+        for (var round = 4; round > 0 && half > 0; round--)
+        {
+            var from = bought.Count;
+            Pay(Trade.Buy(readyMade.Select(r => (r.ItemId, (still[r.ItemId] + round - 1) / round)).Where(r => r.Item2 > 0), OfferFor, half), fundOnly: true);
+            foreach (var line in bought.Skip(from)) { still[line.ItemId] -= line.Amount; half -= line.Total; }
+        }
         var boughtReady = bought.Skip(before).Select(l => l.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // 3. Raw materials for the rest: within the limit per stop, from the fund first, then the crew's bank.
@@ -123,7 +131,7 @@ internal static class Outpost
             .Where(w => !alreadyBought.Contains(w.ItemId)).ToList();
         Pay(Trade.Buy(rest, OfferFor, Math.Min(budget, Ledger.Fund + campaign.Bank.Balance)), fundOnly: false);
 
-        return (bought, fromFund, fromBank);
+        return (bought.GroupBy(l => (l.ItemId, l.PricePerUnit)).Select(g => new TradeLine(g.Key.ItemId, g.Sum(l => l.Amount), g.Key.PricePerUnit)).ToList(), fromFund, fromBank);
     }
 
     /// <summary>

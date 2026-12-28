@@ -1,4 +1,5 @@
 using Barotrauma;
+using NtcsLogistics.Core;
 using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
 
@@ -55,7 +56,11 @@ internal static class MissionKit
         if (cabinets.Count == 0) return;
         var added = new List<string>();
         var turn = 0;
-        foreach (var (id, min) in Kit)
+        var crew = GamePolicy.CrewCount();
+        // By the number of people aboard, never less than the kit's own.
+        var need = CrewNorms.For(crew).ToDictionary(n => n.Key, n => n.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, min) in Kit) need[id] = Math.Max(min, need.GetValueOrDefault(id));
+        foreach (var (id, min) in need)
         {
             if (ItemPrefab.FindByIdentifier(id.ToIdentifier()) is not ItemPrefab prefab) continue;   // not this medical mod
             var have = Item.ItemList.Count(i => i.Prefab == prefab && !i.Removed && i.Submarine == sub);
@@ -68,7 +73,7 @@ internal static class MissionKit
             }
             if (have < min) added.Add($"{prefab.Name} ×{min - have}");
         }
-        if (added.Count > 0) print($"режим миссий: медшкафы пополнены — {string.Join(", ", added)}", Color.LightGreen);
+        if (added.Count > 0) print($"режим миссий: медшкафы пополнены на {crew} чел. — {string.Join(", ", added)}", Color.LightGreen);
         Suits(sub, cabinets[0].Item, print);
     }
 
@@ -95,7 +100,21 @@ internal static class MissionKit
 
     private static bool tanksGiven;
 
-    internal static void Reset() => tanksGiven = false;
+    private static double stockAgain;
+
+    /// <summary>Once more twenty seconds into the round: at its start the crew was not all there, and the minimum goes by its number.</summary>
+    internal static void TopUp(Action<string, Color?> print)
+    {
+        if (stockAgain < 0 || Timing.TotalTime < stockAgain) return;
+        stockAgain = -1;
+        Stock(print);
+    }
+
+    internal static void Reset()
+    {
+        tanksGiven = false;
+        stockAgain = Timing.TotalTime + 20;
+    }
 
     /// <summary>
     /// A suit (with a tank) for every man of our crew: the mission crew is set by hand and can be bigger than the sub's lockers — on

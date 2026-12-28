@@ -186,6 +186,7 @@ internal static class Guard
         }
         InBattle = monsters;
         MissionKit.SpareTanks(print);
+        MissionKit.TopUp(print);
         Formation(bots, sub, monsters, print);
         if (monsters) Battle(bots, sub, print);
         foreach (var bot in bots)

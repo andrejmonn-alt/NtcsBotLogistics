@@ -18,6 +18,8 @@ internal sealed class Logistics
     // Tester's fixes: the stock policy is built once a round; the twelve heavy periodic systems take turns, two per frame, each
     // getting the time that passed since its own last turn (instead of all of them every frame).
     private StockPolicy? cachedPolicy;
+    /// <summary>For how many people the policy was made: somebody came or died — made anew.</summary>
+    private int policyCrew;
     private int rrCursor;
     private const int PeriodicSlots = 12;
     private readonly float[] slotDt = new float[PeriodicSlots];
@@ -211,11 +213,19 @@ internal sealed class Logistics
         if (stock is null) return (false, "нет подлодки");
         var recipes = GameRecipes.Load();
         var allSalvage = GameSalvage.Load();
-        var policy = cachedPolicy ??= GamePolicy.Load(recipes, allSalvage);
+        var crewNow = GamePolicy.CrewCount();
+        if (cachedPolicy is null || crewNow != policyCrew)
+        {
+            cachedPolicy = GamePolicy.Load(recipes, allSalvage);
+            policyCrew = crewNow;
+            print($"нормы лекарств: на борту {crewNow} чел., из них расчёт на {CrewNorms.WorstCases(crewNow)} тяжёлых — "
+                + string.Join(", ", CrewNorms.For(crewNow).Where(n => cachedPolicy.Minimums.ContainsKey(n.Key)).Select(n => $"{Census.DisplayName(n.Key)} {n.Value}")), Color.LightBlue);
+        }
+        var policy = cachedPolicy;
         // What failed this round is left alone until the next one.
         var salvage = new SalvageBook(allSalvage.Sources.Where(src => !SalvageObjective.FailedInputs.Contains(src.InputId)));
         var spare = policy.Spare(stock);
-        var lines = StockReport.Build(policy.Norms, stock);
+        var lines = CrewNorms.ByNeed(StockReport.Build(policy.Norms, stock));
         // What a medic asked for beside a patient is made first.
         var plans = new Planner(recipes, salvage: salvage).PlanShortages(lines, spare).OrderBy(p => Ledger.Requested.Contains(p.ItemId) ? 0 : 1).ToList();
         var pressing = plans.Where(p => Ledger.Requested.Contains(p.ItemId)).ToList();
@@ -678,7 +688,7 @@ internal sealed class Logistics
         var recipes = GameRecipes.Load();
         var salvage = GameSalvage.Load();
         var policy = GamePolicy.Load(recipes, salvage);
-        var plans = new Planner(recipes, salvage: salvage).PlanShortages(StockReport.Build(policy.Norms, stock), policy.Spare(stock));
+        var plans = new Planner(recipes, salvage: salvage).PlanShortages(CrewNorms.ByNeed(StockReport.Build(policy.Norms, stock)), policy.Spare(stock));
         return (medic, policy, stock, plans);
     }
 
