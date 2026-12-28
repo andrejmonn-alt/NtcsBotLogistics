@@ -15,6 +15,8 @@ internal static class Beds
 {
     private static float timer;
     private static readonly HashSet<Item> prepared = new();
+    private static List<Controller> all = [];
+    private static double scanned = -1;
 
     internal static bool IsBed(Item i) => i.Prefab.Identifier == "opdeco_hospitalbed" || i.HasTag("operatingtable".ToIdentifier());
 
@@ -64,7 +66,36 @@ internal static class Beds
     internal static Item? FreeIn(Hull? hull) => hull is null ? null : Item.ItemList.FirstOrDefault(i => !i.Removed && i.CurrentHull == hull && IsBed(i)
         && i.Condition > 0 && i.GetComponent<Controller>() is { User: null, AllowPuttingInOtherCharacters: true });
 
-    internal static bool InBed(Character c) => c.SelectedItem is { } i && IsBed(i);
+    /// <summary>
+    /// The bed or table he lies in, by the bed's own record of its user. Not by his <c>SelectedItem</c>: the game clears that every tick
+    /// for anyone unconscious, so nobody unconscious was ever known to be in a bed — not laid out, dragged against it, never taken off.
+    /// </summary>
+    internal static Item? Of(Character c)
+    {
+        var now = Timing.TotalTime;
+        if (scanned < 0 || now < scanned || now - scanned > 2)
+        {
+            scanned = now;
+            all = Item.ItemList.Where(i => !i.Removed && IsBed(i)).Select(i => i.GetComponent<Controller>()).OfType<Controller>().ToList();
+        }
+        foreach (var bed in all)
+            if (bed.User == c && !bed.Item.Removed) return bed.Item;
+        return null;
+    }
+
+    internal static bool InBed(Character c) => Of(c) is not null;
+
+    /// <summary>
+    /// Puts him at a place of a room in the submarine's own coordinates. The game's TeleportTo goes through the world's: takes him off the
+    /// submarine and looks for the room anew — and on a submarine that heels over (the SubmarineTilt mod) that place is outside the hull.
+    /// </summary>
+    internal static void Put(Character c, Hull room, Vector2 position)
+    {
+        c.AnimController.CurrentHull = room;
+        c.CurrentHull = room;
+        c.Submarine = room.Submarine;
+        c.AnimController.SetPosition(FarseerPhysics.ConvertUnits.ToSimUnits(position));
+    }
 
     /// <summary>
     /// The medic takes hold of his patient to treat him — unless the patient lies on a bed or a table: then he is treated where he lies,
@@ -77,33 +108,30 @@ internal static class Beds
         if (medic.SelectedCharacter != patient) medic.SelectCharacter(patient);
     }
 
-    /// <summary>
-    /// Takes a patient off his bed to carry him elsewhere (a fire, the surgery): the bed lets go for a moment — it stops holding him and he
-    /// is no longer on it — and takes patients again a few seconds later.
-    /// </summary>
+    private static readonly System.Reflection.MethodInfo? SetUser = HarmonyLib.AccessTools.PropertySetter(typeof(Controller), nameof(Controller.User));
+    private static readonly System.Reflection.MethodInfo? CancelUsing = HarmonyLib.AccessTools.Method(typeof(Controller), "CancelUsing", new[] { typeof(Character) });
+
+    /// <summary>Takes a patient off his bed to carry him elsewhere (a fire, the surgery) or to pump his heart on the floor; the bed is free at once.</summary>
     internal static void Release(Character patient)
     {
-        if (patient.SelectedItem is not { } bedItem || !IsBed(bedItem) || bedItem.GetComponent<Controller>() is not { } bed) return;
-        bed.ForceUserToStayAttached = false;
-        patient.SelectedItem = null;
-        prepared.Remove(bedItem);
-        timer = Math.Min(timer, 3);
+        if (Of(patient) is not { } bedItem || bedItem.GetComponent<Controller>() is not { } bed) return;
+        CancelUsing?.Invoke(bed, [patient]);
+        SetUser?.Invoke(bed, [null]);
         // Down on the floor beside the bed, towards the middle of the room: let go where he lay, the body stayed on the bed's frame
         // half off it, folded and twisted (Sherry Pearson in the reanimation, 01:10 — and every CPR started "on the floor" so).
         if (GameMain.NetworkMember is not { IsClient: true } && bedItem.CurrentHull is { } room && (patient.IsDead || patient.IsIncapacitated))
         {
-            // Within the submarine's own coordinates: the game's TeleportTo takes him off the submarine first and looks for the room again.
             var side = bedItem.Position.X < room.Rect.Center.X ? 1 : -1;
             var x = MathHelper.Clamp(bedItem.Position.X + side * (bedItem.Rect.Width / 2f + 50), room.Rect.X + 40, room.Rect.Right - 40);
-            var y = room.Rect.Y - room.Rect.Height + 60;
-            if (patient.Submarine == room.Submarine) patient.AnimController.SetPosition(FarseerPhysics.ConvertUnits.ToSimUnits(new Vector2(x, y)));
-            else patient.TeleportTo(new Vector2(x, y) + (room.Submarine?.Position ?? Vector2.Zero));
+            Put(patient, room, new Vector2(x, room.Rect.Y - room.Rect.Height + 60));
         }
     }
 
     internal static void Reset()
     {
         prepared.Clear();
+        all = [];
+        scanned = -1;
         BedPose.Reset();
         timer = 0;
     }

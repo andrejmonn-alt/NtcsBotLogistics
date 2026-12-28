@@ -164,7 +164,7 @@ internal sealed class SurgeryStep : IStepHandler
         var room = table is null ? MedicTeam.RoomFor(ctx.Medic, patient, surgery: true, ctx.Round) : null;
         string? settled =
             table is null && (room is null || patient.CurrentHull == room) ? "no free operating table"
-            : patient.SelectedItem == table && table is not null ? "patient on the table"
+            : table is not null && NtcsLogistics.Beds.Of(patient) == table ? "patient on the table"
             : table is not null && Vector2.Distance(patient.WorldPosition, table.WorldPosition) < TableNear ? "patient next to the table"
             : !(patient.IsIncapacitated || patient.IsKnockedDownOrRagdolled) ? "patient conscious, operated where he is"
             : state.TableSince is { } since && ctx.Now - since > TableGiveUpSeconds ? "could not carry to the table in time"
@@ -173,7 +173,7 @@ internal sealed class SurgeryStep : IStepHandler
 
         state.TableSince ??= ctx.Now;
         FullPhysics.Hold(ctx.Medic);
-        if (NtcsLogistics.Beds.InBed(patient) && patient.SelectedItem != table) NtcsLogistics.Beds.Release(patient);
+        if (NtcsLogistics.Beds.Of(patient) is { } other && other != table) NtcsLogistics.Beds.Release(patient);
         if (ctx.Medic.SelectedCharacter != patient)
         {
             if (Approach(ctx) is { } moving) return moving;
@@ -194,7 +194,7 @@ internal sealed class SurgeryStep : IStepHandler
         // Next to the table with the patient in hand: selecting the table while dragging puts the patient in it (the base game's Controller).
         table.GetComponent<Barotrauma.Items.Components.Controller>()?.Select(ctx.Medic);
         ctx.Medic.DeselectCharacter();
-        return Settled(ctx, state, patient.SelectedItem == table ? "patient put on the operating table" : "patient left next to the operating table");
+        return Settled(ctx, state, NtcsLogistics.Beds.Of(patient) == table ? "patient put on the operating table" : "patient left next to the operating table");
     }
 
     private static StepResult? Settled(StepContext ctx, SurgeryState state, string how)
@@ -323,6 +323,7 @@ internal sealed class SurgeryStep : IStepHandler
         if (Approach(ctx) is { } moving) return moving;
 
         NtcsLogistics.Beds.Touch(ctx.Medic, ctx.Patient);
+        NtcsLogistics.PlayerSurgery.BotActed(ctx.Patient);
         if (step.Action == StepAction.KitTool)
         {
             if (!Runtime.Surgery!.UseKitTool(ctx.Medic, ctx.Patient, state.Site, step.Tools[0], out var refusal))

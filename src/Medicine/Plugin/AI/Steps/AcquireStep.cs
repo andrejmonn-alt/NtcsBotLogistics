@@ -166,6 +166,8 @@ internal sealed class AcquireStep : IStepHandler
                 NtcsLogistics.Channel.Medic, identifier: $"ntcslogistics.handover.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             return StepResult.Fail($"surgery handed over to the surgeon {freeSurgeon.Name}");
         }
+        // A player's hands are in there: not to be closed or gone on with.
+        if (NtcsLogistics.PlayerSurgery.On(ctx.Patient)) return null;
         var catalog = ctx.Round.ActiveCatalog;
         // The Wait order exception is only for the emergency: not for surgery (ADR-0020).
         if (DutyReader.HasWaitOrder(ctx.Patient)) return null;
@@ -466,6 +468,11 @@ internal sealed class AcquireStep : IStepHandler
             {
                 ctx.Round.Failures.Remember(FailureMemory.UnreachableItem(ctx.Medic.ID, badItem.ID), ctx.Now, FailureMemory.TtlSeconds);
                 ctx.Round.Failures.Remember(FailureMemory.Expired(ctx.Medic.ID, ctx.Patient.ID), ctx.Now, StuckPenaltySeconds);
+                // Nor for the others: three medics in turn stood two minutes over one leg, sent for the same plaster nobody could
+                // get at (28 Dec, 18:40). They treat with something else meanwhile.
+                foreach (var medic in Character.CharacterList.Where(c => c.IsBot && !c.IsDead && DutyReader.IsMedic(c)).ToList())
+                    foreach (var same in Item.ItemList.Where(i => i.Prefab == badItem.Prefab && i.GetRootInventoryOwner() != medic).ToList())
+                        ctx.Round.Failures.Remember(FailureMemory.UnreachableItem(medic.ID, same.ID), ctx.Now, 90);
                 ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"stuck: {s.FailedPicks} items failed in a row ({reason}) — handing the patient over");
                 return StepResult.Fail("stuck fetching items");
             }

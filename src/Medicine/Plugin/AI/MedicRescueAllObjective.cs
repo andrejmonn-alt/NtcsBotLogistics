@@ -97,6 +97,7 @@ internal sealed class MedicRescueAllObjective : AIObjectiveRescueAll
             if (character.CurrentHull is not null || Microsoft.Xna.Framework.Vector2.Distance(character.WorldPosition, target.WorldPosition) > 500)
                 return ("outside the sub: security brings him in", false);
         }
+        if (target != character && NtcsLogistics.PlayerSurgery.HandsOff(target)) return ("a player is operating", true);
         if (character.Submarine is { } sub && !sub.IsEntityFoundOnThisSub(target.CurrentHull, includingConnectedSubs: true, allowDifferentTeam: true, allowDifferentType: true))
             return ("other submarine", false);
         // A medic (or acting medic) without a suit is not left out: the "go to" objective fetches diving gear when the path requires it.

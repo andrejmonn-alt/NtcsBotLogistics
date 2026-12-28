@@ -75,6 +75,7 @@ internal sealed class Logistics
         AutoPulse.Reset();
         Donors.Reset();
         MedicChoice.Reset();
+        PlayerSurgery.Reset();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();

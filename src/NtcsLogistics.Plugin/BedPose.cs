@@ -51,26 +51,36 @@ internal static class BedPose
     {
         patient = bed.User;
         return patient is { Removed: false, IsDead: false, CanMove: false, AnimController: HumanoidAnimController { SimplePhysicsEnabled: false } }
-            && !bed.Item.Removed && patient.SelectedItem == bed.Item && patient.Submarine == bed.Item.Submarine;
+            && !bed.Item.Removed && patient.Submarine == bed.Item.Submarine;
     }
 
     private static void BeforeBed(Controller __instance)
     {
         if (!Beds.IsBed(__instance.Item)) return;
-        if (__instance.User is null) { occupied.Remove(__instance); return; }
+        var user = __instance.User;
+        // A hospital bed holds only one who cannot get up. Held awake, a player who lay down by himself was thrown to the middle of
+        // the bed every tick.
+        if (__instance.AllowPuttingInOtherCharacters && __instance.Item.Prefab.Identifier == "opdeco_hospitalbed")
+            __instance.ForceUserToStayAttached = user is null || Down(user);
+        if (user is null or { Removed: true }) { occupied.Remove(__instance); return; }
         occupied.Add(__instance);
-        if (!Lies(__instance, out var patient)) return;
-        held = patient;
+        held = user;
+        var middle = __instance.Item.SimPosition;
         // His collider follows his torso, which is not in the middle of the bed; the bed treats only a man it finds in its middle.
-        patient.AnimController.Collider.SetTransformIgnoreContacts(__instance.Item.SimPosition, patient.AnimController.Collider.Rotation);
+        if (Lies(__instance, out var patient)) patient.AnimController.Collider.SetTransformIgnoreContacts(middle, patient.AnimController.Collider.Rotation);
+        else if (__instance.ForceUserToStayAttached && __instance.Item.CurrentHull is { } room
+                 && (user.Submarine != room.Submarine || Vector2.DistanceSquared(user.AnimController.Collider.SimPosition, middle) > 0.00001f))
+            Beds.Put(user, room, __instance.Item.Position);
     }
+
+    private static bool Down(Character c) => c.IsDead || c.IsIncapacitated || c.IsKnockedDownOrRagdolled || c.Stun > 0 || c.LockHands;
 
     private static void AfterBed() => held = null;
 
     /// <summary>
-    /// The game teleports the man in a bed to its middle every tick: takes him off the submarine and looks for the room anew each time. A second after he
-    /// was laid in the surgery Борислав Жуков was in the sea at 1200 m, and died of the pressure (28 Dec, 16:22). Laid out here, he
-    /// never leaves the submarine at all.
+    /// The game teleports the man in a bed to its middle every tick, through the world's coordinates: on a submarine that heels over the
+    /// place is outside, and a second after they were laid in bed Борислав Жуков, Александр Степанов and Лариса Прохорова were in the sea
+    /// (28 Dec, 16:22, 18:23, 18:35). He is kept there in the submarine's own instead.
     /// </summary>
     private static bool NotByTheBed(Character __instance) => __instance != held;
 

@@ -93,7 +93,7 @@ internal sealed class SecureStep : IStepHandler
     }
 
     private static bool ToTable(Character medic, Character patient) =>
-        Unventilated(patient) && patient.Submarine is { } sub && medic.Submarine == sub && !BvmReady(sub)
+        !NtcsLogistics.PlayerSurgery.On(patient) && Unventilated(patient) && patient.Submarine is { } sub && medic.Submarine == sub && !BvmReady(sub)
         && !(tableGiveUp.TryGetValue(patient.ID, out var until) && RoundCoordinator.Now < until)
         && Table(patient) is { } table && Vector2.Distance(table.WorldPosition, patient.WorldPosition) > TableNear;
 
@@ -143,7 +143,7 @@ internal sealed class SecureStep : IStepHandler
     }
 
     private static bool ToMedbay(Character medic, Character patient) =>
-        patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < ArrestFrom
+        !NtcsLogistics.PlayerSurgery.On(patient) && patient.CharacterHealth.GetAfflictionStrengthByIdentifier("cardiacarrest".ToIdentifier()) < ArrestFrom
         && Medbay(medic, patient) is { } medbay && patient.CurrentHull is not null && MedicTeam.ShouldCarry(patient, medbay);
 
     /// <summary>Carrying him was given up a moment ago (<see cref="GiveUpMedbay"/>): dispatch must not call for a carrier either.</summary>
