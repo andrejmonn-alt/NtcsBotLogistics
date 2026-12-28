@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The question to a player who is a medic (src/NtcsLogistics.Plugin/MedicChoice.cs starts it and reads the answer). In no event set: the game never picks it by itself. -->
+<RandomEvents>
+  <EventPrefabs>
+    <ScriptedEvent identifier="ntcs_medicchoice" commonness="0">
+      <ConversationAction targettag="ntcsmedic" waitforinteraction="false" dialogtype="Regular" text="Медслужба РККФ. Кем заступаешь в этом рейсе? Твою роль боты не возьмут, остальные разберут между собой.">
+        <Option text="Хирург — операции" endconversation="true" />
+        <Option text="Реаниматолог — сердце, дыхание, кровь" endconversation="true" />
+        <Option text="Травматолог — раны, переломы, ожоги, холод" endconversation="true" />
+        <Option text="Экспедиционный медик — боты делают всё, я помогаю" endconversation="true" />
+      </ConversationAction>
+    </ScriptedEvent>
+  </EventPrefabs>
+</RandomEvents>

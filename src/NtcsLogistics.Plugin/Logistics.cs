@@ -74,6 +74,7 @@ internal sealed class Logistics
         UniformObjective.Done.Clear();
         AutoPulse.Reset();
         Donors.Reset();
+        MedicChoice.Reset();
         MiningObjective.Unreachable.Clear();
         SalvageObjective.FailedInputs.Clear();
         FabricateObjective.FailedOutputs.Clear();
@@ -147,6 +148,7 @@ internal sealed class Logistics
         { var t = Perf.Start(); Ledger.Update(deltaTime); Perf.Stop("учёт", t); }
         AutoPulse.Update(deltaTime, print);
         Donors.Update(deltaTime, print);
+        MedicChoice.Update(deltaTime, print);
         { var t = Perf.Start(); ShipLog.Update(deltaTime, print); Perf.Stop("журнал", t); }
         if (!Enabled) return;
         BotWipe.Update(deltaTime, print);

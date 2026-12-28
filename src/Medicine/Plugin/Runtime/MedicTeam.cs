@@ -57,17 +57,20 @@ internal static class MedicTeam
         foreach (var team in Character.CharacterList.Where(c => c.IsBot && DutyReader.IsMedicByJob(c)).Select(RoundCoordinator.CareTeam).Distinct().ToList())
         {
             var medics = OnDuty(team);
-            var signature = string.Join(",", medics.Select(m => m.ID).OrderBy(i => i));
+            // The trades the players took for themselves are not dealt to the bots.
+            var taken = NtcsLogistics.MedicChoice.Taken(team);
+            var signature = string.Join(",", medics.Select(m => m.ID).OrderBy(i => i)) + "|" + (int)taken;
             if (signatures.TryGetValue(team, out var old) && old == signature) continue;
-            var previousCount = old?.Split(',', StringSplitOptions.RemoveEmptyEntries).Length ?? -1;
+            var previousCount = old?.Split('|')[0].Split(',', StringSplitOptions.RemoveEmptyEntries).Length ?? -1;
+            var sameTaken = old?.EndsWith("|" + (int)taken, StringComparison.Ordinal) == true;
             signatures[team] = signature;
             // The same number with one replaced (fell and another got up at once): the newcomer takes the free trade, the others keep theirs.
-            var kept = previousCount == medics.Count && medics.Count > 0
+            var kept = previousCount == medics.Count && medics.Count > 0 && sameTaken
                 ? medics.Where(m => roles.ContainsKey(m.ID)).ToDictionary(m => (int)m.ID, m => roles[m.ID]) : null;
             foreach (var id in roles.Keys.Where(id => Entity.FindEntityByID((ushort)id) is not Character c || RoundCoordinator.CareTeam(c) == team).ToList())
                 roles.Remove(id);
             var ordered = medics.OrderByDescending(DutyReader.MedicalSkillOf).ThenBy(m => m.ID).ToList();
-            var deal = Deal(ordered.Count);
+            var deal = Deal(ordered.Count, taken);
             if (kept is not null)
             {
                 var free = deal.Where(r => !kept.ContainsValue(r)).ToList();
@@ -94,9 +97,18 @@ internal static class MedicTeam
         return r;
     }
 
-    private static List<MedicRole> Deal(int count)
+    private static List<MedicRole> Deal(int count, MedicRole taken)
     {
         var deal = new List<MedicRole>();
+        if (taken != MedicRole.None)
+        {
+            var free = new[] { MedicRole.Surgeon, MedicRole.Resus, MedicRole.Trauma }.Where(r => (taken & r) == 0).ToList();
+            // Players hold all three: the bots help everywhere.
+            if (free.Count == 0) deal.AddRange(Enumerable.Repeat(MedicRole.All, count));
+            else if (count == 1) deal.Add(free.Aggregate((a, b) => a | b));
+            else for (var i = 0; i < count; i++) deal.Add(i < free.Count ? free[i] : free[free.Count - 1 - (i - free.Count) % free.Count]);
+            return deal;
+        }
         if (count == 1) deal.Add(MedicRole.All);
         else if (count == 2) deal.AddRange([MedicRole.Surgeon | MedicRole.Trauma, MedicRole.Resus | MedicRole.Trauma]);
         else
