@@ -48,7 +48,7 @@ internal static class ItemFinder
         {
             Add(item, ItemSource.Inventory, InventorySeconds);
             // A battery already working in one device he carries is not a refill for the other: the last cell went from the defibrillator to
-            // the autopulse and back nine times in three minutes, and the autopulse hardly got onto the dying man (28 Dec, 16:10–16:13).
+            // the autopulse and back again and again for three minutes, and the autopulse hardly got onto the dying man (28 Dec, 16:10–16:13).
             foreach (var inner in item.ContainedItems)
                 if (!Powered(item) || !NtIds.Batteries.Contains(inner.Prefab.Identifier.Value)) Add(inner, ItemSource.Inventory, InventorySeconds);
         }

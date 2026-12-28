@@ -205,7 +205,7 @@ internal sealed class AcquireStep : IStepHandler
             return null;
         }
         // Nor in the middle of an attack, on one who is on his feet: propofol lays him down for a minute among the monsters and the water.
-        // Five men were put to sleep for their ribs in three minutes; one of them never woke up (28 Dec, 16:19–16:22).
+        // Four men were put to sleep for their ribs in three minutes; one of them never woke up (28 Dec, 16:19–16:22).
         if (!choice.Procedure.LifeSaving && !choice.CloseOnly && NtcsLogistics.Readiness.Current == NtcsLogistics.Readiness.Grade.Полная
             && !ctx.Patient.IsIncapacitated && !ctx.Patient.IsPlayer && !choice.Procedure.Open(assessment.Snapshot, choice.Site))
         {
