@@ -70,6 +70,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Wanted.Patch();
         Amputation.Patch();
         NtcsBotAi.TreatProbe.Patch();
+        BedPose.Patch();
         FarFire.Patch();
         OfficerArms.Patch();
         Addict.Patch();
@@ -190,6 +191,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         Wanted.Unpatch();
         Amputation.Unpatch();
         NtcsBotAi.TreatProbe.Unpatch();
+        BedPose.Unpatch();
         FarFire.Unpatch();
         OfficerArms.Unpatch();
         Addict.Unpatch();

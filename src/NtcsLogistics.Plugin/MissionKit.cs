@@ -20,12 +20,13 @@ internal static class MissionKit
         ("antibloodloss1", 6),   // saline
         ("antibloodloss2", 6),   // O− blood: anyone can take it
         ("ringerssolution", 2),
-        ("needle", 3),           // collapsed lung
+        ("needle", 6),           // collapsed lung
         ("gypsum", 3),           // plaster cast
         ("adrenaline", 3),
         ("bvm", 1),              // breathes for a patient whose breathing stopped (the medic loads the tank)
         ("oxygentank", 2),
-        ("surgerykit", 1),       // scalpel, hemostat, retractors… — without it no operation at all
+        ("surgerykit", 2),       // scalpel, hemostat, retractors… — without it no operation at all
+        ("drainage", 6),         // two aboard went to two medics in the first fight; an engineer lived 35 minutes on needles, never operated
         ("tweezers", 1),         // crush injury and foreign bodies
         ("gelipack", 2),         // ice for a heavy bruise
         ("ointment", 3),

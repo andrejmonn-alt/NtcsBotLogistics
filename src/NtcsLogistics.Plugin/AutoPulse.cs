@@ -21,9 +21,13 @@ internal static class AutoPulse
     private static readonly Identifier Pressure = "bloodpressure".ToIdentifier();
 
     private static readonly Dictionary<ushort, double> stableSince = new();
+    /// <summary>When it was last taken off him: put on again within two minutes, the heart does not hold — it stays on longer.</summary>
+    private static readonly Dictionary<ushort, double> takenOff = new();
+    private const double WeakStableSeconds = 30;
+    private const float WeakHighPressure = 140;
     private static float timer;
 
-    internal static void Reset() => stableSince.Clear();
+    internal static void Reset() { stableSince.Clear(); takenOff.Clear(); }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
@@ -43,9 +47,10 @@ internal static class AutoPulse
             if (!heartGoing && !patient.IsDead) { stableSince.Remove(patient.ID); continue; }
             if (!patient.IsDead)
             {
-                var pressed = patient.CharacterHealth.GetAfflictionStrengthByIdentifier(Pressure) > HighPressure;
+                var weak = takenOff.TryGetValue(patient.ID, out var off) && now - off < 120;
+                var pressed = patient.CharacterHealth.GetAfflictionStrengthByIdentifier(Pressure) > (weak ? WeakHighPressure : HighPressure);
                 if (!stableSince.TryGetValue(patient.ID, out var since)) { stableSince[patient.ID] = since = now; if (!pressed) continue; }
-                if (!pressed && now - since < StableSeconds) continue;
+                if (!pressed && now - since < (weak ? WeakStableSeconds : StableSeconds)) continue;
             }
             var medic = Character.CharacterList.Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c != patient
                     && Vector2.Distance(c.WorldPosition, patient.WorldPosition) < Reach)
@@ -54,6 +59,7 @@ internal static class AutoPulse
             if (!NtcsBotAi.DutyReader.IsMedicByJob(medic)) pulse.Drop(medic);
             else if (!medic.Inventory.TryPutItem(pulse, medic, [InvSlotType.Any])) pulse.Drop(medic);
             stableSince.Remove(patient.ID);
+            takenOff[patient.ID] = now;
             var line = patient.IsDead ? $"Снимаю автопульс с {patient.Name}. Пригодится живым." : $"Сердце держит само — снимаю автопульс с {patient.Name}.";
             medic.Report(line, Channel.Medic, identifier: $"ntcslogistics.autopulse.{patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 20);
             print($"{medic.Name}: снял автопульс с {patient.Name}{(patient.IsDead ? " (погиб)" : " — сердце бьётся само")}, давление {patient.CharacterHealth.GetAfflictionStrengthByIdentifier(Pressure):0}", Color.LightBlue);

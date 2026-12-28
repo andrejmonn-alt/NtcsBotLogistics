@@ -465,6 +465,9 @@ internal sealed class SurgeryStep : IStepHandler
         if (state.Acted) Speech.SurgeryDone(ctx.Medic, ctx.Patient);
         if (state.Acted) NtcsLogistics.MedTalk.SurgeryDone(ctx.Medic);
         if (state.Acted) MedicTeam.OperatedOn(ctx.Patient);
+        // Neurotrauma recounts the patient every 2 s: until then he still shows what was just cured, and the same operation was chosen and
+        // «completed» four or five times on the spot.
+        ctx.Session.NextSelectAt = ctx.Now + EvidenceSeconds + 0.5;
         return Finish(ctx, $"surgery completed: {state.ProcedureId}");
     }
 

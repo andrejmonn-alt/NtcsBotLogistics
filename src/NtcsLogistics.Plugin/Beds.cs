@@ -92,16 +92,19 @@ internal static class Beds
         // half off it, folded and twisted (Sherry Pearson in the reanimation, 01:10 — and every CPR started "on the floor" so).
         if (GameMain.NetworkMember is not { IsClient: true } && bedItem.CurrentHull is { } room && (patient.IsDead || patient.IsIncapacitated))
         {
-            var side = bedItem.WorldPosition.X < room.WorldRect.Center.X ? 1 : -1;
-            var x = MathHelper.Clamp(bedItem.WorldPosition.X + side * (bedItem.Rect.Width / 2f + 50), room.WorldRect.X + 40, room.WorldRect.Right - 40);
-            var y = room.WorldRect.Y - room.WorldRect.Height + 60;
-            patient.TeleportTo(new Vector2(x, y));
+            // Within the submarine's own coordinates: the game's TeleportTo takes him off the submarine first and looks for the room again.
+            var side = bedItem.Position.X < room.Rect.Center.X ? 1 : -1;
+            var x = MathHelper.Clamp(bedItem.Position.X + side * (bedItem.Rect.Width / 2f + 50), room.Rect.X + 40, room.Rect.Right - 40);
+            var y = room.Rect.Y - room.Rect.Height + 60;
+            if (patient.Submarine == room.Submarine) patient.AnimController.SetPosition(FarseerPhysics.ConvertUnits.ToSimUnits(new Vector2(x, y)));
+            else patient.TeleportTo(new Vector2(x, y) + (room.Submarine?.Position ?? Vector2.Zero));
         }
     }
 
     internal static void Reset()
     {
         prepared.Clear();
+        BedPose.Reset();
         timer = 0;
     }
 }

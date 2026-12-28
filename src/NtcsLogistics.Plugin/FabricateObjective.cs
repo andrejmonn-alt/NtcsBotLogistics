@@ -25,6 +25,14 @@ internal sealed class FabricateObjective : AIObjective
     internal static float Sticky(AIObjective objective, AIObjectiveManager manager, float basePriority) =>
         manager.CurrentObjective == objective ? basePriority + StickyBonus : basePriority;
 
+    /// <summary>
+    /// Store work of a medic who has a patient given to him: below even the light cases (20). A body bag at the fabricator outranked an
+    /// infected wound eight times in a row, and in six minutes the infection went from 51 to 100 (28 Dec, 15:54–16:00).
+    /// </summary>
+    internal static float StoreWork(AIObjective objective, AIObjectiveManager manager, Character worker) =>
+        NtcsBotAi.DutyReader.IsMedicByJob(worker) && NtcsBotAi.Runtime.Round is { } round && round.Assignments.Values.Contains(worker.ID)
+            ? 15 : Sticky(objective, manager, JobPriority);
+
     private static readonly MethodInfo? StartFabricating =
         typeof(Fabricator).GetMethod("StartFabricating", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo? AmountRemaining =
@@ -72,7 +80,7 @@ internal sealed class FabricateObjective : AIObjective
             HandleDisallowed();
             return Priority;
         }
-        Priority = Abandon || IsCompleted ? 0 : Sticky(this, objectiveManager, JobPriority);
+        Priority = Abandon || IsCompleted ? 0 : StoreWork(this, objectiveManager, character);
         return Priority;
     }
 

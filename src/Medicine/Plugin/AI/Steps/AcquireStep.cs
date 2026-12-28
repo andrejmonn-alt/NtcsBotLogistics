@@ -204,6 +204,19 @@ internal sealed class AcquireStep : IStepHandler
             ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery put off (the sub is in distress): {choice.Procedure.Id}");
             return null;
         }
+        // Nor in the middle of an attack, on one who is on his feet: propofol lays him down for a minute among the monsters and the water.
+        // Five men were put to sleep for their ribs in three minutes; one of them never woke up (28 Dec, 16:19–16:22).
+        if (!choice.Procedure.LifeSaving && !choice.CloseOnly && NtcsLogistics.Readiness.Current == NtcsLogistics.Readiness.Grade.Полная
+            && !ctx.Patient.IsIncapacitated && !ctx.Patient.IsPlayer && !choice.Procedure.Open(assessment.Snapshot, choice.Site))
+        {
+            planned = false;
+            if (!PutOff.TryGetValue(ctx.Patient.ID, out var said) || ctx.Now < said || ctx.Now - said > 60)
+            {
+                PutOff[ctx.Patient.ID] = ctx.Now;
+                ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery put off (full alert): {choice.Procedure.Id}");
+            }
+            return null;
+        }
         session.Surgery = new SurgeryState(choice.Procedure.Id, choice.Site, choice.NeedsPropofol, choice.NeedsAnalgesia)
         {
             // Whoever arrived cannot continue the open surgery: only closes (design §7.3).
@@ -220,6 +233,11 @@ internal sealed class AcquireStep : IStepHandler
     private static void ReportDeclined(StepContext ctx, ProcedureSelection selection)
     {
         if (selection.Rejected.FirstOrDefault(r => r.Reason != "failed recently") is not { Id: { } id } rejected) return;
+        if (!Declined.TryGetValue(ctx.Patient.ID, out var told) || ctx.Now < told || ctx.Now - told > 60)
+        {
+            Declined[ctx.Patient.ID] = ctx.Now;
+            ctx.Round.Trace.Add(ctx.Medic.ID, ctx.Patient.ID, $"surgery not possible: {id} — {rejected.Reason}");
+        }
         // On himself: nobody operates on himself — he asks for another surgeon instead of "not allowed".
         var text = ctx.Medic == ctx.Patient && rejected.Reason == "cannot operate"
             ? $"мне самому нужна операция ({ProcedureName(id)}) — себя не прооперирую, нужен другой медик."
@@ -227,6 +245,9 @@ internal sealed class AcquireStep : IStepHandler
         NtcsLogistics.Ustav.Report(ctx.Medic, text,
             NtcsLogistics.Channel.Medic, identifier: $"ntcslogistics.surgerydeclined.{ctx.Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 120);
     }
+
+    // Last time the log said why an operation is not done, or is put off, by patient.
+    private static readonly Dictionary<ushort, double> Declined = new(), PutOff = new();
 
     private static string ProcedureName(string id) => id switch
     {

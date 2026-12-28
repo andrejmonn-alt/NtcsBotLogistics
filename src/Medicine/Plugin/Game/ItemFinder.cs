@@ -1,5 +1,6 @@
 using Barotrauma;
 using NtcsBotAi.Core;
+using NtcsBotAi.Profiles.Neurotrauma;
 using Microsoft.Xna.Framework;
 
 namespace NtcsBotAi;
@@ -36,6 +37,8 @@ internal static class ItemFinder
         return items;
     }
 
+    private static bool Powered(Item item) => item.Prefab.Identifier.Value is NtIds.AutoPulse or NtIds.Defibrillator or NtIds.Aed;
+
     internal static IReadOnlyList<ItemOption> Options(Character medic, IReadOnlySet<string> itemIds, RoundCoordinator round, AssignmentKey key, double now)
     {
         var options = new List<ItemOption>();
@@ -44,7 +47,10 @@ internal static class ItemFinder
         foreach (var item in medic.Inventory.AllItems)
         {
             Add(item, ItemSource.Inventory, InventorySeconds);
-            foreach (var inner in item.ContainedItems) Add(inner, ItemSource.Inventory, InventorySeconds);
+            // A battery already working in one device he carries is not a refill for the other: the last cell went from the defibrillator to
+            // the autopulse and back nine times in three minutes, and the autopulse hardly got onto the dying man (28 Dec, 16:10–16:13).
+            foreach (var inner in item.ContainedItems)
+                if (!Powered(item) || !NtIds.Batteries.Contains(inner.Prefab.Identifier.Value)) Add(inner, ItemSource.Inventory, InventorySeconds);
         }
         foreach (var item in Candidates(itemIds))
         {
