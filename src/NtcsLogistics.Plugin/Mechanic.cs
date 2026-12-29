@@ -137,7 +137,7 @@ internal static class Mechanic
             AIObjectiveExtinguishFires => "тушу пожар",
             _ => current.GetType().Name.Replace("AIObjective", ""),
         };
-        mechanic.Report($"Вылазка прервана: {what}.", identifier: "ntcslogistics.interrupted".ToIdentifier(), minDurationBetweenSimilar: 60);
+        mechanic.Report($"Вылазка прервана: {what}.", identifier: "ntcslogistics.interrupted".ToIdentifier(), minDurationBetweenSimilar: 300);
         if (!SortieCut.TryGetValue(mechanic.ID, out var cut) || Timing.TotalTime - cut > 60)
             Log($"{mechanic.Name}: вылазка прервана — {current.GetType().Name}", Color.Orange);
         SortieCut[mechanic.ID] = Timing.TotalTime;
@@ -285,6 +285,8 @@ internal static class Mechanic
             .OrderBy(m => covered.Contains(m) ? 0 : 1).Take(MiningObjective.MaxPerTrip).ToList();
         if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет (по заданию — {MissionRange / 100:0} м) или рядом монстр, а орудия туда не достают"; return false; }
 
+        // Asked only when there is something to go for: he used to say «не пойду» every minute, docked and with no ore about too.
+        if (!force && !minerals.Any(covered.Contains) && Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
         mechanic.Report($"Выхожу за борт за минералами: {minerals.Count} шт., до {minerals.Max(m => DistanceToHull(sub, m.WorldPosition)) / 100:0} м. Шлюз — на выход.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
         line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count}{(minerals.Any(covered.Contains) ? ", под прикрытием орудий" : "")})";
@@ -317,7 +319,6 @@ internal static class Mechanic
         if (Submarine.MainSub is not { } main) { line = "нет подлодки"; return false; }
         sub = main;
         if (!Idle(mechanic, manager, force)) { line = $"{mechanic.Name} занят"; return false; }
-        if (!covered && Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
         // Battle alert, or turned back by danger within the last two minutes: no going out for minerals. The miner went out a third
         // time, saying «мне нужен кислород», thirty seconds before the Charybdis came.
@@ -368,6 +369,7 @@ internal static class Mechanic
         var loot = Loot(sub).Where(Quiet).Take(MiningObjective.MaxPerTrip).ToList();
         var bodies = WreckBodies(sub).Where(Quiet).Take(1).ToList();
         if (loot.Count == 0 && bodies.Count == 0) { line = $"в радиусе {WreckRange / 100:0} м с затонувших подлодок брать нечего (или там враги)"; return false; }
+        if (!force && Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
         manager.AddObjective(new MiningObjective(mechanic, manager, loot, sub, bodies));
         var parts = new List<string>();
         if (loot.Count > 0) parts.Add($"добыча: {loot.Count} шт.");
@@ -573,7 +575,7 @@ internal sealed class MiningObjective : AIObjective
             if (character.Submarine == home)
             {
                 // Not out yet: he stays.
-                character.Report($"Рядом {foe}, {threat.Distance / 100:0} м. За борт не иду.", identifier: "ntcslogistics.miningback".ToIdentifier(), minDurationBetweenSimilar: 20);
+                character.Report($"Рядом {foe}, {threat.Distance / 100:0} м. За борт не иду.", identifier: "ntcslogistics.miningstay".ToIdentifier(), minDurationBetweenSimilar: 300);
                 Mechanic.Log($"{character.Name}: выход отменён — {foe}, {threat.Distance / 100:0} м", Color.Orange);
                 if (haul.Count == 0) { IsCompleted = true; return; }
             }
@@ -718,7 +720,7 @@ internal sealed class MiningObjective : AIObjective
                 onAbandon: () =>
                 {
                     RemoveSubObjective(ref getSuit);
-                    character.Report("Скафандра на эту глубину нет — за борт не иду.", identifier: "ntcslogistics.nosuit".ToIdentifier(), minDurationBetweenSimilar: 120);
+                    character.Report("Скафандра на эту глубину нет — за борт не иду.", identifier: "ntcslogistics.nosuit".ToIdentifier(), minDurationBetweenSimilar: 600);
                     Abandon = true;
                 }))) return;
         // A tank in the cutter before going out: Радим swam to the ore, found the cutter empty and turned back (26 Dec, 18:29:38).
@@ -731,7 +733,7 @@ internal sealed class MiningObjective : AIObjective
                 onAbandon: () =>
                 {
                     RemoveSubObjective(ref loadCutter);
-                    character.Report("Резак пустой, баллона для него нет — за борт не иду.", identifier: "ntcslogistics.cutterempty".ToIdentifier(), minDurationBetweenSimilar: 60);
+                    character.Report("Резак пустой, баллона для него нет — за борт не иду.", identifier: "ntcslogistics.cutternone".ToIdentifier(), minDurationBetweenSimilar: 600);
                     Mechanic.Log($"{character.Name}: вылазки нет — резак пустой, заправить нечем", Color.Orange);
                     Mechanic.Fled(character);
                     Abandon = true;
@@ -880,7 +882,7 @@ internal sealed class MiningObjective : AIObjective
                 {
                     RemoveSubObjective(ref pass);
                     Mechanic.Fled(character);   // not again at once: he went round the same three airlocks four times in five minutes
-                    character.Report("Через шлюзы не выйти — вылазку откладываю.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 30);
+                    character.Report("Через шлюзы не выйти — вылазку откладываю.", identifier: "ntcslogistics.exitfail".ToIdentifier(), minDurationBetweenSimilar: 300);
                     Abandon = true;
                 });
             return false;

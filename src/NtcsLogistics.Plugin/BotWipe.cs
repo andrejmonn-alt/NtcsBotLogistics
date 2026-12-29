@@ -4,8 +4,9 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// Every bot of our crew dead (there were bots this round, and we are out in a level, not at an outpost): the round ends by itself 20 s
-/// later, as the game ends it when every player is down — the campaign goes back to its last save. The players are warned on every
+/// Nobody of our crew left alive, bots or players (there were bots this round, and we are out in a level, not at an outpost): the round
+/// ends by itself 20 s
+/// later, as the game ends it when every player is down. While a player of the crew lives the round is his, however few bots are left — the campaign goes back to its last save. The players are warned on every
 /// screen; a bot brought back in those 20 s (or a new one) calls it off. Setting «РККФ: конец раунда, если погибли все боты».
 /// Only on the server (it ends the round for everyone).
 /// </summary>
@@ -33,12 +34,14 @@ internal static class BotWipe
         if (Level.Loaded is null || Level.IsLoadedOutpost || Outpost.Docked()) { since = -1; return; }
         var bots = Character.CharacterList.Where(c => c.IsBot && c.IsHuman && !c.Removed && c.IsOurCrew()).ToList();
         if (bots.Any(c => !c.IsDead)) { hadBots = true; if (since >= 0) Cancel(print); return; }
+        // A player alive: it is for him to play on (29 Dec: the last bot died, the players were alive — and the round was cut short).
+        if (Character.CharacterList.Any(c => !c.IsBot && c.IsHuman && !c.IsDead && !c.Removed && c.IsOurCrew())) { if (since >= 0) Cancel(print); return; }
         if (!hadBots || bots.Count == 0) return;
         var now = Timing.TotalTime;
         if (since < 0)
         {
             since = now;
-            Ustav.Banner($"Весь экипаж ботов погиб. Раунд завершится через {(int)Delay} с.");
+            Ustav.Banner($"Экипаж погиб. Раунд завершится через {(int)Delay} с.");
             print($"конец раунда: погибли все боты экипажа ({bots.Count}) — раунд завершится через {(int)Delay} с", Color.Red);
             return;
         }

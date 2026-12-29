@@ -160,7 +160,21 @@ internal sealed class PatrolVisit : RkkfVisit
                     nextReport = Timing.TotalTime + 30;
                     Print($"{Side}: патруль идёт к нам — {(int)(Vector2.Distance(Sub.WorldPosition, us.WorldPosition) / 100)} м, скорость {Sub.Velocity.Length():0.0}, штурвал {(Helm?.HasPower == true ? "под током" : "без тока")}, автопилот {(Helm?.AutoPilot == true ? "вкл" : "выкл")}", null);
                 }
-                if (Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000 || Travel())
+                var near = Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000;
+                var arrived = near || Travel();
+                // Rock over our hatch: nowhere to come down. It keeps by us and hails once we are in open water.
+                if (arrived && KomarikVisit.OurTopPort(us) is { } hatch && !RoomAbove(hatch))
+                {
+                    if (Elapsed > 600) { Leave("над нашим люком всё время скала"); break; }
+                    if (near) HoldAt(Sub.WorldPosition);
+                    if (Timing.TotalTime - crampedAt is < 0 or > 90)
+                    {
+                        crampedAt = Timing.TotalTime;
+                        Tell("Над вашим верхним люком скала, пристыковаться негде. Выходите на открытую воду, следуем за вами.", "cramped");
+                        Print($"{Side}: над нашим люком скала — патруль ждёт, пока выйдем на открытую воду", Color.Orange);
+                    }
+                }
+                else if (arrived)
                 {
                     HoldAt(Sub.WorldPosition);
                     if (Hunter) Demand(); else Hail(us);
@@ -191,11 +205,13 @@ internal sealed class PatrolVisit : RkkfVisit
 
             case Phase.Align:
             {
-                var target = DockedPosition() + new Vector2(0, 1000);
+                var target = DockedPosition() + new Vector2(0, LineUp);
                 var over = AlignAbove(us, target);
+                if (over) Glide(us, target, 2);
+                KeepStill(us);
                 var off = Sub.WorldPosition - target;
                 if (Vector2.Distance(Sub.WorldPosition, target) < 3000) PostOurGuards();
-                if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f)
+                if (over && Math.Abs(off.X) < 60 && Math.Abs(off.Y) < 200 && (Sub.Velocity - us.Velocity).Length() < 1.2f)
                 {
                     Tell("Над узлом. Начинаем спуск, контакт через несколько секунд.", "descend");
                     OurCommander?.Report("Патруль, вижу вас над узлом. Спуск разрешаю, люк открыт.", delay: 4,
@@ -210,9 +226,11 @@ internal sealed class PatrolVisit : RkkfVisit
             {
                 var target = DockedPosition();
                 HoldAt(target);
+                Glide(us, target, 0.8f);
+                KeepStill(us);
                 var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
-                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { ResetDetour(); Go(Phase.Align); break; }
-                if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
+                if (Math.Abs(Sub.WorldPosition.X - target.X) > 250) { ResetDetour(); Go(Phase.Align); break; }
+                if (Math.Abs(gap.X) < 60 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);
                     Boarding.Bridge(ours, Print);
@@ -252,6 +270,19 @@ internal sealed class PatrolVisit : RkkfVisit
                     Hide();
                 break;
         }
+    }
+
+    private double crampedAt = -1000;
+
+    /// <summary>Lining up or coming down: tells us to stop if a player drives on, and every 30 s logs how it stands (to see why it cannot dock).</summary>
+    private void KeepStill(Submarine us)
+    {
+        if (us.Velocity.Length() > 1)
+            Tell("Вы не стоите на месте! Застопорить ход, иначе стыковка невозможна.", "stop");
+        if (Timing.TotalTime < nextReport) return;
+        nextReport = Timing.TotalTime + 30;
+        var off = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
+        Print($"{Side}: стыковка ({(phase == Phase.Align ? "встаёт над узлом" : "спускается")}) — до узла {off.X / 100:0.0} м вбок, {off.Y / 100:0.0} м вверх; скорость {Sub.Velocity.Length():0.0}, наша {us.Velocity.Length():0.0}; в пути ещё {DetourLeft} точек", null);
     }
 
     /// <summary>The patrol's hull number: КП- and four digits, steady for the same sub.</summary>
@@ -544,6 +575,7 @@ internal sealed class PatrolVisit : RkkfVisit
     private void Hover(Submarine us)
     {
         HoldAt(DockedPosition() + new Vector2(0, 160));
+        Glide(us, DockedPosition() + new Vector2(0, 160), 1);
         var done = search.All(j => j.Finished) && raids.All(r => !r.Live);
         if (!gathering && (done || Elapsed > 300 && raids.Count == 0 || Elapsed > 420))
         {
@@ -567,8 +599,9 @@ internal sealed class PatrolVisit : RkkfVisit
     {
         var target = DockedPosition();
         HoldAt(target);
+        Glide(us, target, 0.8f);
         var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
-        if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
+        if (Math.Abs(gap.X) < 60 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
         {
             theirs.Dock(ours);
             Boarding.Bridge(ours, Print);

@@ -89,16 +89,23 @@ internal static class Morale
         && c.CurrentOrders?.Any(o => o.OrderGiver is { IsBot: false } g && (Esteem.Authority(g) || Ranks.Of(g) >= Ranks.Officer)) != true;
 
     /// <summary>
-    /// He says why he will not go out; a captain bot aboard threatens him with the firing squad (once in 5 minutes): the fear gives
+    /// He says why he will not go out; a captain bot aboard threatens him with the firing squad (once in 15 minutes): the fear gives
     /// way (for 10 minutes) with 70% at its first step, 50% at the second, 30% at the third — else he stands his ground, and the two
     /// think a little worse of each other.
     /// </summary>
     internal static void Refuse(Character c)
     {
+        // The whole scene once in 15 minutes for each man; between times he just does not go.
+        if (threatenedAt.TryGetValue(c.Name, out var at) && Timing.TotalTime - at is >= 0 and < 900) return;
+        threatenedAt[c.Name] = Timing.TotalTime;
         var lines = Fear(c, "outside") > 0 ? Talk.RefuseOutside : Talk.RefuseWater;
         c.Speak(Talk.Pick(random, lines), identifier: "ntcslogistics.morale.refuse".ToIdentifier(), minDurationBetweenSimilar: 60);
-        if (Captain.Bot() is not { } cap || cap == c || threatenedAt.TryGetValue(c.Name, out var at) && Timing.TotalTime - at < 300) return;
-        threatenedAt[c.Name] = Timing.TotalTime;
+        if (Captain.Bot() is not { } cap || cap == c)
+        {
+            // Nobody to order him (a player commands): he may pull himself together, with the same odds — else a player's sub never sees its ore.
+            if (random.NextDouble() < 0.9 - 0.2 * Math.Max(Fear(c, "outside"), Fear(c, "water"))) overriddenUntil[c.Name] = Timing.TotalTime + 600;
+            return;
+        }
         cap.Speak(string.Format(Talk.Pick(random, Talk.Threat), c.Name), delay: 3, identifier: $"ntcslogistics.threat.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
         var level = Math.Max(Fear(c, "outside"), Fear(c, "water"));
         // A respected captain's word is enough.

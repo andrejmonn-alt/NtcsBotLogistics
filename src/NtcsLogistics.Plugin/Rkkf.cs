@@ -1405,7 +1405,37 @@ internal abstract class RkkfVisit
     private float stuckFor;
 
     private Queue<Vector2>? detour;
+    protected int DetourLeft => detour?.Count ?? 0;
     private double detourStepSince;
+
+    /// <summary>How far above the docked place a shuttle lines up before coming down.</summary>
+    protected const float LineUp = 600;
+
+    /// <summary>
+    /// The last metres to a place by our sub, the way a careful pilot flies them: straight for it, slower the nearer, and carried along
+    /// with our sub if she drifts or a player has the helm. The autopilot alone swung about the point, or fell behind a moving sub, and
+    /// the shuttle left after six minutes without docking. Farther than <paramref name="within"/> the autopilot flies.
+    /// </summary>
+    protected void Glide(Submarine us, Vector2 target, float most, float within = 1500)
+    {
+        var way = target - Sub.WorldPosition;
+        if (way.Length() > within || us.Velocity.Length() > 4) return;
+        var speed = way / 100 * 0.8f;
+        if (speed.Length() > most) speed = Vector2.Normalize(speed) * most;
+        Sub.Velocity = us.Velocity + speed;
+    }
+
+    /// <summary>Is the water over our hatch wide and high enough for this shuttle to line up and come down (no rock in it)?</summary>
+    protected bool RoomAbove(DockingPort hatch)
+    {
+        var at = hatch.Item.WorldPosition;
+        var half = Sub.Borders.Width / 2f + 100;
+        var height = Sub.Borders.Height + LineUp + 200;
+        foreach (var x in new[] { -half, 0, half })
+            if (!Cover.Open(at + new Vector2(0, 150), at + new Vector2(x, height), 0)) return false;
+        return Cover.Open(at + new Vector2(-half, height), at + new Vector2(half, height), 0)
+            && Cover.Open(at + new Vector2(-half, 150), at + new Vector2(half, 150), 0);
+    }
 
     /// <summary>Starts a fresh approach to the spot above our docking hatch (the way round is worked out on the next call).</summary>
     protected void ResetDetour() => detour = null;
@@ -1876,10 +1906,11 @@ internal sealed class KomarikVisit : RkkfVisit
 
             case Phase.Align:
             {
-                var target = DockedPosition() + new Vector2(0, 1000);
+                var target = DockedPosition() + new Vector2(0, LineUp);
                 var over = AlignAbove(us, target);
+                if (over) Glide(us, target, 2);
                 var off = Sub.WorldPosition - target;
-                if (over && Math.Abs(off.X) < 40 && Math.Abs(off.Y) < 150 && Sub.Velocity.Length() < 0.5f) Go(Phase.Descend);
+                if (over && Math.Abs(off.X) < 60 && Math.Abs(off.Y) < 200 && (Sub.Velocity - us.Velocity).Length() < 1.2f) Go(Phase.Descend);
                 else if (Elapsed > 360) Leave(us, "не смогли встать над узлом");
                 break;
             }
@@ -1888,9 +1919,10 @@ internal sealed class KomarikVisit : RkkfVisit
             {
                 var target = DockedPosition();
                 HoldAt(target);
+                Glide(us, target, 0.8f);
                 var gap = theirs!.Item.WorldPosition - ours!.Item.WorldPosition;
-                if (Math.Abs(Sub.WorldPosition.X - target.X) > 120) { ResetDetour(); Go(Phase.Align); break; }
-                if (Math.Abs(gap.X) < 40 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
+                if (Math.Abs(Sub.WorldPosition.X - target.X) > 250) { ResetDetour(); Go(Phase.Align); break; }
+                if (Math.Abs(gap.X) < 60 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
                 {
                     theirs.Dock(ours);
                     Boarding.Bridge(ours, Print);
