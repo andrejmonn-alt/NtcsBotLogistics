@@ -208,7 +208,7 @@ internal static class Ustav
     }
 
     /// <summary>A notice on one player's screen only (a warning to him), whatever his headset channel. A bot gets nothing.</summary>
-    internal static void Notice(Character player, string text)
+    internal static void Notice(Character player, string text, string icon = "")
     {
         if (player.IsBot) return;
         text = text.Replace('/', '∕').Replace('=', '-').Replace('~', '-');
@@ -218,7 +218,7 @@ internal static class Ustav
             if (server.ConnectedClients.FirstOrDefault(c => c.Character == player) is { } client)
             {
                 var msg = ChatMessage.Create("", text, ChatMessageType.ServerMessageBoxInGame, null);
-                msg.IconStyle = "";
+                msg.IconStyle = icon;
                 server.SendDirectChatMessage(msg, client);
             }
             return;
@@ -226,7 +226,7 @@ internal static class Ustav
 #endif
 #if CLIENT
         if (GameMain.NetworkMember is null && Character.Controlled == player)
-            _ = new GUIMessageBox("", text, Array.Empty<LocalizedString>(), type: GUIMessageBox.Type.InGame);
+            _ = new GUIMessageBox("", text, Array.Empty<LocalizedString>(), type: GUIMessageBox.Type.InGame, iconStyle: icon);
 #endif
     }
 
@@ -240,7 +240,7 @@ internal static class Ustav
     }
 #endif
 
-    internal static void Banner(string text)
+    internal static void Banner(string text, string icon = "")
     {
         text = text.Replace('/', '∕').Replace('=', '-').Replace('~', '-');
 #if SERVER
@@ -249,7 +249,7 @@ internal static class Ustav
             foreach (var client in server.ConnectedClients)
             {
                 var msg = ChatMessage.Create("", text, ChatMessageType.ServerMessageBoxInGame, null);
-                msg.IconStyle = "";
+                msg.IconStyle = icon;
                 server.SendDirectChatMessage(msg, client);
             }
             return;
@@ -257,7 +257,7 @@ internal static class Ustav
 #endif
 #if CLIENT
         if (GameMain.NetworkMember is null)
-            _ = new GUIMessageBox("", text, Array.Empty<LocalizedString>(), type: GUIMessageBox.Type.InGame);
+            _ = new GUIMessageBox("", text, Array.Empty<LocalizedString>(), type: GUIMessageBox.Type.InGame, iconStyle: icon);
 #endif
     }
 

@@ -26,7 +26,7 @@ internal static class PlayerSurgery
 
     internal static void BotActed(Character patient) { if (!Open(patient)) byBots.Add(patient.ID); }
 
-    private static bool Open(Character patient) => patient.CharacterHealth.GetAllAfflictions().Any(a => a.Strength > 0.1f && OpenSite.Contains(a.Identifier));
+    internal static bool Open(Character patient) => patient.CharacterHealth.GetAllAfflictions().Any(a => a.Strength > 0.1f && OpenSite.Contains(a.Identifier));
 
     /// <summary>Checked where the bots' AI runs.</summary>
     internal static bool On(Character patient)

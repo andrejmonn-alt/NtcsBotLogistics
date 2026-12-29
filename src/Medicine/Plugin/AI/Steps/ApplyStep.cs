@@ -34,7 +34,7 @@ internal sealed class ApplyStep : IStepHandler
             if (ctx.Round.AssessmentOf(ctx.Patient.ID)?.Category == TriageCategory.Immediate) Speech.Immediate(ctx.Medic, ctx.Patient, chosen);
             return StepResult.Running();
         }
-        if (ctx.Now - session.ApplyStartedAt < chosen.Intervention.ApplySeconds) return StepResult.Running();
+        if (ctx.Now - session.ApplyStartedAt < chosen.Intervention.ApplySeconds * NtcsLogistics.Awards.Pace(ctx.Medic)) return StepResult.Running();
         // A player who just had the patient's health window open may have given the same delayed-effect drug (morphine,
         // naloxone, adrenaline, antibiotics); the reading cannot show it before delivery, so both windows must pass first.
         if (chosen.Intervention.DeliverySeconds > 0

@@ -109,6 +109,9 @@ internal static class Ledger
     /// <summary>The voyage's tasks, kept for the reckoning at its end.</summary>
     private static List<Mission> tasks = [];
 
+    /// <summary>The tasks of the voyage that is ending: the game's own list, or, when it has cleared that already, the one kept here.</summary>
+    internal static List<Mission> Voyage(GameSession session) => session.Missions.Any() ? session.Missions.ToList() : tasks;
+
     internal static void Update(float deltaTime)
     {
         clock += deltaTime;
@@ -126,7 +129,7 @@ internal static class Ledger
             if (!item.Removed || !item.Prefab.Category.HasFlag(MapEntityCategory.Medical)) continue;
             // Whom the holder had selected a moment ago, while the item was still there (a bot may let go right after applying it).
             var patient = patientThen ?? (holder.SelectedCharacter is { IsHuman: true } selected ? selected : holder);
-            if (!holder.IsBot && collapse.TryGetValue(patient, out var episode) && patient != holder) episode.Savers.Add(holder.Name);
+            if (!holder.IsBot && collapse.TryGetValue(patient, out var episode) && patient != holder) { episode.Savers.Add(holder.Name); Awards.Treated(holder, patient); }
             var price = item.Prefab.DefaultPrice?.Price ?? 0;
             if (price > 0) TreatmentCost[patient.Name] = TreatmentCost.GetValueOrDefault(patient.Name) + price;
         }
@@ -316,7 +319,7 @@ internal static class Ledger
     {
         if (GameMain.GameSession is not { Campaign: { } campaign } session || Submarine.MainSub is not { } sub) return null;
         // At the end of a voyage the game has cleared its own list by now: nothing was ever put in the fund (28 Dec, 3650 mk of rewards).
-        var done = session.Missions.Any() ? session.Missions.ToList() : tasks;
+        var done = Voyage(session);
         var reward = done.Where(m => m.Completed).Sum(m => m.GetReward(sub));
         tasks = [];
         var share = (int)Math.Round(reward * MissionShare);

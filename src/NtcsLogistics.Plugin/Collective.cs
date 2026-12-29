@@ -390,7 +390,7 @@ internal static class Collective
     private static void Vote(List<(Character, string)> script, List<Character> here, Character chair, Character subject, bool promote, int next)
     {
         var name = Ranks.Bare(subject);
-        var rank = promote ? Ranks.Genitive[next] : Ranks.Genitive[Math.Max(1, Ranks.Of(subject) - 1)];
+        var rank = promote ? Ranks.TitleOf(subject, next) : Ranks.TitleOf(subject, Math.Max(1, Ranks.Of(subject) - 1));
         // Who proposes: the one who thinks best (worst) of him; else the chair.
         var proposer = (promote
                 ? here.Where(h => h != subject && Of(h, subject) >= 15).OrderByDescending(h => Of(h, subject))

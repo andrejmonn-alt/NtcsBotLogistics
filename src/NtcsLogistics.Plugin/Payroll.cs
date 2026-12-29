@@ -174,7 +174,7 @@ internal static class Payroll
         ClearWalls();
         Esteem.OnRoundEnded();
         if (GameMain.GameSession is not { Campaign: not null } session || Level.Loaded?.Type == LevelData.LevelType.Outpost) return;
-        var missions = session.Missions.Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();
+        var missions = Ledger.Voyage(session).Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();
         MissionsTaken += missions.Count;
         MissionsDone += missions.Count(m => m.Completed);
     }

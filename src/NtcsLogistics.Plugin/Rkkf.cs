@@ -1155,7 +1155,7 @@ internal abstract class RkkfVisit
         r = c.Info?.Job?.Prefab.Identifier.Value switch
         {
             "captain" => "Старший лейтенант",
-            "medicaldoctor" => "Мичман",
+            "medicaldoctor" => "Старший военфельдшер",
             "engineer" => "Старшина",
             "mechanic" => "Старший Краснофлотец",
             _ => "Краснофлотец",

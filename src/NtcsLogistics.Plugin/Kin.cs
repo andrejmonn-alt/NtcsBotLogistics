@@ -124,7 +124,7 @@ internal static class Kin
                 var script = new List<(Character, string)>
                 {
                     (b, string.Format(Talk.Pick(random, TalkLife.KinHello[rel]), r.Name)),
-                    (relative, string.Format(Talk.Pick(random, TalkLife.KinAnswer[Female(rel) ? "f" : "m"]), Ranks.Bare(b).Split(' ')[0], Ranks.Name(Ranks.Of(b)).ToLowerInvariant())),
+                    (relative, string.Format(Talk.Pick(random, TalkLife.KinAnswer[Female(rel) ? "f" : "m"]), Ranks.Bare(b).Split(' ')[0], Ranks.Title(b, Ranks.Of(b)).ToLowerInvariant())),
                     (b, Talk.Pick(random, TalkLife.KinTalk)),
                     (relative, Talk.Pick(random, TalkLife.KinFarewell)),
                 };

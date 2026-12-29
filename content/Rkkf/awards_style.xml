@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tools/awards/draw.py: do not edit by hand. -->
+<Style>
+  <ntcs_aw_m_brotherhood color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_m_brotherhood" texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_m_brotherhood>
+  <ntcs_aw_m_hope color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_m_hope" texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_m_hope>
+  <ntcs_aw_m_light color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_m_light" texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_m_light>
+  <ntcs_aw_m_revolution color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_m_revolution" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_m_revolution>
+  <ntcs_aw_c_crew color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_c_crew" texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_c_crew>
+  <ntcs_aw_c_ark color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_c_ark" texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_c_ark>
+  <ntcs_aw_c_duty color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_c_duty" texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_c_duty>
+  <ntcs_aw_c_wheel color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_c_wheel" texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,0,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_c_wheel>
+  <ntcs_aw_s_shield color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_s_shield" texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_s_shield>
+  <ntcs_aw_s_red color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_s_red" texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_s_red>
+  <ntcs_aw_s_watch color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_s_watch" texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_s_watch>
+  <ntcs_aw_s_wall color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_s_wall" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_s_wall>
+  <ntcs_aw_k_hull color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_k_hull" texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_k_hull>
+  <ntcs_aw_k_hands color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_k_hands" texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_k_hands>
+  <ntcs_aw_k_ore color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_k_ore" texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_k_ore>
+  <ntcs_aw_k_dry color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_k_dry" texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,128,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_k_dry>
+  <ntcs_aw_e_atom color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_e_atom" texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_e_atom>
+  <ntcs_aw_e_lamp color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_e_lamp" texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_e_lamp>
+  <ntcs_aw_e_spark color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_e_spark" texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_e_spark>
+  <ntcs_aw_e_fire color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_e_fire" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_e_fire>
+  <ntcs_aw_n_anchor color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_n_anchor" texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_n_anchor>
+  <ntcs_aw_n_star color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_n_star" texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_n_star>
+  <ntcs_aw_n_globe color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_n_globe" texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_n_globe>
+  <ntcs_aw_n_course color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_n_course" texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,256,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_n_course>
+  <ntcs_aw_hero color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_hero" texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_hero>
+  <ntcs_aw_x_moloch color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_moloch" texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_moloch>
+  <ntcs_aw_x_endworm color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_endworm" texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_endworm>
+  <ntcs_aw_x_doomworm color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_doomworm" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_doomworm>
+  <ntcs_aw_x_charybdis color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_charybdis" texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_charybdis>
+  <ntcs_aw_x_latcher color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_latcher" texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_latcher>
+  <ntcs_aw_x_thalamus color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_thalamus" texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_thalamus>
+  <ntcs_aw_x_coalition color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_coalition" texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,384,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_coalition>
+  <ntcs_aw_x_pirate color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_pirate" texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_pirate>
+  <ntcs_aw_x_husk color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_husk" texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_husk>
+  <ntcs_aw_x_hunt1 color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_hunt1" texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_hunt1>
+  <ntcs_aw_x_hunt5 color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_hunt5" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_hunt5>
+  <ntcs_aw_x_abyss color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_abyss" texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_abyss>
+  <ntcs_aw_x_baptism color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_x_baptism" texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_x_baptism>
+  <ntcs_aw_p_rescue color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_p_rescue" texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_p_rescue>
+  <ntcs_aw_p_phoenix color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_p_phoenix" texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,512,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_p_phoenix>
+  <ntcs_aw_p_veteran color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_p_veteran" texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,640,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_p_veteran>
+  <ntcs_aw_p_music color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_p_music" texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,640,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_p_music>
+  <ntcs_aw_p_flora color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_p_flora" texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,640,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_p_flora>
+  <ntcs_aw_p_bottle color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_p_bottle" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,640,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_p_bottle>
+</Style>

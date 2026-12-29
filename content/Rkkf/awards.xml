@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tools/awards/draw.py: do not edit by hand. -->
+<Items>
+  <Item name="Орден Человечности и Братства" identifier="ntcs_aw_m_brotherhood" description="За что: 30 операций или 30 спасённых от остановки сердца. Даёт: бот лечит на 10% быстрее, ходит на 5% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Крест Надежды Европы" identifier="ntcs_aw_m_hope" description="За что: 100 излеченных. Даёт: бот лечит ещё на 10% быстрее, здоровье +10%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Единственного Света" identifier="ntcs_aw_m_light" description="За что: вылеченный разрыв аорты. Даёт: медицина +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Врача Революции" identifier="ntcs_aw_m_revolution" description="За что: 200 излеченных. Даёт: бот лечит ещё на 15% быстрее, здоровье +10%, ходит на 5% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Сбережённого Экипажа" identifier="ntcs_aw_c_crew" description="За что: 5 переходов подряд без погибших. Даёт: после каждого перехода экипаж спокойнее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Стального Ковчега" identifier="ntcs_aw_c_ark" description="За что: 15 переходов подряд без погибших. Даёт: здоровье +15%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Выполненного Долга" identifier="ntcs_aw_c_duty" description="За что: 30 выполненных заданий. Даёт: управление +10, ходит на 5% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Подлёдного Командарма" identifier="ntcs_aw_c_wheel" description="За что: 50 переходов. Даёт: оружие +10, ходит на 10% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,0,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,0,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Щита Экипажа" identifier="ntcs_aw_s_shield" description="За что: 30 убитых тварей. Даёт: оружие +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Красной Глубины" identifier="ntcs_aw_s_red" description="За что: 100 убитых тварей. Даёт: орудие перезаряжается на 15% быстрее, разброс меньше." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Ночного Дозора" identifier="ntcs_aw_s_watch" description="За что: 25 вооружённых врагов. Даёт: стреляет на 15% чаще." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Живой Стены" identifier="ntcs_aw_s_wall" description="За что: 10 переходов подряд без погибших. Даёт: здоровье +20%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Целого Корпуса" identifier="ntcs_aw_k_hull" description="За что: 30 заваренных пробоин. Даёт: варит корпус на 25% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Золотых Рук" identifier="ntcs_aw_k_hands" description="За что: 150 починок. Даёт: чинит механику на 25% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Рудной Жилы" identifier="ntcs_aw_k_ore" description="За что: 40 добытых минералов. Даёт: плавает на 15% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Сухих Трюмов" identifier="ntcs_aw_k_dry" description="За что: 10 приходов на стоянку без единой поломки. Даёт: механика +10, здоровье +10%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,128,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,128,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Мирного Атома" identifier="ntcs_aw_e_atom" description="За что: 40 перезарядок реактора. Даёт: электрика +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Негаснущего Света" identifier="ntcs_aw_e_lamp" description="За что: 10 приходов на стоянку с целой электрикой. Даёт: чинит электрику на 25% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Золотой Искры" identifier="ntcs_aw_e_spark" description="За что: 150 починок. Даёт: чинит всё на 15% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Укротителя Огня" identifier="ntcs_aw_e_fire" description="За что: 10 потушенных пожаров. Даёт: здоровье +15%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Тихой Швартовки" identifier="ntcs_aw_n_anchor" description="За что: 10 чистых швартовок. Даёт: управление +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Полярной Звезды" identifier="ntcs_aw_n_star" description="За что: 10 переходов без удара о скалы и пробоин. Даёт: ходит на 10% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Дальнего Плавания" identifier="ntcs_aw_n_globe" description="За что: 30 переходов. Даёт: здоровье +10%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Орден Верного Курса" identifier="ntcs_aw_n_course" description="За что: 50 чистых швартовок. Даёт: управление +15, здоровье +10%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,256,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,256,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Золотая Звезда Героя РККФ" identifier="ntcs_aw_hero" description="За что: все четыре ордена своей профессии. Даёт: здоровье +20%, ходит на 10% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «За победу над Молохом»" identifier="ntcs_aw_x_moloch" description="За что: убит Молох." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Гибель Червя Рока»" identifier="ntcs_aw_x_endworm" description="За что: убит Червь Рока." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Гибельный червь повержен»" identifier="ntcs_aw_x_doomworm" description="За что: убит Гибельный червь." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Глотка Харибды»" identifier="ntcs_aw_x_charybdis" description="За что: убита Харибда." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Сорванный Блокиратор»" identifier="ntcs_aw_x_latcher" description="За что: убит Блокиратор." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «За выжженный Таламус»" identifier="ntcs_aw_x_thalamus" description="За что: уничтожен Таламус." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «За разгром солдат Коалиции»" identifier="ntcs_aw_x_coalition" description="За что: экипаж одолел 10 солдат Коалиции." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,384,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,384,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Гроза пиратов»" identifier="ntcs_aw_x_pirate" description="За что: экипаж одолел 15 пиратов." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «За борьбу с хасками»" identifier="ntcs_aw_x_husk" description="За что: экипаж убил 20 хасков." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Сотня тварей»" identifier="ntcs_aw_x_hunt1" description="За что: экипаж убил 100 тварей." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Пятьсот тварей»" identifier="ntcs_aw_x_hunt5" description="За что: экипаж убил 500 тварей." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Вернувшимся из Бездны»" identifier="ntcs_aw_x_abyss" description="За что: побывал в Бездне и дошёл до порта." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Боевое крещение»" identifier="ntcs_aw_x_baptism" description="За что: первый переход." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «За спасение из моря»" identifier="ntcs_aw_p_rescue" description="За что: трижды вытащил товарища. Даёт: плавает на 10% быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="768,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Трижды живой»" identifier="ntcs_aw_p_phoenix" description="За что: трижды вернулся после остановки сердца или дыхания. Даёт: здоровье +5%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,512,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="896,512,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Ветеран Европы»" identifier="ntcs_aw_p_veteran" description="За что: 25 переходов. Даёт: здоровье +5%." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,640,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,640,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Душа экипажа»" identifier="ntcs_aw_p_music" description="За что: 10 раз играл для экипажа." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,640,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="128,640,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Медаль «Садовник наоборот»" identifier="ntcs_aw_p_flora" description="За что: 5 раз выжег балластную флору. Даёт: жжёт флору в полтора раза быстрее." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,640,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="256,640,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Чугунная медаль «За пьянство»" identifier="ntcs_aw_p_bottle" description="За что: трижды напился на вахте. Даёт: ничего, кроме стыда." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,640,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,640,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Наградная планка" identifier="ntcs_plank" description="Ордена и медали владельца. Наведи курсор, чтобы рассмотреть каждую награду." category="Misc" tags="smallitem" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body width="110" height="60" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+    <ItemContainer capacity="48" slotsperrow="8" maxstacksize="1" hideitems="true" canbeselected="false">
+      <Containable items="ntcsaward" />
+    </ItemContainer>
+  </Item>
+</Items>

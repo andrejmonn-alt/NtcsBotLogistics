@@ -62,6 +62,7 @@ internal static class Esteem
         if (Entity.FindEntityByID((ushort)medicId) is not Character medic || Entity.FindEntityByID((ushort)patientId) is not Character patient) return;
         if (!medic.IsOurCrew() || !patient.IsOurCrew() || patient.IsDead) return;
         Addict.Tended(patient);
+        if (outcome.Reason.StartsWith("surgery completed")) Awards.Operated(medic, outcome.Reason[(outcome.Reason.IndexOf(':') + 1)..].Trim());
         if (outcome.Reason.StartsWith("surgery completed"))
             Deed(medic, 2, "surgery", $"прооперировал {patient.Name}", patient.WorldPosition, cap: 10, about: patient.Name);
         else if (outcome.Reason == "completed")
@@ -124,6 +125,7 @@ internal static class Esteem
     {
         if (subject is null || !subject.IsOurCrew()) return;
         Nicknames.OnDeed(subject, kind);
+        Awards.OnDeed(subject, kind);
         if (cap > 0)
         {
             var key = (subject.Name, kind);
@@ -209,7 +211,8 @@ internal static class Esteem
     internal static void OnRoundEnded()
     {
         if (GameMain.GameSession is not { Campaign: not null } session || Level.Loaded?.Type == LevelData.LevelType.Outpost) return;
-        var missions = session.Missions.Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();
+        var missions = Ledger.Voyage(session).Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective).ToList();
+        Awards.OnRoundEnded(missions.Count(m => m.Completed));
         foreach (var cap in Trade("captain"))
         {
             var done = missions.Count(m => m.Completed);
@@ -296,6 +299,7 @@ internal static class Esteem
         {
             if (!dead.IsHuman)
             {
+                if (dead.WasHostile()) Awards.OnKill(dead, ours: dead.CauseOfDeath?.Killer is { } by && by.IsOurCrew());
                 if (dead.CauseOfDeath?.Killer is { } k && k.IsOurCrew() && dead.WasHostile())
                 {
                     Nicknames.OnKill(k, dead);
@@ -308,7 +312,7 @@ internal static class Esteem
                 if (dead.CauseOfDeath?.Killer is not { } slayer || !slayer.IsOurCrew()) continue;
                 if (dead.IsHuman && Wanted.FactionOf(dead) is { } deadFaction) Ideology.Offended(slayer, deadFaction, $"убил {dead.Name}", killed: true);
                 if (Prisoners.Is(dead)) Deed(slayer, -6, "outsider", $"убил пленного {dead.Name}, которого надо было довезти живым", everyone: true, cap: 18);
-                else if (dead.WasHostile() || Foes.Was(dead)) Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12);
+                else if (dead.WasHostile() || Foes.Was(dead)) { Awards.OnKill(dead, ours: true); Deed(slayer, 3, "pirates", "отбивался от пиратов", everyone: true, cap: 12); }
                 else if (!Storm.Active && !Wanted.LawfulArrest(slayer))
                 {
                     // A man who was no enemy, killed by one of ours: shock all round.

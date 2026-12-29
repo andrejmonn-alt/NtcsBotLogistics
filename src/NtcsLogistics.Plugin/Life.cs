@@ -50,6 +50,7 @@ internal static class Life
         Apprentice.Reset();
         Kin.Reset();
         Ranks.Reset();
+        Awards.Reset();
         Pastime.Reset();
         Convicts.Reset();
         Passengers.Reset();
@@ -63,6 +64,7 @@ internal static class Life
         Ranks.SendNames();
         fast -= deltaTime;
         slow -= deltaTime;
+        Guard("награды", () => Awards.Update(deltaTime, sub, print), print);
         Guard("реакции", () => Reactions.Update(deltaTime, sub, print), print);
         if (fast <= 0)
         {
@@ -114,6 +116,7 @@ internal static class Life
     {
         var e = new XElement("life");
         Ranks.Save(e);
+        Awards.Save(e);
         Nature.Save(e);
         Bonds.Save(e);
         Apprentice.Save(e);
@@ -132,6 +135,7 @@ internal static class Life
         // otherwise each would be dealt twice in one round.
         if (e is null && Crew().Any()) return;
         Ranks.Load(e);
+        Awards.Load(e);
         Nature.Load(e);
         Bonds.Load(e);
         Apprentice.Load(e);

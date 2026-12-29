@@ -44,6 +44,7 @@ internal static class TreatProbe
         var name = item.Prefab.Identifier.Value;
         watched = item;
         runs = 0;
+        NtcsLogistics.Awards.Treated(medic, patient);
         try { item.ApplyTreatment(medic, patient, limb); }
         finally { watched = null; }
         var after = PatientReader.Read(patient, RoundCoordinator.Now);

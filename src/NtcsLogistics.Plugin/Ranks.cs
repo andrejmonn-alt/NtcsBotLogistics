@@ -13,6 +13,8 @@ namespace NtcsLogistics;
 /// work of his section), Мичман, Старший мичман (keep a whole line of service in order), Младший лейтенант, Лейтенант, Старший
 /// лейтенант (may take the ship through a crisis), Капитан (answers for the ship), Майор, Контр-адмирал, Вице-адмирал, Адмирал.
 /// A rank is trust and experience: no extra ration, no immunity — only the right to teach and to command by the Устав.</item>
+/// <item>Medics have their own ladder of as many steps: Младший фельдшер, Фельдшер, Старший, Главный фельдшер, Военфельдшер, Старший
+/// военфельдшер, Младший военврач, Военврач 3-го, 2-го, 1-го ранга, Главный военврач, Бригврач, Дивврач, Корврач, Армврач.</item>
 /// <item>First seen: the captain — Капитан; a newcomer hired later — Доброволец; the first crew — Краснофлотец, a bot strong in his
 /// trade higher (skill 60 — Старший краснофлотец, 75 — Старшина, 90 — Мичман).</item>
 /// <item>Service: a Доброволец becomes Младший краснофлотец after three stops, then Краснофлотец after three more.</item>
@@ -47,6 +49,33 @@ internal static class Ranks
         "младшего лейтенанта", "лейтенанта", "старшего лейтенанта", "капитана", "майора", "контр-адмирала", "вице-адмирала", "адмирала",
     ];
 
+    /// <summary>The medical service has a ladder of its own, step for step with the other: from Младший фельдшер, never a Краснофлотец.</summary>
+    private static readonly string[] MedFull =
+    [
+        "", "Младший фельдшер", "Фельдшер", "Старший фельдшер", "Главный фельдшер", "Военфельдшер", "Старший военфельдшер", "Младший военврач",
+        "Военврач 3-го ранга", "Военврач 2-го ранга", "Военврач 1-го ранга", "Главный военврач", "Бригврач", "Дивврач", "Корврач", "Армврач",
+    ];
+
+    private static readonly string[] MedShort =
+    [
+        "", "Мл. фельдшер", "Фельдшер", "Ст. фельдшер", "Гл. фельдшер", "Военфельдш.", "Ст. военфельдш.", "Мл. военврач",
+        "Военврач 3 р.", "Военврач 2 р.", "Военврач 1 р.", "Гл. военврач", "Бригврач", "Дивврач", "Корврач", "Армврач",
+    ];
+
+    private static readonly string[] MedGenitive =
+    [
+        "", "младшего фельдшера", "фельдшера", "старшего фельдшера", "главного фельдшера", "военфельдшера", "старшего военфельдшера", "младшего военврача",
+        "военврача 3-го ранга", "военврача 2-го ранга", "военврача 1-го ранга", "главного военврача", "бригврача", "дивврача", "корврача", "армврача",
+    ];
+
+    private static bool Medical(Character c) => c.HasJob("medicaldoctor");
+
+    /// <summary>«Мичман», for a medic «Старший военфельдшер».</summary>
+    internal static string Title(Character c, int rank) => rank is > 0 and < 16 ? (Medical(c) ? MedFull : Full)[rank] : "";
+
+    /// <summary>«присвоить звание …» — his own ladder's.</summary>
+    internal static string TitleOf(Character c, int rank) => rank is > 0 and < 16 ? (Medical(c) ? MedGenitive : Genitive)[rank] : "";
+
     internal const int Teacher = 4, Officer = 8, CrewCap = 10, CaptainCap = 11;
 
     private sealed class Record
@@ -66,14 +95,12 @@ internal static class Ranks
     private static Action<string, Color?> log = (_, _) => { };
 
     // Prefixes to strip, longest first, so «Старший мичман» is not taken for «Мичман».
-    private static readonly string[] Prefixes = Full.Concat(Short).Where(p => p.Length > 0).Distinct().OrderByDescending(p => p.Length).ToArray();
+    private static readonly string[] Prefixes = Full.Concat(Short).Concat(MedFull).Concat(MedShort).Where(p => p.Length > 0).Distinct().OrderByDescending(p => p.Length).ToArray();
 
     internal static int Of(Character? c) => c is not null && records.TryGetValue(Life.Key(c), out var r) ? r.Rank : 0;
 
-    internal static string Name(int rank) => rank is > 0 and < 16 ? Full[rank] : "";
-
     /// <summary>«товарищ мичман» — how a crewman is addressed (without a rank yet: «товарищ»).</summary>
-    internal static string Address(Character c) => Of(c) is var r and > 0 ? "товарищ " + Full[r].ToLowerInvariant() : "товарищ";
+    internal static string Address(Character c) => Of(c) is var r and > 0 ? "товарищ " + Title(c, r).ToLowerInvariant() : "товарищ";
 
     /// <summary>The name without the rank: «Иван Петров».</summary>
     internal static string Bare(Character c) => records.TryGetValue(Life.Key(c), out var r) && r.Bare.Length > 0 ? r.Bare : Strip(c.Name);
@@ -97,8 +124,10 @@ internal static class Ranks
 
     private static bool Shown(Character c) => Mode == 2 || Mode == 1 && c.IsBot;
 
-    internal static string Compose(int rank, string bare)
+    internal static string Compose(int rank, string bare, bool medic)
     {
+        var full = medic ? MedFull : Full;
+        var brief = medic ? MedShort : Short;
         if (rank <= 0) return bare;
         const int max = Barotrauma.Networking.Client.MaxNameLength;
         string Initial(string n)
@@ -106,9 +135,9 @@ internal static class Ranks
             var parts = n.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return parts.Length > 1 ? $"{parts[0][0]}. {string.Join(' ', parts.Skip(1))}" : n;
         }
-        foreach (var candidate in new[] { $"{Full[rank]} {bare}", $"{Full[rank]} {Initial(bare)}", $"{Short[rank]} {bare}", $"{Short[rank]} {Initial(bare)}" })
+        foreach (var candidate in new[] { $"{full[rank]} {bare}", $"{full[rank]} {Initial(bare)}", $"{brief[rank]} {bare}", $"{brief[rank]} {Initial(bare)}" })
             if (candidate.Length <= max) return candidate;
-        return $"{Short[rank]} {Initial(bare)}"[..max];
+        return $"{brief[rank]} {Initial(bare)}"[..max];
     }
 
     internal static void Reset()
@@ -134,7 +163,7 @@ internal static class Ranks
         {
             r = new Record { Rank = FirstRank(c), Bare = Strip(c.Name) };
             records[key] = r;
-            log($"звания: {r.Bare} — {Full[r.Rank]}", null);
+            log($"звания: {r.Bare} — {Title(c, r.Rank)}", null);
         }
         Show(c, r);
         return r;
@@ -150,12 +179,13 @@ internal static class Ranks
     private static int FirstRank(Character c)
     {
         if (c.HasJob("captain")) return 11;
-        if (!c.IsBot) return 3;
+        if (!c.IsBot) return Medical(c) ? 1 : 3;
         // Hired after the campaign's first crew: a volunteer, proven by service. A veteran of three stops and more (a campaign that
         // began before the ranks) is ranked by his trade.
         if (!Ideology.FreshCrew && GameMain.GameSession?.Campaign is not null && Collective.ServedStops(c) < 3) return 1;
         var skill = c.Info?.Job?.PrimarySkill?.Identifier is { } id ? c.GetSkillLevel(id) : 0;
-        return skill >= 90 ? 6 : skill >= 75 ? 5 : skill >= 60 ? 4 : 3;
+        // A medic begins at the bottom of his own ladder, Младший фельдшер, higher only by his skill.
+        return (skill >= 90 ? 6 : skill >= 75 ? 5 : skill >= 60 ? 4 : 3) - (Medical(c) ? 2 : 0);
     }
 
     /// <summary>Puts the rank before the name (or takes it off, if ranks are switched off), through the game's renaming.</summary>
@@ -173,7 +203,7 @@ internal static class Ranks
             r.Bare = SlavicNames.For(c, Life.Key(c), taken);
             log($"имена: {was} → {r.Bare}", null);
         }
-        var desired = Shown(c) ? Compose(r.Rank, r.Bare) : r.Bare;
+        var desired = Shown(c) ? Compose(r.Rank, r.Bare, Medical(c)) : r.Bare;
         if (desired == current) { r.Given = current; return; }
         Rename(c, info, current, desired);
         r.Given = info.Name;
@@ -225,7 +255,7 @@ internal static class Ranks
             if (r.Rank < 3 && r.Stops >= 3)
             {
                 Set(c, r.Rank + 1, $"выслуга: {r.Stops} стоянки");
-                if (c.IsBot) c.Speak(string.Format(Talk.Pick(random, TalkLife.ServicePromoted), Full[r.Rank]), delay: 4,
+                if (c.IsBot) c.Speak(string.Format(Talk.Pick(random, TalkLife.ServicePromoted), Title(c, r.Rank)), delay: 4,
                     identifier: $"ntcslogistics.rankup.{c.ID}".ToIdentifier(), minDurationBetweenSimilar: 60);
             }
         }
@@ -238,11 +268,11 @@ internal static class Ranks
         rank = Math.Clamp(rank, 1, 15);
         if (r.Rank == rank) return;
         var up = rank > r.Rank;
-        log($"звания: {r.Bare} — {Full[r.Rank]} → {Full[rank]} ({why})", up ? Color.LightGreen : Color.Orange);
+        log($"звания: {r.Bare} — {Title(c, r.Rank)} → {Title(c, rank)} ({why})", up ? Color.LightGreen : Color.Orange);
         r.Rank = rank;
         r.Stops = r.Reprimands = r.Merit = 0;
         Show(c, r);
-        if (!c.IsBot) Ustav.Notice(c, up ? $"Вам присвоено звание: {Full[rank]}." : $"Вы понижены в звании: {Full[rank]}.");
+        if (!c.IsBot) Ustav.Notice(c, up ? $"Вам присвоено звание: {Title(c, rank)}." : $"Вы понижены в звании: {Title(c, rank)}.");
     }
 
     // ---------------------------------------------------------------- the meeting
@@ -284,14 +314,14 @@ internal static class Ranks
         if (passed)
         {
             Set(subject, next, $"собрание: за {yes}, против {no}");
-            Ustav.Banner($"Собрание экипажа присвоило {name} звание {Genitive[next]} (за {yes}, против {no}).");
+            Ustav.Banner($"Собрание экипажа присвоило {name} звание {TitleOf(subject, next)} (за {yes}, против {no}).");
             foreach (var b in Life.Bots().Where(b => b != subject)) Esteem.Lean(b.Name, subject.Name, 1);
         }
         else
         {
             var r = Ensure(subject);
             r.Stops = Math.Max(0, r.Stops - 1);   // another try at a later stop
-            Ustav.Banner($"Собрание экипажа отклонило представление {name} к званию {Genitive[next]} (за {yes}, против {no}).");
+            Ustav.Banner($"Собрание экипажа отклонило представление {name} к званию {TitleOf(subject, next)} (за {yes}, против {no}).");
         }
     }
 
@@ -303,7 +333,7 @@ internal static class Ranks
         if (passed)
         {
             Set(subject, r.Rank - 1, $"собрание понизило: за {yes}, против {no}");
-            Ustav.Banner($"Собрание экипажа понизило {name} до звания {Genitive[r.Rank]} (за {yes}, против {no}).");
+            Ustav.Banner($"Собрание экипажа понизило {name} до звания {TitleOf(subject, r.Rank)} (за {yes}, против {no}).");
         }
         else Ustav.Banner($"Собрание экипажа не стало понижать {name} в звании (за {yes}, против {no}).");
     }
@@ -319,7 +349,7 @@ internal static class Ranks
         if (++r.Reprimands < 2 || r.Rank <= 3) return;
         var name = Bare(c);
         Set(c, r.Rank - 1, "второй выговор собрания в этом звании");
-        Ustav.Banner($"Второй выговор в звании: {name} понижен до звания {Genitive[r.Rank]}.");
+        Ustav.Banner($"Второй выговор в звании: {name} понижен до звания {TitleOf(c, r.Rank)}.");
     }
 
     /// <summary>Console: «ntcslog rank имя N» (N — number of the rank 1–15 or its name).</summary>
@@ -328,10 +358,10 @@ internal static class Ranks
         var c = Life.Crew().FirstOrDefault(x => x.Name.Contains(who, StringComparison.OrdinalIgnoreCase));
         if (c is null) return $"нет такого в экипаже: «{who}»";
         var n = int.TryParse(rank, out var i) ? i
-            : Array.FindIndex(Full, f => f.Length > 0 && f.Equals(rank, StringComparison.OrdinalIgnoreCase));
+            : Array.FindIndex(Medical(c) ? MedFull : Full, f => f.Length > 0 && f.Equals(rank, StringComparison.OrdinalIgnoreCase));
         if (n is < 1 or > 15) return "звание: число 1–15 или название (Краснофлотец, Мичман…)";
         Set(c, n, "приказ из консоли");
-        return $"{Bare(c)} — {Full[n]}";
+        return $"{Bare(c)} — {Title(c, n)}";
     }
 
     // ---------------------------------------------------------------- speech: a title before a ranked name
@@ -390,7 +420,7 @@ internal static class Ranks
         {
             var r = records.GetValueOrDefault(Life.Key(c));
             if (r is null) continue;
-            yield return $"  {Full[r.Rank]} {r.Bare}: стоянок в звании {r.Stops} (нужно {StopsNeeded(r)}), стоят. {Esteem.Standing(c.Name) ?? 0:0} (нужно {StandingNeeded(r):0})"
+            yield return $"  {Title(c, r.Rank)} {r.Bare}: стоянок в звании {r.Stops} (нужно {StopsNeeded(r)}), стоят. {Esteem.Standing(c.Name) ?? 0:0} (нужно {StandingNeeded(r):0})"
                 + (r.Merit > 0 ? $", благодарностей {r.Merit}" : "") + (r.Reprimands > 0 ? $", выговоров {r.Reprimands}" : "");
         }
     }
