@@ -104,6 +104,7 @@ internal sealed class PatrolVisit : RkkfVisit
     internal static void ClearWalls()
     {
         CultVisit.ClearWalls();
+        PasserVisit.ClearWalls();
         foreach (var (wall, handler) in watchedWalls)
         {
             try { wall.OnHealthChanged -= handler; }

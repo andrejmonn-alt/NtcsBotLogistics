@@ -40,7 +40,7 @@ internal static class Rkkf
     /// <summary>When the patrol comes out on this level (2–6 minutes in).</summary>
     private static float patrolDue = 240;
 
-    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag) || m.Tags.Contains(CultVisit.Tag) || m.Tags.Contains(ArrestTag);
+    private static bool IsVisit(MissionPrefab m) => m.Tags.Contains(Tag) || m.Tags.Contains(PatrolTag) || m.Tags.Contains(CultVisit.Tag) || m.Tags.Contains(ArrestTag) || m.Tags.Contains(PasserVisit.Tag);
 
     /// <summary>Chance that a crossing gets the Church of Husk's sub instead of any other; more often to or from its own outposts.</summary>
     private const double CultChance = 0.15, CultChanceAtHome = 0.4;
@@ -60,7 +60,7 @@ internal static class Rkkf
     /// <summary>A line about a visitor nobody is to know of goes to the log file, any other to the console.</summary>
     private static void LogVisit(MissionPrefab m, string text)
     {
-        if (m.Tags.Contains(CultVisit.Tag)) NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, text);
+        if (m.Tags.Contains(CultVisit.Tag) || m.Tags.Contains(PasserVisit.Tag)) NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, text);
         else Log(text, Color.LightBlue);
     }
 
@@ -309,8 +309,9 @@ internal static class Rkkf
     }
 
     /// <summary>
-    /// What sails this crossing, or null: nobody. The Profsoyuz's call brings the Komarik for sure. Else nobody at all on
-    /// <see cref="ModSettings.EmptyChance"/> of the crossings (30%); on half of the rest a small shuttle, drawn evenly — the separatists'
+    /// What sails this crossing, or null: nobody. The Profsoyuz's call brings the Komarik for sure. Else one roll for the three shares that
+    /// make up the whole: nobody at all on <see cref="ModSettings.EmptyChance"/> of the crossings (30%), an ordinary vanilla sub of no faction
+    /// on <see cref="ModSettings.PasserChance"/> (25%), a faction's on what is left (45%). Of these last: half a small shuttle, drawn evenly — the separatists'
     /// Kapsul-56B, the Coalition's patrol boat or the RKKF's Komarik; on the other half one of the others: the Church of Husk, the lone
     /// U-Boat (with its package), the Nikitandr on the separatists' waters, else an RKKF sub by the biome's weights.
     /// A faction whose arrest shuttle comes on this crossing sends no patrol besides it.
@@ -320,7 +321,10 @@ internal static class Rkkf
         var komarik = prefabs.FirstOrDefault(p => p.Identifier == "rkkfkomarik");
         if (CultCalled && DrawCult(cultHome) is { } asked) return asked;
         if (UnionCalled && komarik is not null) return komarik;
-        if (random.NextDouble() < ModSettings.EmptyChance) return null;
+        var roll = random.NextDouble();
+        if (roll < ModSettings.EmptyChance) return null;
+        // Where it has no sub for the biome (the end of the map) its share goes to the factions' subs.
+        if (roll < ModSettings.EmptyChance + ModSettings.PasserChance && PasserVisit.Draw(biome) is { } passer) return passer;
         var free = patrols.Where(p => FactionOf(p) != hunting).ToList();
         var shuttles = new[]
         {
@@ -485,7 +489,8 @@ internal static class Rkkf
             var holder = random.Next(2) == 0 ? "separatists" : "coalition";
             var patrol = PatrolOf(patrols, holder, biome);
             var uboat = UBoat();
-            var pick = DrawCult(false) is { } cult ? cult : uboat is not null && random.NextDouble() < UBoatChance ? uboat
+            var pick = !CultCalled && random.NextDouble() < ModSettings.PasserChance && PasserVisit.Draw(biome) is { } passer ? passer
+                : DrawCult(false) is { } cult ? cult : uboat is not null && random.NextDouble() < UBoatChance ? uboat
                 : patrol is not null && random.NextDouble() < PatrolChance ? patrol : prefabs.Count > 0 ? PickRkkf(prefabs, biome) : patrol;
             if (pick is null) return;
             Add(mode, pick);
@@ -526,7 +531,7 @@ internal static class Rkkf
                 // For the developer, not the crew: the log file only (a bot used to read it out in the chat at every crossing).
                 NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"визиты, диагностика: {problem}");
             }
-            else if (Waiting().FirstOrDefault()?.Prefab is { } p) LogVisit(p, $"{(p.Tags.Contains(CultVisit.Tag) ? "Церковь Хаска: на уровне есть подлодка" : PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста");
+            else if (Waiting().FirstOrDefault()?.Prefab is { } p) LogVisit(p, $"{(p.Tags.Contains(CultVisit.Tag) ? "Церковь Хаска: на уровне есть подлодка" : p.Tags.Contains(PasserVisit.Tag) ? "на уровне есть обычная подлодка" : PatrolWaiting ? "Коалиция: на уровне патруль" : "РККФ: на уровне есть подлодка")}, выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста");
         }
         RunHunter(deltaTime, print);
         if (active is not null)
@@ -564,8 +569,8 @@ internal static class Rkkf
 
     private static bool PatrolWaiting => Waiting().Any(m => m.Prefab.Tags.Contains(PatrolTag));
 
-    /// <summary>The RKKF comes out 10 minutes into the level, the patrols and the Church of Husk 2–6 minutes in.</summary>
-    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : PatrolWaiting || Waiting().Any(m => m.Prefab.Tags.Contains(CultVisit.Tag)) ? patrolDue : SpawnInterval;
+    /// <summary>The RKKF comes out 10 minutes into the level, the patrols, the Church of Husk and the ordinary subs 2–6 minutes in.</summary>
+    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : PatrolWaiting || Waiting().Any(m => m.Prefab.Tags.Contains(CultVisit.Tag) || m.Prefab.Tags.Contains(PasserVisit.Tag)) ? patrolDue : SpawnInterval;
 
     private static readonly Identifier IdCardTag = "identitycard".ToIdentifier();
 
@@ -687,7 +692,8 @@ internal static class Rkkf
         var pool = hidden.Count > 0 ? hidden : waiting;
         var mission = pool[random.Next(pool.Count)];
         // The patrol by its tag: the game may number an identifier (it named ours "coalitionpatrol1").
-        RkkfVisit? visit = mission.Prefab.Tags.Contains(CultVisit.Tag) ? new CultVisit(mission, print)
+        RkkfVisit? visit = mission.Prefab.Tags.Contains(PasserVisit.Tag) ? new PasserVisit(mission, print)
+            : mission.Prefab.Tags.Contains(CultVisit.Tag) ? new CultVisit(mission, print)
             : mission.Prefab.Tags.Contains(PatrolTag) ? new PatrolVisit(mission, print) : mission.Prefab.Identifier.Value switch
         {
             "rkkfkomarik" => new KomarikVisit(mission, print),
@@ -704,7 +710,7 @@ internal static class Rkkf
         active = visit;
         visitedThisRound = true;
         // Firing on it from our sub costs us with its faction (as a crew, not a person).
-        Wanted.WatchHull(visit.Sub, visit.Faction);
+        if (visit is not PasserVisit) Wanted.WatchHull(visit.Sub, visit.Faction);
         if (visit is PatrolVisit) PatrolSeen = true;
         var line = visit.Silent ? $"на уровне появилась {visit.Who}" : visit is PatrolVisit pp ? $"{(pp.Faction == "separatists" ? "Сепаратисты" : "Коалиция")}: на уровне появился патруль «{visit.Name}»"
             : $"РККФ: на уровне появилась подлодка «{visit.Name}», отношения — {StanceNames[(int)Current]}";
@@ -917,12 +923,18 @@ internal abstract class RkkfVisit
             Watched[c] = handler;
             c.OnAttacked += handler;
         }
-        Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).FirstOrDefault(s => s is not null);
+        Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).Where(s => s is not null)
+            // A sub with a drone has a second terminal that steers the drone (through its transducer): not that one.
+            .OrderBy(s => SteersDrone(s!.Item) ? 1 : 0).FirstOrDefault();
         if (Helm is null) { Failure = "на подлодке нет штурвала (навигационного терминала), вести её нечем"; return false; }
         if (Rkkf.MainPath().Count < 2) { Failure = "на уровне нет главного прохода (точек пути), некуда ставить"; return false; }
         if (!Place()) { Failure = "не нашлось места на главном проходе (нужно 150+ м от нас)"; return false; }
         return true;
     }
+
+    /// <summary>The terminal's sonar looks through transducers — those of a docked drone (the game's class is internal: by its name).</summary>
+    private static bool SteersDrone(Item terminal) => terminal.Components.FirstOrDefault(c => c.GetType().Name == "Sonar") is { } sonar
+        && sonar.GetType().GetProperty("UseTransducers")?.GetValue(sonar) is true;
 
     /// <summary>Why <see cref="Start"/> failed, for the report.</summary>
     internal string Failure { get; private set; } = "";

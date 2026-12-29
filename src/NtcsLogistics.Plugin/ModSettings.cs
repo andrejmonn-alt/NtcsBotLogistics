@@ -27,7 +27,7 @@ internal static class ModSettings
         if (Service is null) return;
         Service.RegisterSetting(visitChance = new FloatSetting("ntcslog.visitchance".ToIdentifier(), 10f, "РККФ: шанс корабля на миссию")
         {
-            ToolTip = "Режим миссий: с каким шансом на уровне вообще появится чужая подлодка — РККФ, патруль Коалиции или сепаратистов, «Профсоюз». 0% — никогда, 100% — всегда.",
+            ToolTip = "Режим миссий: с каким шансом на уровне вообще появится чужая подлодка — РККФ, патруль Коалиции или сепаратистов, «Профсоюз», обычная ванильная. 0% — никогда, 100% — всегда.",
             Range = new Vector2(0f, 100f),
             // No step: the game's slider resets the bar to the stored value every frame and rounds each small mouse move to the step,
             // so a stepped slider barely moved (and one with two positions did not move at all). The label shows whole percents.
@@ -41,6 +41,19 @@ internal static class ModSettings
         Service.RegisterSetting(emptyChance = new FloatSetting("ntcslog.emptychance".ToIdentifier(), 30f, "РККФ: пустые переходы в кампании")
         {
             ToolTip = "Кампания: с каким шансом на переходе не будет ни одной чужой подлодки. Арестный челнок приходит независимо от этого.",
+            Range = new Vector2(0f, 100f),
+            StepValue = 0f,
+            UseSlider = true,
+            LabelFunc = x => $"{MathF.Round(x)}%",
+            ShowInUI = true,
+            SyncMode = SettingSyncMode.ServerAuthority,
+            IsAllowedToSet = Allowed,
+        });
+        Service.RegisterSetting(passerChance = new FloatSetting("ntcslog.passerchance".ToIdentifier(), 25f, "РККФ: обычные подлодки")
+        {
+            ToolTip = "Кампания: на какой доле переходов идёт обычная ванильная подлодка без фракции — плывёт от станции к станции и никого не трогает. "
+                + "Вместе с пустыми переходами не больше 100%; всё, что осталось, — РККФ, патрули и остальные. "
+                + "В режиме миссий — доля от тех раундов, где чужая подлодка вообще есть.",
             Range = new Vector2(0f, 100f),
             StepValue = 0f,
             UseSlider = true,
@@ -167,7 +180,9 @@ internal static class ModSettings
     private static bool Allowed(ISetting _, Client? client) => client is null || client.HasPermission(ClientPermissions.ManageSettings);
 
     /// <summary>The chance (0–1) that a mission-mode level gets a visiting sub at all.</summary>
-    private static FloatSetting? emptyChance;
+    private static FloatSetting? emptyChance, passerChance;
+    /// <summary>Campaign: the share of crossings with an ordinary vanilla sub of no faction.</summary>
+    internal static double PasserChance => Math.Clamp((passerChance?.Value ?? 25f) / 100f, 0f, 1f);
     /// <summary>Campaign: the share of crossings with nobody else on them.</summary>
     internal static double EmptyChance => Math.Clamp((emptyChance?.Value ?? 30f) / 100f, 0f, 1f);
     internal static double VisitChance => Math.Clamp((visitChance?.Value ?? 10f) / 100f, 0f, 1f);
@@ -181,6 +196,8 @@ internal static class ModSettings
     internal static void Detach()
     {
         Scrub(visitChance);
+        Scrub(emptyChance);
+        Scrub(passerChance);
         Scrub(botMode);
         Scrub(rankMode);
         Scrub(swearing);
@@ -188,7 +205,7 @@ internal static class ModSettings
         Scrub(botWipe);
         Scrub(botsFinish);
         Scrub(selfRunning);
-        visitChance = botMode = rankMode = swearing = monitor = botWipe = botsFinish = selfRunning = null;
+        visitChance = emptyChance = passerChance = botMode = rankMode = swearing = monitor = botWipe = botsFinish = selfRunning = null;
         Service = null;
     }
 

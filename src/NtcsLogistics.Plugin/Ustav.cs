@@ -80,7 +80,7 @@ internal static class Ustav
 
     /// <summary>Whose man a stranger is: the visiting sub's side, the RKKF by his own type, the station, or simply another crew.</summary>
     private static string Whose(Character c) =>
-        Rkkf.VisitOf(c) is { } visit ? visit is PatrolVisit p ? $"патруль {p.Of}" : "РККФ"
+        Rkkf.VisitOf(c) is { } visit ? visit is PatrolVisit p ? $"патруль {p.Of}" : visit is PasserVisit ? $"«{visit.Name}»" : "РККФ"
         : (c.Info?.HumanPrefabIds.NpcIdentifier.Value ?? "").Contains("rkkf", StringComparison.OrdinalIgnoreCase) ? "РККФ"
         : c.TeamID == CharacterTeamType.FriendlyNPC ? "станция" : "чужой экипаж";
 

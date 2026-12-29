@@ -96,6 +96,8 @@ internal static class Wanted
             if (npc.IsOurCrew() || npc.TeamID != CharacterTeamType.FriendlyNPC) return true;
             // A blow to a body (stripping it, carrying it, a stray shot into it) is not violence: no offence to the faction, not even the game's own reputation loss.
             if (npc.IsDead) return false;
+            // An ordinary sub's people belong to nobody: the price is paid when it is sunk (PasserVisit).
+            if (PasserVisit.Was(npc)) return false;
             var faction = FactionOf(npc);
             if (faction is null) return true;
             Ideology.Offended(attacker, faction, $"ранил {npc.Name}");
@@ -240,6 +242,7 @@ internal static class Wanted
     /// <summary>The faction a person belongs to: a visiting crew's (RKKF, the Coalition patrol), his own, or the outpost's.</summary>
     internal static string? FactionOf(Character npc)
     {
+        if (PasserVisit.Was(npc)) return null;   // of no faction
         if (Rkkf.VisitOf(npc) is { } visit) return visit.Faction;
         if (!npc.Faction.IsEmpty) return npc.Faction.Value;
         return GameMain.GameSession?.Campaign?.Map?.CurrentLocation?.Faction?.Prefab.Identifier.Value;

@@ -1,0 +1,700 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tools/passers.py: do not edit by hand. Ordinary vanilla subs on their way, of no faction (PasserVisit.cs). -->
+<Missions>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserbarsuk" tags="ntcspasser" passertier="1" passersub="Barsuk"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Barsuk.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspassercamel" tags="ntcspasser" passertier="1" passersub="Camel"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Camel.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserdugong" tags="ntcspasser" passertier="1" passersub="Dugong"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Dugong.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspassermule" tags="ntcspasser" passertier="1" passersub="Mule"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Mule.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserorca" tags="ntcspasser" passertier="1" passersub="Orca"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Orca.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserhemulen" tags="ntcspasser" passertier="1" passersub="Hemulen"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Hemulen.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserventure" tags="ntcspasser" passertier="1" passersub="Venture"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Venture.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserselkie" tags="ntcspasser" passertier="1" passersub="Selkie"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Selkie.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserazimuth" tags="ntcspasser" passertier="2" passersub="Azimuth"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Azimuth.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserherja" tags="ntcspasser" passertier="2" passersub="Herja"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Herja.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserhumpback" tags="ntcspasser" passertier="2" passersub="Humpback"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Humpback.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserorca2" tags="ntcspasser" passertier="2" passersub="Orca2"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Orca2.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserr29" tags="ntcspasser" passertier="2" passersub="R-29"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/R-29.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspassertyphon" tags="ntcspasser" passertier="2" passersub="Typhon"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Typhon.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserwallaby" tags="ntcspasser" passertier="2" passersub="Wallaby"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Wallaby.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserberilia" tags="ntcspasser" passertier="3" passersub="Berilia"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Berilia.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="4" maxamount="4"/>
+      <Character typeidentifier="passermechanic" minamount="5" maxamount="5"/>
+      <Character typeidentifier="passerengineer" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermedic" minamount="2" maxamount="2"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserkastrull" tags="ntcspasser" passertier="3" passersub="Kastrull"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Kastrull.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="4" maxamount="4"/>
+      <Character typeidentifier="passermechanic" minamount="3" maxamount="3"/>
+      <Character typeidentifier="passerengineer" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserremora" tags="ntcspasser" passertier="3" passersub="Remora"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Remora.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="4" maxamount="4"/>
+      <Character typeidentifier="passermechanic" minamount="3" maxamount="3"/>
+      <Character typeidentifier="passerengineer" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspassertyphon2" tags="ntcspasser" passertier="3" passersub="Typhon2"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Typhon2.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="passermechanic" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passerengineer" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+  <SubmarineEncounterMission type="ntcs_passer" team="FriendlyNPC" identifier="ntcspasserwinterhalter" tags="ntcspasser" passertier="3" passersub="Winterhalter"
+    difficulty="1" commonness="100" reward="0" sonarlabel="submarine" EncounterType="Transport" WinCondition="CrewEliminated" FailureCondition="Never"
+    ShouldSubmarineStartHidden="true" IgnoreFactionHostility="true" DenyBoarding="false" ShowStartMessage="false" ShowEndMessage="Never"
+    ShowCompletionState="false" ShowOnMap="false" ShowInMenus="false" SonarMarkerBehavior="Hide" CampaignOnly="true">
+    <SubmarineTypes>
+      <Submarine path="Content/Submarines/Winterhalter.sub" preferreddifficulty="50"/>
+    </SubmarineTypes>
+    <Characters>
+      <Character typeidentifier="passercaptain" minamount="1" maxamount="1"/>
+      <Character typeidentifier="passerguard" minamount="4" maxamount="4"/>
+      <Character typeidentifier="passermechanic" minamount="3" maxamount="3"/>
+      <Character typeidentifier="passerengineer" minamount="2" maxamount="2"/>
+      <Character typeidentifier="passermedic" minamount="1" maxamount="1"/>
+    </Characters>
+    <CharacterTypes>
+      <CharacterType typeidentifier="passercaptain">
+        <Character identifier="captain" from="outpostnpcs1" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerguard">
+        <Character identifier="hireablecoalitionsecurityofficer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermechanic">
+        <Character identifier="commoner" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hardhatman" from="outpostnpcs1" preferreddifficulty="50"/>
+        <Character identifier="hireablecoalitionmechanic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passerengineer">
+        <Character identifier="hireablecoalitionengineer" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="passermedic">
+        <Character identifier="hireablecoalitionmedic" from="outpostnpcs1" preferreddifficulty="50"/>
+      </CharacterType>
+    </CharacterTypes>
+    <Icon texture="Content/UI/TalentsIcons4.png" sourcerect="768,768,256,256" color="170,170,170"/>
+    <MapIcon texture="Content/Map/MapAtlas.png" sourcerect="57,900,49,95" scale="0.3" rotate="true"/>
+    <LocationType from="Any" to="Any"/>
+  </SubmarineEncounterMission>
+</Missions>
