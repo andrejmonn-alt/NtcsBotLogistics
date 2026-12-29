@@ -1,6 +1,5 @@
 using System.Xml.Linq;
 using Barotrauma;
-using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
 using NtcsBotAi;
 
@@ -15,8 +14,8 @@ namespace NtcsLogistics;
 /// <item>A medic's cure is a surgical operation or a man brought back from a stopped heart or breath — a bandage is not. Without Neurotrauma there are
 /// neither: there a man put back on his feet counts.</item>
 /// <item>Each award gives experience, each order also something for good (the game's own permanent stats, kept with the character) and brings the next rank a stop closer.</item>
-/// <item>The awards are things with a picture (Rkkf/awards.xml), kept in one «наградная планка» in the pocket. What counts is the record in the save: a lost
-/// plank is given anew at the next round.</item>
+/// <item>An award is shown to every player with its picture (Rkkf/awards_style.xml) as it is given, and kept in the save. It is no thing in the inventory: the
+/// items of Rkkf/awards.xml are there only so that a save of v0.113.0, which had them, still loads.</item>
 /// </list>
 /// </summary>
 [KeepNames]
@@ -29,7 +28,6 @@ internal static class Awards
         /// <summary>Medals won with the crew, to be handed out at the next look.</summary>
         internal readonly HashSet<string> Won = new();
         internal bool Dirty = true;
-        internal double NextPlank;
         internal int this[string k] => N.GetValueOrDefault(k);
     }
 
@@ -272,20 +270,7 @@ internal static class Awards
         lost = false;
         log($"награды: переход засчитан ({men.Count} чел.)", null);
         if (men.Any(c => c.HasJob(Cap) && Of(c).Got.Contains("c_crew"))) foreach (var b in men.Where(c => c.IsBot)) Moods.AddStress(b, -10);
-        // To each player, how far he is from the next order.
-        foreach (var p in men.Where(c => !c.IsBot))
-            if (Nearest(p) is { } next) Ustav.Notice(p, $"До награды «{next.Def.Name}»: {next.Have} из {next.Many}.", Prefix + next.Def.Id);
     }
-
-    private static (Def Def, int Have, int Many)? Nearest(Character c)
-    {
-        var r = Of(c);
-        return All.Where(d => d.Job is not null && c.HasJob(d.Job) && !r.Got.Contains(d.Id))
-            .Select(d => { var n = Best(d, r); return ((Def, int, int)?)(d, r[n.Count], n.Many); })
-            .OrderByDescending(x => (double)x!.Value.Item2 / x.Value.Item3).FirstOrDefault();
-    }
-
-    private static Need Best(Def d, Rec r) => d.Any.OrderByDescending(n => (double)r[n.Count] / n.Many).First();
 
     /// <summary>At the end of a round: the tasks done; a voyage that ended where there is no outpost to dock at.</summary>
     internal static void OnRoundEnded(int missionsDone)
@@ -312,7 +297,7 @@ internal static class Awards
         fast = 0;
         slow = 25;   // the crew is not all there at once
         nextNews = 0;
-        foreach (var r in records.Values) { r.Dirty = true; r.NextPlank = 0; }
+        foreach (var r in records.Values) r.Dirty = true;
     }
 
     internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
@@ -407,29 +392,18 @@ internal static class Awards
 
     // ---------------------------------------------------------------- what it gives, and the thing itself
 
-    /// <summary>The lasting gifts of his orders (set, not added: any number of times comes to the same) and the plank with every award on it.</summary>
+    /// <summary>
+    /// The lasting gifts of his orders (set, not added: any number of times comes to the same). Nothing is carried in the pocket: the plank that
+    /// v0.113.0 gave out took a slot, and is taken back with all that is on it.
+    /// </summary>
     private static void Pin(Character c, Rec r)
     {
-        if (Timing.TotalTime < r.NextPlank && r.NextPlank - Timing.TotalTime < 60) return;
+        r.Dirty = false;
         foreach (var d in All.Where(d => r.Got.Contains(d.Id)))
             foreach (var (stat, value) in d.Perks) c.Info!.ChangeSavedStatValue(stat, value, (Prefix + d.Id).ToIdentifier(), removeOnDeath: false, setValue: true);
-        if (c.Inventory is null || !ItemPrefab.Prefabs.TryGet(Plank, out var plankPrefab)) { r.Dirty = false; return; }
-        var plank = c.Inventory.FindItem(i => i.Prefab.Identifier == Plank, recursive: true);
-        if (plank is null)
-        {
-            // No pocket free: another look in half a minute.
-            r.NextPlank = Timing.TotalTime + 30;
-            if (c.Inventory.CanProbablyBePut(plankPrefab)) Entity.Spawner?.AddItemToSpawnQueue(plankPrefab, c.Inventory, onSpawned: i => { Census.MarkOwned(i); r.NextPlank = 0; });
-            return;
-        }
-        r.Dirty = false;
-        if (plank.OwnInventory is not { } on) return;
-        foreach (var id in r.Got)
-        {
-            var award = (Prefix + id).ToIdentifier();
-            if (on.AllItems.Any(i => i.Prefab.Identifier == award) || !ItemPrefab.Prefabs.TryGet(award, out var prefab)) continue;
-            Entity.Spawner?.AddItemToSpawnQueue(prefab, on, onSpawned: i => Census.MarkOwned(i));
-        }
+        if (c.Inventory?.FindItem(i => i.Prefab.Identifier == Plank, recursive: true) is not { } plank) return;
+        foreach (var i in plank.OwnInventory?.AllItems.ToList() ?? []) Entity.Spawner?.AddItemToRemoveQueue(i);
+        Entity.Spawner?.AddItemToRemoveQueue(plank);
     }
 
     /// <summary>How fast a bot medic's hands are: 1 — as anybody's, less — quicker.</summary>
