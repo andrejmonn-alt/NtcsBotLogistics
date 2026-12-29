@@ -49,13 +49,13 @@ internal static class Mechanic
     private const float ShutInRange = 2500;
 
     /// <summary>The nearest danger to a diver at this point (or to the hull he starts from), with its distance.</summary>
-    internal static (Character Foe, float Distance)? Threat(Submarine home, Vector2? diver)
+    internal static (Character Foe, float Distance)? Threat(Submarine home, Vector2? diver, bool giantsOnly = false)
     {
         (Character, float)? nearest = null;
         foreach (var c in SubCache.GetHostiles())
         {
             // One aboard our own sub is the alarm's business (Readiness), no reason to swim to it faster.
-            if (c.Removed || c.IsDead || c.IsIncapacitated || c.Submarine == home) continue;
+            if (c.Removed || c.IsDead || c.IsIncapacitated || c.Submarine == home || giantsOnly && !Cover.Giant(c)) continue;
             var distance = DistanceToHull(home, c.WorldPosition);
             if (diver is { } at) distance = Math.Min(distance, Vector2.Distance(at, c.WorldPosition));
             if (distance < (c.Submarine is null ? DangerRange : ShutInRange) && (nearest is not { } n || distance < n.Item2)) nearest = (c, distance);
@@ -127,7 +127,7 @@ internal static class Mechanic
     {
         if (mechanic.AIController is not HumanAIController ai || !ai.ObjectiveManager.Objectives.Any(o => o is MiningObjective)) return;
         var current = ai.ObjectiveManager.CurrentObjective;
-        if (current is null or MiningObjective) return;
+        if (current is null or MiningObjective or LadderObjective) return;
         var what = current switch
         {
             AIObjectiveFindSafety => "ищу безопасное место (вода, давление или кислород)",
@@ -265,7 +265,9 @@ internal static class Mechanic
     /// </summary>
     internal static bool TryStartMining(Character mechanic, bool force, out string line)
     {
-        if (!CanGoOut(mechanic, force, out line, out var manager, out var sub)) return false;
+        // Under our own guns he works with monsters about; where no gun reaches, only in quiet water.
+        var covered = CoveredOre();
+        if (!CanGoOut(mechanic, force, out line, out var manager, out var sub, covered.Count > 0)) return false;
         if (mechanic.Inventory.FindItemByIdentifier(MiningObjective.Cutter, recursive: true) is null
             && !Census.FindOwnUnits([MiningObjective.Cutter.Value], mechanic).Any())
         {
@@ -279,12 +281,13 @@ internal static class Mechanic
         // Never the minerals another mechanic is already going for: before, every idle mechanic was sent for the same ones and the
         // rest milled about at the airlock while the first swam off with them.
         var taken = Taken();
-        var minerals = Minerals(sub).Where(m => !taken.Contains(m) && Quiet(m)).Take(MiningObjective.MaxPerTrip).ToList();
-        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет (по заданию — {MissionRange / 100:0} м) или рядом с ними монстр"; return false; }
+        var minerals = Minerals(sub).Where(m => !taken.Contains(m) && (covered.Contains(m) || Quiet(m)))
+            .OrderBy(m => covered.Contains(m) ? 0 : 1).Take(MiningObjective.MaxPerTrip).ToList();
+        if (minerals.Count == 0) { line = $"в радиусе {Range / 100:0} м минералов нет (по заданию — {MissionRange / 100:0} м) или рядом монстр, а орудия туда не достают"; return false; }
 
         manager.AddObjective(new MiningObjective(mechanic, manager, minerals, sub));
         mechanic.Report($"Выхожу за борт за минералами: {minerals.Count} шт., до {minerals.Max(m => DistanceToHull(sub, m.WorldPosition)) / 100:0} м. Шлюз — на выход.", identifier: "ntcslogistics.mining".ToIdentifier(), minDurationBetweenSimilar: 60);
-        line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count})";
+        line = $"{mechanic.Name}: выхожу за минералами — {string.Join(", ", minerals.Select(m => m.Name).Distinct())} ({minerals.Count}{(minerals.Any(covered.Contains) ? ", под прикрытием орудий" : "")})";
         return true;
     }
 
@@ -303,7 +306,7 @@ internal static class Mechanic
     }
 
     /// <summary>The checks for any trip outside (minerals or a wreck): a bot, not out already, idle, the sub still, no leaks, no monsters.</summary>
-    private static bool CanGoOut(Character mechanic, bool force, out string line, out AIObjectiveManager manager, out Submarine sub)
+    private static bool CanGoOut(Character mechanic, bool force, out string line, out AIObjectiveManager manager, out Submarine sub, bool covered = false)
     {
         line = "";
         manager = null!;
@@ -314,12 +317,12 @@ internal static class Mechanic
         if (Submarine.MainSub is not { } main) { line = "нет подлодки"; return false; }
         sub = main;
         if (!Idle(mechanic, manager, force)) { line = $"{mechanic.Name} занят"; return false; }
-        if (Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
+        if (!covered && Morale.AfraidOutside(mechanic)) { Morale.Refuse(mechanic); line = $"{mechanic.Name} боится выходить наружу"; return false; }
         if (Outpost.Docked()) { line = "у аванпоста наружу не выходим"; return false; }
         // Battle alert, or turned back by danger within the last two minutes: no going out for minerals. The miner went out a third
         // time, saying «мне нужен кислород», thirty seconds before the Charybdis came.
-        if (!force && Readiness.Current >= Readiness.Grade.Повышенная) { line = "боевая тревога — наружу не выходим"; return false; }
-        if (!force && SortieCut.TryGetValue(mechanic.ID, out var cutAt) && Timing.TotalTime - cutAt < 120) { line = $"{mechanic.Name} только что вернулся из-за опасности"; return false; }
+        if (!force && !covered && Readiness.Current >= Readiness.Grade.Повышенная) { line = "боевая тревога — наружу не выходим"; return false; }
+        if (!force && SortieCut.TryGetValue(mechanic.ID, out var cutAt) && Timing.TotalTime - cutAt < (covered ? 20 : 120)) { line = $"{mechanic.Name} только что вернулся из-за опасности"; return false; }
         if (mechanic.Inventory?.FindEquippedItemByTag(Tags.HeavyDivingGear)?.OwnInventory?.AllItems
                 .FirstOrDefault(i => i.HasTag("oxygensource".ToIdentifier())) is { } ownTank && ownTank.Condition < 50
             && !SubCache.GetOxygenSources(main).Any(i => !i.Removed && i.Condition > 90 && i.ParentInventory?.Owner is not Character))
@@ -329,7 +332,7 @@ internal static class Mechanic
         // A leak is a hole in a wall; an open hatch or door to the outside (an airlock, the docking hatch) is not.
         if (SubCache.GetOuterGaps(main).Any(g => Leaks.Real(g, main))) { line = "есть пробоины — сначала их"; return false; }
         if (SubCache.GetHostiles().Any(c => c.Submarine == main && !c.IsDead)) { line = "враг на борту — наружу не выходим"; return false; }
-        if (Threat(main, null) is { } threat)
+        if (Threat(main, null, giantsOnly: covered) is { } threat)
         { line = $"рядом {Ustav.ContactName(threat.Foe)}, {threat.Distance / 100:0} м — наружу не выходим"; return false; }
         // Deeper than the best suit aboard can take: the pressure would crush him (and the game turns him back at the hatch anyway).
         var depth = Level.Loaded?.GetRealWorldDepth(main.WorldPosition.Y) ?? 0;
@@ -410,6 +413,24 @@ internal static class Mechanic
         .SelectMany(m => m.Targets)
         .ToHashSet();
 
+    private static HashSet<Item> coveredOre = [];
+    private static double coveredAt = -1000;
+
+    /// <summary>The ore in reach that our guns hold, looked over every four seconds while the sub stands.</summary>
+    private static HashSet<Item> CoveredOre()
+    {
+        if (Timing.TotalTime - coveredAt is >= 0 and < 4) return coveredOre;
+        coveredAt = Timing.TotalTime;
+        coveredOre = Submarine.MainSub is not { } sub || sub.Velocity.Length() > 1 || Outpost.Docked() ? []
+            : Minerals(sub).Take(20).Where(m => Cover.Covers(sub, m.WorldPosition)).ToHashSet();
+        return coveredOre;
+    }
+
+    /// <summary>The ore of the mission by this point, not yet taken.</summary>
+    internal static List<Item> MissionOre(Vector2 point) => !MissionPoints().Any(p => Vector2.Distance(p, point) < 1500) ? []
+        : Item.ItemList.Where(i => !i.Removed && i.Submarine is null && i.ParentInventory is null
+            && SalvageRules.Minerals.Contains(i.Prefab.Identifier.Value) && Vector2.Distance(i.WorldPosition, point) < 3000).ToList();
+
     /// <summary>Minerals lying in the level (not in a submarine, not carried) within range of the hull, nearest first.</summary>
     internal static IEnumerable<Item> Minerals(Submarine sub)
     {
@@ -448,7 +469,7 @@ internal sealed class MiningObjective : AIObjective
     /// Things he could not swim to this round (no path — inside a wall, behind rock): never sent for again until the next round.
     /// Before, he came back empty-handed and went straight out for the same unreachable ore, over and over.
     /// </summary>
-    internal static readonly HashSet<Entity> Unreachable = new();
+    internal static readonly Beyond Unreachable = new();
     internal static readonly Identifier Cutter = "plasmacutter".ToIdentifier();
     /// <summary>Seconds of cutting with the plasma cutter to free one mineral.</summary>
     internal const float CutSeconds = 30;
@@ -540,7 +561,10 @@ internal sealed class MiningObjective : AIObjective
 
     private void Watch()
     {
-        if (!fleeing && Mechanic.Threat(home, character.WorldPosition) is { } threat)
+        // Under the guns he works on, whatever swims about: only a giant, or a bad wound, sends him home.
+        var underGuns = targets.Count > 0 && targets.Peek() is { Submarine: null } ore && Cover.Covers(home, ore.WorldPosition)
+            || character.Submarine is null && Cover.Covers(home, character.WorldPosition);
+        if (!fleeing && Mechanic.Threat(home, character.WorldPosition, giantsOnly: underGuns && character.Vitality > character.MaxVitality * 0.5f) is { } threat)
         {
             fleeing = true;
             Mechanic.Fled(character);
@@ -579,6 +603,54 @@ internal sealed class MiningObjective : AIObjective
             character.Report($"Лодка уходит ({why})! Возвращаюсь!", identifier: "ntcslogistics.subleaving".ToIdentifier(), minDurationBetweenSimilar: 30);
             Mechanic.Log($"{character.Name}: лодка уходит — {why}, возвращается", Color.Orange);
         }
+        else Near();
+    }
+
+    private Item? nearing;
+    private float best;
+    private double bestAt;
+    private bool straight;
+    private float reach = Arm;
+    /// <summary>At arm's length he cuts; pressed against the rock and no nearer — from as far as the cutter burns.</summary>
+    private const float Arm = 150, FullReach = 300;
+
+    /// <summary>
+    /// The last metres to the ore. The game's walk ends 80 cm from it, and ore in a cleft of the rock lets nobody that near: it neither
+    /// arrived nor gave up, and three men hung by the pyromorphite for four minutes without lighting the cutter (29 Dec, 18:31–18:35).
+    /// In open water he swims straight at it; no nearer for some seconds — cuts from where he is, or leaves it.
+    /// </summary>
+    private void Near()
+    {
+        if (!cleared || character.CurrentHull is not null || targets.Count == 0 || targets.Peek() is not { Removed: false, Submarine: null, ParentInventory: null } ore) return;
+        var now = Timing.TotalTime;
+        var far = Vector2.Distance(character.WorldPosition, ore.WorldPosition);
+        if (nearing != ore) { nearing = ore; best = far; bestAt = now; straight = nudged = false; reach = Arm; }
+        if (far <= reach)
+        {
+            if (gotoObjective is not null) RemoveSubObjective(ref gotoObjective);
+            bestAt = now;
+            return;
+        }
+        if (far < best - 40) { best = far; bestAt = now; }
+        var open = far < 3000 && Cover.Open(character.WorldPosition, ore.WorldPosition, 150);
+        if (open && !straight && !nudged && gotoObjective is not null && now - bestAt < 6) { straight = true; RemoveSubObjective(ref gotoObjective); bestAt = now; }
+        if (now - bestAt < (straight ? 5 : 15)) return;
+        if (far <= FullReach && open) { reach = FullReach; RemoveSubObjective(ref gotoObjective); return; }
+        if (straight) { straight = false; bestAt = now; nudged = true; return; }   // something in the way: round it by the game's path
+        RemoveSubObjective(ref gotoObjective);
+        Skip(ore, far);
+    }
+
+    private bool nudged;
+
+    private void Skip(Item ore, float far)
+    {
+        character.Report($"До «{ore.Name}» не доплыть, следующий.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
+        Mechanic.Log($"{character.Name}: до «{ore.Name}» не доплыть, осталось {far / 100:0.#} м — берёт следующий", Color.Orange);
+        Unreachable.Add(ore);
+        if (targets.Count > 0 && targets.Peek() == ore) targets.Dequeue();
+        nudged = false;
+        cut = 0;
     }
 
     /// <summary>Whatever he was swimming for, he lets it be (the way home is set anew).</summary>
@@ -681,18 +753,31 @@ internal sealed class MiningObjective : AIObjective
             cut = 0;
             return;
         }
-        if (Vector2.Distance(character.WorldPosition, target.WorldPosition) > 150)
+        if (Vector2.Distance(character.WorldPosition, target.WorldPosition) > (target.Submarine is null && nearing == target ? reach : Arm))
         {
+            if (straight && target.Submarine is null && nearing == target)
+            {
+                SteeringManager.SteeringManual(deltaTime, Vector2.Normalize(target.WorldPosition - character.WorldPosition) * 2);
+                return;
+            }
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(target, character, objectiveManager) { AllowGoingOutside = true, CloseEnough = 80 },
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
                 onAbandon: () =>
                 {
                     RemoveSubObjective(ref gotoObjective);
-                    character.Report($"До «{target.Name}» не доплыть, следующий.", identifier: "ntcslogistics.unreachable".ToIdentifier(), minDurationBetweenSimilar: 20);
-                    Unreachable.Add(target);
-                    targets.Dequeue();
-                    cut = 0;
+                    var left = Vector2.Distance(character.WorldPosition, target.WorldPosition);
+                    // The game knows no way there, but the water between is open: straight at it.
+                    if (!nudged && target.Submarine is null && character.CurrentHull is null && left < 3000 && Cover.Open(character.WorldPosition, target.WorldPosition, 150))
+                    {
+                        nudged = straight = true;
+                        nearing = target;
+                        reach = Arm;
+                        best = left;
+                        bestAt = Timing.TotalTime;
+                        return;
+                    }
+                    Skip(target, left);
                 });
             return;
         }
@@ -734,6 +819,8 @@ internal sealed class MiningObjective : AIObjective
         if (holdable is { Attached: true }) holdable.DeattachFromWall();
         if (character.Inventory.TryPutItem(target, character, CharacterInventory.AnySlot)) haul.Add(target);
         else returning = true; // pockets full
+        nudged = false;
+        Mechanic.Log($"{character.Name}: вырезал «{target.Name}»{(returning ? ", карманы полны" : "")}", Color.LightGreen);
         targets.Dequeue();
     }
 

@@ -144,6 +144,7 @@ internal sealed class Logistics
         Ustav.Alarm.Update();
 #endif
         Beds.Update(deltaTime);
+        Beds.SurgeryDoors(deltaTime);
         if (!RunsAi) return;
         clock += deltaTime;
         { var t = Perf.Start(); Ustav.Pump(); Perf.Stop("устав", t); }

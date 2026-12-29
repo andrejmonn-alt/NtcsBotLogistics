@@ -21,6 +21,8 @@ internal static class Ladders
     {
         watch.Clear();
         reported.Clear();
+        wanting.Clear();
+        taken.Clear();
         foreach (var d in kept.Keys.ToList()) KeepOpen(d, false);
         kept.Clear();
     }
@@ -61,6 +63,83 @@ internal static class Ladders
             if (now - at > 3 || door.Item.Removed) { KeepOpen(door, false); kept.Remove(door); }
     }
 
+    // ---- a hatch he goes round and round ----
+
+    /// <summary>Who wants through which hatch, up or down: since when he has been about it, and when his path last led there.</summary>
+    private static readonly Dictionary<ushort, (Barotrauma.Items.Components.Door Hatch, int Dir, Vector2 At, double Since, double Seen)> wanting = new();
+    private static readonly Dictionary<ushort, double> taken = new();
+
+    /// <summary>
+    /// He has to go through a hatch with a ladder and for 8 s gets no further: on the Legat the two waypoints of a hatch lie one on the other in
+    /// the wrong order, and he steps to and fro on it, on and off the ladder. A miner and her escort spent three minutes so, one over the
+    /// other, before they came to the airlock (29 Dec, 18:31–18:34). He is then taken through by hand (<see cref="LadderObjective"/>).
+    /// </summary>
+    private static void Hatchways(double now, Action<string, Color?> print)
+    {
+        foreach (var c in SubCache.GetOurBots())
+        {
+            if (c.IsDead || c.IsIncapacitated || c.LockHands || c.CurrentHull is null || c.Submarine is null || c.AIController is not HumanAIController ai
+                || ai.ObjectiveManager.CurrentObjective is null or AIObjectiveIdle or LadderObjective)
+            {
+                wanting.Remove(c.ID);
+                continue;
+            }
+            Barotrauma.Items.Components.Door? hatch = null;
+            var dir = 0;
+            if (ai.PathSteering?.CurrentPath is { Unreachable: false } path)
+                for (var i = Math.Max(0, path.CurrentIndex); i < path.Nodes.Count && i < path.CurrentIndex + 4; i++)
+                {
+                    if (path.Nodes[i].ConnectedDoor is not { LinkedGap: { IsHorizontal: false, IsRoomToRoom: true } } d) continue;
+                    var y = d.Item.WorldPosition.Y;
+                    if (Math.Abs(d.Item.WorldPosition.X - c.WorldPosition.X) > 200 || Math.Abs(y - c.WorldPosition.Y) > 260) break;
+                    var beyond = path.Nodes.Skip(i + 1).FirstOrDefault(n => Math.Abs(n.WorldPosition.Y - y) > 60);
+                    dir = Math.Sign(beyond is not null ? beyond.WorldPosition.Y - y : y - c.WorldPosition.Y);
+                    // Through already.
+                    if (dir != 0 && (c.WorldPosition.Y - y) * dir < Beyond(d, dir)) hatch = d;
+                    break;
+                }
+            if (!wanting.TryGetValue(c.ID, out var w))
+            {
+                if (hatch is not null) wanting[c.ID] = (hatch, dir, c.WorldPosition, now, now);
+                continue;
+            }
+            if (hatch is null)
+            {
+                if (now - w.Seen > 4 || Vector2.Distance(w.At, c.WorldPosition) > 250) wanting.Remove(c.ID);
+                continue;
+            }
+            if (hatch != w.Hatch || dir != w.Dir || Vector2.Distance(w.At, c.WorldPosition) > 250) { wanting[c.ID] = (hatch, dir, c.WorldPosition, now, now); continue; }
+            wanting[c.ID] = w with { Seen = now };
+            if (now - w.Since < 8 || taken.TryGetValue(c.ID, out var last) && now - last is >= 0 and < 15) continue;
+            // One at a time through a hatch.
+            if (SubCache.GetOurBots().Any(o => o != c && o.AIController is HumanAIController oa && oa.ObjectiveManager.Objectives.Any(x => x is LadderObjective l && l.Hatch == hatch))) continue;
+            var ladder = Item.ItemList.Where(i => i.Submarine == c.Submarine && Math.Abs(i.WorldPosition.X - hatch.Item.WorldPosition.X) < 90)
+                .Select(i => i.GetComponent<Barotrauma.Items.Components.Ladder>()).OfType<Barotrauma.Items.Components.Ladder>()
+                .FirstOrDefault(l => l.Item.WorldRect is var r && r.Y > hatch.Item.WorldPosition.Y && r.Y - r.Height < hatch.Item.WorldPosition.Y);
+            if (ladder is null || !hatch.IsOpen && (hatch.IsStuck || !hatch.HasAccess(c)) || hatch.LinkedGap.linkedTo.OfType<Hull>().Any(h => h.FireSources.Count > 0)) continue;
+            taken[c.ID] = now;
+            wanting.Remove(c.ID);
+            ai.ObjectiveManager.AddObjective(new LadderObjective(c, ai.ObjectiveManager, hatch, ladder, dir));
+            print($"трап: {c.Name} топчется у люка «{hatch.Item.Name}» ({c.CurrentHull.DisplayName.Value}) — проводим {(dir > 0 ? "вверх" : "вниз")}", Color.LightBlue);
+        }
+    }
+
+    /// <summary>How far past the hatch the middle of his body is once he stands in the next room (a low ballast lets nobody 1.3 m down).</summary>
+    internal static float Beyond(Barotrauma.Items.Components.Door hatch, int dir)
+    {
+        if (dir > 0) return 90;
+        var below = hatch.LinkedGap.linkedTo.OfType<Hull>().OrderBy(h => h.WorldPosition.Y).FirstOrDefault();
+        return below is null ? 130 : Math.Clamp(below.Rect.Height - 125, 50, 130);
+    }
+
+    /// <summary>Held open while somebody is being taken through.</summary>
+    internal static void Hold(Barotrauma.Items.Components.Door d)
+    {
+        if (!kept.ContainsKey(d)) KeepOpen(d, true);
+        kept[d] = Timing.TotalTime;
+        if (!d.IsOpen && !d.IsBroken && !d.IsStuck) d.TrySetState(true, isNetworkMessage: false, sendNetworkMessage: true);
+    }
+
     private static IEnumerable<Barotrauma.Items.Components.Door> Hatches(Character c) => c.Submarine is null ? [] : Item.ItemList
         .Where(i => i.Submarine == c.Submarine && Math.Abs(i.WorldPosition.X - c.WorldPosition.X) < 150 && Math.Abs(i.WorldPosition.Y - c.WorldPosition.Y) < 250)
         .Select(i => i.GetComponent<Barotrauma.Items.Components.Door>()).OfType<Barotrauma.Items.Components.Door>().Where(d => d.LinkedGap is { IsHorizontal: false, IsRoomToRoom: true });
@@ -94,6 +173,7 @@ internal static class Ladders
         timer = Interval;
         var now = Timing.TotalTime;
         Carriers(now);
+        Hatchways(now, print);
         foreach (var c in Character.CharacterList)
         {
             if (!c.IsBot || c.IsDead || c.IsIncapacitated || !c.IsOurCrew() || !c.IsClimbing || c.AIController is not HumanAIController ai
@@ -131,5 +211,71 @@ internal static class Ladders
                 }
             }
         }
+    }
+}
+
+/// <summary>By the ladder through one hatch: to the ladder, takes hold, up or down till he is well through. Ten seconds at the most.</summary>
+internal sealed class LadderObjective : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "ntcs logistics ladder".ToIdentifier();
+    protected override bool AllowInAnySub => true;
+    protected override bool AllowOutsideSubmarine => true;
+    public override bool KeepDivingGearOn => true;
+    internal Barotrauma.Items.Components.Door Hatch { get; }
+    private readonly Barotrauma.Items.Components.Ladder ladder;
+    private readonly int dir;
+    private readonly double since = Timing.TotalTime;
+    private double grab;
+
+    internal LadderObjective(Character c, AIObjectiveManager manager, Barotrauma.Items.Components.Door hatch, Barotrauma.Items.Components.Ladder ladder, int dir) : base(c, manager, priorityModifier: 1)
+    {
+        Hatch = hatch;
+        this.ladder = ladder;
+        this.dir = dir;
+    }
+
+    protected override float GetPriority() => Priority = Abandon || IsCompleted ? 0 : AIObjectiveManager.MaxObjectivePriority + 2;
+
+    private bool Through => (character.WorldPosition.Y - Hatch.Item.WorldPosition.Y) * dir > Ladders.Beyond(Hatch, dir);
+
+    protected override bool CheckObjectiveState()
+    {
+        if (!Through) return false;
+        PathSteering?.ResetPath();
+        return IsCompleted = true;
+    }
+
+    public override void Update(float deltaTime)
+    {
+        // Counted here: with something above it in priority the work step does not run.
+        if (!IsCompleted && !Abandon && (Timing.TotalTime - since is < 0 or > 10 || character.IsIncapacitated || Hatch.Item.Removed || ladder.Item.Removed))
+        {
+            PathSteering?.ResetPath();
+            Abandon = true;
+        }
+        base.Update(deltaTime);
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        Ladders.Hold(Hatch);
+        var aside = ladder.Item.WorldPosition.X - character.WorldPosition.X;
+        if (!character.IsClimbing && character.AnimController.InWater)
+        {
+            SteeringManager.SteeringManual(deltaTime, Vector2.Normalize(new Vector2(aside / 50, dir * 2)) * 2);
+            return;
+        }
+        if (!character.IsClimbing)
+        {
+            if (Math.Abs(aside) > 25) { SteeringManager.SteeringManual(deltaTime, new Vector2(Math.Sign(aside), 0)); }
+            else SteeringManager.Reset();
+            if (Math.Abs(aside) < 60 && Timing.TotalTime >= grab)
+            {
+                grab = Timing.TotalTime + 0.4;
+                ladder.Item.TryInteract(character, forceSelectKey: true);
+            }
+            return;
+        }
+        SteeringManager.SteeringManual(deltaTime, new Vector2(0, dir * 2));
     }
 }

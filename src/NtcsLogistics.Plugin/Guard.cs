@@ -277,7 +277,9 @@ internal static class Guard
         foreach (var bot in bots)
         {
             if (bot.AIController is not HumanAIController ai) continue;
-            if (ai.ObjectiveManager.Objectives.RemoveAll(o => o is EscortObjective or NestObjective) > 0)
+            if (ai.ObjectiveManager.Objectives.RemoveAll(o => o is NestObjective
+                    // Already in the water beside a man at work: he stays with him, his gun is needed there.
+                    || o is EscortObjective e && !(bot.Submarine is null && e.Target.Submarine is null && SecurityTeam.Of(bot) is SbRole.Guard or SbRole.All)) > 0)
                 print($"СБ: {bot.Name} — тварь рядом, к орудиям", Color.Orange);
         }
         // Those without a turret post: the supercapacitors that feed the turrets, the most damaged first.

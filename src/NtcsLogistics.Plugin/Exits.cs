@@ -91,7 +91,7 @@ internal static class Exits
         // What held it, for the log: the next round shows why.
         var d = e.Door.ConnectedDoor;
         var state = d is null ? "без двери" : $"{(d.IsOpen ? "открыт" : "закрыт")}{(d.IsStuck ? ", заварен" : "")}{(d.IsJammed ? ", заклинен" : "")}, доступ {(d.HasAccess(c) ? "есть" : "нет")}, прочность {d.Item.ConditionPercentage:0}%";
-        Mechanic.Log($"шлюз: {c.Name} не прошёл через {e.Name} — {state}, до него {Vector2.Distance(c.WorldPosition, e.Door.WorldPosition) / 100:0.#} м; пробует другой", Color.Orange);
+        Mechanic.Log($"шлюз: {c.Name} не прошёл через {e.Name} — {state}, до него {Vector2.Distance(c.WorldPosition, e.Door.WorldPosition) / 100:0.#} м ({c.CurrentHull?.DisplayName.Value ?? "за бортом"}{(c.IsClimbing ? ", на трапе" : "")}); пробует другой", Color.Orange);
     }
 
     /// <summary>

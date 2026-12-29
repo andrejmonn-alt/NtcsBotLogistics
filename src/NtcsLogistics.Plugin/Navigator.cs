@@ -74,7 +74,7 @@ internal static class Navigator
     private static readonly Dictionary<Character, double> reported = new();
 
     /// <summary>Under way to a mission point: the mechanics wait aboard (going out would make him stop and hold for them short of it).</summary>
-    internal static bool Approaching => Enabled && mode is "point-go" or "point-close" && Bot() is not null;
+    internal static bool Approaching => Enabled && (mode is "point-go" or "point-close" || covering is not null) && Bot() is not null;
 
     /// <summary>
     /// Who steers: the navigator; with him dead or down (or none aboard), the captain takes the helm himself — on the Legat the
@@ -109,6 +109,9 @@ internal static class Navigator
         Docking.Reset();
         maneuverPoint = null;
         mode = "";
+        stay = null;
+        covering = null;
+        noCoverUntil = 0;
         target = null;
         helm = 0;
         stuckSeconds = 0;
@@ -151,7 +154,12 @@ internal static class Navigator
         {
             if (Maneuver(nav, steering, sub, print)) return;
         }
-        else EndManeuver(print, null);
+        else
+        {
+            EndManeuver(print, null);
+            if (wanted == "point-hold" && point is { } at) { if (CoverOre(nav, steering, sub, at, label, print)) return; }
+            else covering = null;
+        }
         // No mission points left and the outpost ahead: docking takes the helm (checked twice a second while it runs).
         if (wanted == "destination" && Docking.Update(nav, steering, sub, print))
         {
@@ -213,6 +221,82 @@ internal static class Navigator
 
     private static bool bridgeAbandoned;
 
+    // ---------------------------------------------------------------- the guns over the ore
+
+    /// <summary>The point held, and where the sub stood then.</summary>
+    private static (Vector2 Point, string Label, Vector2 At)? stay;
+    /// <summary>Moving so that a gun holds the ore: where to, since when.</summary>
+    private static (Vector2 To, double Since)? covering;
+    private static double noCoverUntil;
+
+    /// <summary>
+    /// At the ore of a mission the sub is set so that a loaded gun holds the place: then the miners work there with monsters about. The least
+    /// move of 30 m at the most, through clear water, that brings most of the ore under a gun. True while she moves (the miners wait, a minute and a half at most).
+    /// </summary>
+    private static bool CoverOre(Character nav, Steering steering, Submarine sub, Vector2 point, string label, Action<string, Color?> print)
+    {
+        stay = (point, label, sub.WorldPosition);
+        var now = Timing.TotalTime;
+        if (now < noCoverUntil && noCoverUntil - now < 300) { covering = null; return false; }
+        var ore = Mechanic.MissionOre(point).Select(i => i.WorldPosition).ToList();
+        if (ore.Count == 0) { covering = null; return false; }
+        var guns = Cover.Guns(sub);
+        bool Held(Vector2 shift) => ore.Count(o => guns.Any(g => Cover.Hits(sub, g, o, shift))) * 2 >= ore.Count;
+        if (Held(Vector2.Zero))
+        {
+            if (covering is not null) print($"штурман: руда «{label}» под прицелом орудий — добытчики могут выходить", Color.LightGreen);
+            covering = null;
+            return false;
+        }
+        if (covering is { } go)
+        {
+            if (now - go.Since < 90 && Vector2.Distance(go.To, sub.WorldPosition) > 200) { HoldAt(nav, steering, go.To); return true; }
+            print($"штурман: под «{label}» орудия навести не вышло — добыча только без монстров рядом", Color.Orange);
+            covering = null;
+            noCoverUntil = now + 240;
+            return false;
+        }
+        // The cheap tests for all the places first, the rays only for the nearest forty: all of it for all of them would stop the frame.
+        var places = new List<Vector2>();
+        foreach (var g in guns)
+            foreach (var o in ore.Take(4))
+                for (var a = 0; a < 24; a++)
+                {
+                    var dir = new Vector2(MathF.Cos(a * MathF.PI / 12), MathF.Sin(a * MathF.PI / 12));
+                    if (!g.IsWithinAimingRadius(g.Item.WorldPosition + dir * 1000)) continue;
+                    foreach (var range in new[] { 1500f, 2500f, 3500f })
+                    {
+                        var shift = o - dir * range - g.Item.WorldPosition;
+                        var to = sub.WorldPosition + shift;
+                        if (shift.Length() <= 3000 && !(to.Y < Floor(sub) && to.Y < sub.WorldPosition.Y)) places.Add(shift);
+                    }
+                }
+        var move = places.OrderBy(p => p.LengthSquared()).Take(40).FirstOrDefault(p => Fits(sub, sub.WorldPosition + p) && Held(p));
+        if (move == Vector2.Zero)
+        {
+            print($"штурман: места, откуда орудия достают до «{label}», рядом нет — добыча только без монстров рядом", Color.Orange);
+            noCoverUntil = now + 240;
+            return false;
+        }
+        covering = (sub.WorldPosition + move, now);
+        nav.Report($"Встаю так, чтобы орудия прикрывали «{label}», {move.Length() / 100:0} м. Добытчикам ждать.", identifier: "ntcslogistics.coverore".ToIdentifier(), minDurationBetweenSimilar: 30);
+        print($"штурман: сдвиг {move.Length() / 100:0} м, чтобы орудия прикрывали «{label}»", Color.LightBlue);
+        HoldAt(nav, steering, covering.Value.To);
+        return true;
+    }
+
+    /// <summary>The whole hull, two metres over, gets there and stands there without touching rock.</summary>
+    private static bool Fits(Submarine sub, Vector2 to)
+    {
+        float w = sub.Borders.Width / 2f + 200, h = sub.Borders.Height / 2f + 200;
+        var centre = sub.WorldPosition + new Vector2(sub.Borders.X + sub.Borders.Width / 2f, sub.Borders.Y - sub.Borders.Height / 2f);
+        var shift = to - sub.WorldPosition;
+        Vector2[] rim = [new(-w, h), new(0, h), new(w, h), new(w, 0), new(w, -h), new(0, -h), new(-w, -h), new(-w, 0)];
+        for (var i = 0; i < rim.Length; i++)
+            if (!Cover.Open(centre + rim[i], centre + rim[i] + shift, 0) || !Cover.Open(centre + rim[i] + shift, centre + rim[(i + 1) % rim.Length] + shift, 0)) return false;
+        return true;
+    }
+
     // ---------------------------------------------------------------- bringing a gun to bear
 
     private static Vector2? maneuverPoint;
@@ -222,9 +306,9 @@ internal static class Navigator
     private const float ManeuverRange = 6000;
 
     /// <summary>A gun that can fire now: powered and loaded (or firing without shells).</summary>
-    private static bool Ready(Turret t) => t.HasPowerToShoot() && (t.LaunchWithoutProjectile || t.GetLoadedProjectiles().Any());
+    internal static bool Ready(Turret t) => t.HasPowerToShoot() && (t.LaunchWithoutProjectile || t.GetLoadedProjectiles().Any());
 
-    private static bool Gun(Item i) => !i.Removed && i.Condition > 0
+    internal static bool Gun(Item i) => !i.Removed && i.Condition > 0
         && !i.Prefab.Identifier.Value.Contains("hardpoint", StringComparison.OrdinalIgnoreCase)
         && !i.Prefab.Identifier.Value.Contains("searchlight", StringComparison.OrdinalIgnoreCase);
 
@@ -358,9 +442,12 @@ internal static class Navigator
         // Holding at a point: stay while a label is still there.
         // (Not for a monster to kill: there the creatures, not the marker, decide — below.)
         // A hold far from the point (150 m+, the way in was not found) is tried again after a minute along the passages.
-        if (mode == "point-hold" && target is { } held && points.Any(p => !p.Standoff && Vector2.Distance(p.Pos, held) < 1500)
+        // Back from a halt for a diver, or from moving under the guns, it is the same place still: before, the sub left the point and took two
+        // minutes to come back to it after every man who came aboard (29 Dec, 18:35, 18:38, 18:42, 18:46).
+        var kept = mode == "point-hold" ? target : mode is "hold" or "maneuver" && stay is { } s && Vector2.Distance(s.At, sub.WorldPosition) < 4000 ? s.Point : null;
+        if (kept is { } held && points.Any(p => !p.Standoff && Vector2.Distance(p.Pos, held) < 1500)
             && !(Vector2.Distance(held, sub.WorldPosition) > 15000 && Timing.TotalTime - modeSince > 60))
-            return ("point-hold", held, targetLabel);
+            return ("point-hold", held, stay?.Label ?? targetLabel);
 
         var next = points.OrderBy(p => Vector2.DistanceSquared(p.Pos, sub.WorldPosition)).First();
         // Closing in: keep to the point chosen (with several labels — mines — the nearest kept changing, and he re-announced it every 4 s).

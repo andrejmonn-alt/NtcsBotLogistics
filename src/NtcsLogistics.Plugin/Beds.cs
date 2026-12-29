@@ -35,7 +35,6 @@ internal static class Beds
             // A medic treating someone who lies in a bed lets go of him (the twisted pose) unless he is carrying him off it; a player is left alone.
             foreach (var holder in Character.CharacterList.Where(c => c.IsBot && c.SelectedCharacter is { } p && InBed(p)
                          && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: NtcsBotAi.TreatPatientObjective }).ToList()) holder.DeselectCharacter();
-            KeepResusOpen(sub);
         }
         foreach (var item in Item.ItemList)
         {
@@ -47,8 +46,57 @@ internal static class Beds
         }
     }
 
+    private static float doorTimer;
+    private static double doorsAt = -1000;
+    private static List<Door> surgeryDoors = [];
+    private static readonly Dictionary<Door, double> lastPassed = new();
+
     /// <summary>
-    /// The reanimation's inner door stays open. On the Legat it opens only from the surgery side (the button is there): a bot closed it
+    /// The surgery is kept shut: whoever has gone through, the door closes behind him. Not while somebody stands or lies in it, or a bot's way
+    /// leads through it. The one to the reanimation has its button on the surgery's side only: open while anybody on his feet is in there,
+    /// or he could not get out.
+    /// </summary>
+    internal static void SurgeryDoors(float deltaTime)
+    {
+        if ((doorTimer -= deltaTime) > 0) return;
+        doorTimer = 0.5f;
+        if (GameMain.NetworkMember is { IsClient: true } || Submarine.MainSub is not { } sub) return;
+        if (NtcsBotAi.MedicTeam.SurgeryRoomOf(sub) is not { } surgery) { KeepResusOpen(sub); return; }
+        var now = Timing.TotalTime;
+        if (now - doorsAt is < 0 or > 10)
+        {
+            doorsAt = now;
+            surgeryDoors = Item.ItemList.Where(i => i.Submarine == sub).Select(i => i.GetComponent<Door>()).OfType<Door>()
+                .Where(d => d.LinkedGap is { IsRoomToRoom: true, IsHorizontal: true } g && g.linkedTo.Contains(surgery) && !d.Item.HasTag("ductblock".ToIdentifier())
+                    && d.Item.Prefab.Identifier != "ductblock").ToList();
+            lastPassed.Clear();
+        }
+        var resus = NtcsBotAi.MedicTeam.ResusRoomOf(sub);
+        foreach (var door in surgeryDoors)
+        {
+            if (door.Item.Removed || door.IsBroken || door.IsStuck) continue;
+            if (resus is not null && resus != surgery && door.LinkedGap.linkedTo.Contains(resus)
+                && Life.Crew().Any(c => c.CurrentHull == resus && !c.IsIncapacitated)
+                && !door.LinkedGap.linkedTo.OfType<Hull>().Any(h => h.WaterPercentage > 15 || h.FireSources.Count > 0))
+            {
+                if (!door.IsOpen) door.TrySetState(true, isNetworkMessage: false, sendNetworkMessage: true);
+                continue;
+            }
+            if (!door.IsOpen) continue;
+            var at = door.Item.WorldPosition;
+            var busy = Character.CharacterList.Any(c => !c.Removed && c.Submarine == sub && Math.Abs(c.WorldPosition.Y - at.Y) < 200
+                && (Math.Abs(c.WorldPosition.X - at.X) < 100
+                    || Math.Abs(c.WorldPosition.X - at.X) < 300 && c.AIController is HumanAIController { PathSteering.CurrentPath: { } path }
+                        && path.Nodes.Skip(Math.Max(0, path.CurrentIndex)).Take(3).Any(n => n.ConnectedDoor == door)));
+            if (busy || !lastPassed.ContainsKey(door)) { lastPassed[door] = now; continue; }
+            if (now - lastPassed[door] < 1.5) continue;
+            lastPassed.Remove(door);
+            door.TrySetState(false, isNetworkMessage: false, sendNetworkMessage: true);
+        }
+    }
+
+    /// <summary>
+    /// The reanimation's inner door stays open (a sub with no surgery). On the Legat it opens only from the surgery side (the button is there): a bot closed it
     /// behind him and the reanimation was cut off for anyone coming from inside. Reopened unless water stands on either side.
     /// </summary>
     private static void KeepResusOpen(Submarine sub)
