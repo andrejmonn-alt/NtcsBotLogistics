@@ -36,6 +36,6 @@ internal static class Shop
     }
 
     /// <summary>Is the item aboard the crew's own sub (or a sub docked to it), loose, in a container or in someone's pockets.</summary>
-    internal static bool Aboard(Item item, Submarine sub) => !item.Removed
+    internal static bool Aboard(Item item, Submarine sub) => !item.Removed && !Cargo.Is(item)
         && (item.Submarine ?? item.GetRootInventoryOwner()?.Submarine) is { Info.IsPlayer: true } where && (where == sub || sub.IsConnectedTo(where));
 }

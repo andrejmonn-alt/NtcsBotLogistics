@@ -31,6 +31,7 @@ internal static class ReactorGuard
         lastFuel.Clear();
         lastEvent.Clear();
         lastReport.Clear();
+        Visitors.Clear();
     }
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
@@ -40,9 +41,18 @@ internal static class ReactorGuard
         timer = Interval;
         if (Submarine.MainSub is not { } sub) return;
         // The reactor from the shared cache (a scan of every item ten times a second would cost).
-        if (SubCache.GetReactorContainer(sub)?.Item is { } only)
+        if (SubCache.GetReactorContainer(sub)?.Item is { } only) Watch(only, print);
+        // The visitors' reactors run as hot after a fresh rod: on 30 Dec six of the Komarik burnt one after another by theirs.
+        Visitors.RemoveWhere(i => i.Removed);
+        foreach (var other in Visitors) if (other.Submarine is { } theirs && !Rkkf.Hidden(theirs)) Watch(other, (line, colour) => print($"{theirs.Info?.Name}: {line}", colour));
+    }
+
+    /// <summary>Reactors of the subs that visit us (<see cref="ShipCare"/> adds them).</summary>
+    internal static readonly HashSet<Item> Visitors = new();
+
+    private static void Watch(Item item, Action<string, Color?> print)
+    {
         {
-            var item = only;
             if (item.Removed || item.Condition <= 0 || item.GetComponent<Reactor>() is not { } reactor) return;
             var fuel = item.OwnInventory?.AllItems.Where(i => i.Condition > 0).Sum(i => i.Condition) ?? 0;
             var before = lastFuel.TryGetValue(item, out var f) ? f : fuel;

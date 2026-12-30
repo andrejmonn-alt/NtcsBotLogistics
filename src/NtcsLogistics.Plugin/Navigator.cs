@@ -118,6 +118,8 @@ internal static class Navigator
         helm = 0;
         stuckSeconds = 0;
         given.Clear();
+        givenPrey.Clear();
+        preyFor = 0;
         progress = null;
         farHold = 0;
         idleSince = double.MaxValue;
@@ -315,7 +317,7 @@ internal static class Navigator
     /// </summary>
     private static bool Alongside(Character nav, Steering steering, Submarine sub, Action<string, Color?> print)
     {
-        if (SunkenRescue.Wreck is not { Removed: false } wreck) { berth = null; return false; }
+        if (Engineer.LastRod && !SunkenRescue.OnScene || SunkenRescue.Wreck is not { Removed: false } wreck) { berth = null; return false; }
         EndManeuver(print, null);
         covering = null;
         Docking.Reset();
@@ -492,9 +494,9 @@ internal static class Navigator
             .Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed)
             .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value, Standoff: m.GetType().Name == "MonsterMission", Mission: m)))
             .Where(p => Hull.FindHull(p.Pos, null, useWorldCoordinates: true)?.Submarine is not { } on || on != sub) // a cargo carried aboard
-            .Where(p => !given.Any(g => g.Label == p.Label && Vector2.Distance(g.At, p.Pos) < 6000))
+            .Where(p => !(p.Standoff && givenPrey.Contains(p.Label)) && !given.Any(g => g.Label == p.Label && Vector2.Distance(g.At, p.Pos) < 6000))
             .ToList();
-        if (points.Count == 0 || Autonomy.SkipTasks && Autonomy.Active) return ("destination", null, "");
+        if (points.Count == 0 || Engineer.LastRod || Autonomy.SkipTasks && Autonomy.Active) return ("destination", null, "");
 
         // Holding at a point: stay while a label is still there.
         // (Not for a monster to kill: there the creatures, not the marker, decide — below.)
@@ -599,6 +601,9 @@ internal static class Navigator
     /// <summary>The nearest the sub has come to the point it goes to, and when; the second try goes straight for the point itself.</summary>
     private static (string Label, float Best, double At, bool Direct)? progress;
     private static float farHold;
+    private static float preyFor, preyLife;
+    /// <summary>Monster tasks given up: the creature moves about, so they go by the name alone.</summary>
+    private static readonly HashSet<string> givenPrey = new();
 
     /// <summary>
     /// No nearer to the point for two and a half minutes: another way is tried, and after as much again the point is left and the sub goes on.
@@ -619,6 +624,12 @@ internal static class Navigator
             var mines = hunting ? 0 : Mines(p);
             minesFor = mines == 0 || mines < minesLeft || label != targetLabel ? 0 : minesFor + Interval;
             minesLeft = mines;
+            // By the prey, and in six minutes not a scratch on it: the guns do not reach it, or it lies behind rock. On 30 Dec the Legat stood a quarter
+            // of an hour by the trichordates, twice.
+            var hurt = hunting ? SubCache.GetHostiles().Where(c => !c.IsDead && !c.IsHuman && Vector2.Distance(c.WorldPosition, sub.WorldPosition) < 15000).Sum(c => c.Vitality) : 0;
+            preyFor = !hunting || label != targetLabel || Math.Abs(hurt - preyLife) > 5 ? 0 : preyFor + Interval;
+            preyLife = hurt;
+            if (preyFor > 360) why = "шесть минут стоим, а до твари орудия не достают";
             if (minesFor > 180) why = "там мины, орудия до них отсюда не достают";
         }
         if (wanted == "point-go" && atHelm)
@@ -639,6 +650,7 @@ internal static class Navigator
         else if (wanted == "point-go" && progress is { } idle) progress = idle with { At = idle.At + Interval };
         if (why is null) return false;
         given.Add((label, p));
+        if (hunting) givenPrey.Add(label);
         progress = null;
         farHold = 0;
         mode = "";

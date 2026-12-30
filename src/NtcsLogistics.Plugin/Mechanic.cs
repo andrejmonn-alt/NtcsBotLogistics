@@ -265,6 +265,7 @@ internal static class Mechanic
     /// </summary>
     internal static bool TryStartMining(Character mechanic, bool force, out string line)
     {
+        if (Engineer.LastRod && !force) { line = "остался один стержень — идём к станции"; return false; }
         // Under our own guns he works with monsters about; where no gun reaches, only in quiet water.
         var covered = CoveredOre();
         if (!CanGoOut(mechanic, force, out line, out var manager, out var sub, covered.Count > 0)) return false;

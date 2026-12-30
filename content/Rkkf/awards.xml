@@ -97,7 +97,7 @@
     <Body radius="50" density="15" />
     <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
   </Item>
-  <Item name="Орден Мирного Атома" identifier="ntcs_aw_e_atom" description="За что: 40 перезарядок реактора. Даёт: электрика +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+  <Item name="Орден Мирного Атома" identifier="ntcs_aw_e_atom" description="За что: 100 перезарядок реактора. Даёт: электрика +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
     <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,256,128,128" origin="0.5,0.5" />
     <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="0,256,128,128" depth="0.6" origin="0.5,0.5" />
     <Body radius="50" density="15" />
@@ -265,9 +265,15 @@
     <Body radius="50" density="15" />
     <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
   </Item>
-  <Item name="Наградная планка" identifier="ntcs_plank" description="Ордена и медали владельца. Наведи курсор, чтобы рассмотреть каждую награду." category="Misc" tags="smallitem" scale="0.25" impactsoundtag="impact_soft">
+  <Item name="Орден «Военный Атом»" identifier="ntcs_aw_s_nuke" description="За что: 3 ядерных снаряда по тварям бездны при плане «Бездна». Даёт: оружие +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
     <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" origin="0.5,0.5" />
     <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" depth="0.6" origin="0.5,0.5" />
+    <Body radius="50" density="15" />
+    <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
+  </Item>
+  <Item name="Наградная планка" identifier="ntcs_plank" description="Ордена и медали владельца. Наведи курсор, чтобы рассмотреть каждую награду." category="Misc" tags="smallitem" scale="0.25" impactsoundtag="impact_soft">
+    <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,640,128,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="640,640,128,128" depth="0.6" origin="0.5,0.5" />
     <Body width="110" height="60" density="15" />
     <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
     <ItemContainer capacity="48" slotsperrow="8" maxstacksize="1" hideitems="true" canbeselected="false">

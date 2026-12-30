@@ -133,10 +133,10 @@ internal static class Autonomy
         }
         if (Vector2.Distance(sub.WorldPosition, stillAt) > 5000) { stillAt = sub.WorldPosition; stillSince = now; }
         var still = now - stillSince;
-        if (!SkipTasks && (still > 900 || length > 2700))
+        if (!SkipTasks && (still > 600 || length > 2700))
         {
             SkipTasks = true;
-            Note($"задания брошены ({(still > 900 ? "лодка стоит 15 мин" : "рейс идёт 45 мин")}) — идём к месту назначения");
+            Note($"задания брошены ({(still > 600 ? "лодка стоит 10 мин" : "рейс идёт 45 мин")}) — идём к месту назначения");
         }
         if (still > 2400) { Lose(server, "лодка 40 мин не движется"); return; }
         if (length > 7200) Lose(server, "рейс идёт два часа и не окончен");

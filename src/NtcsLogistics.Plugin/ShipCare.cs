@@ -201,6 +201,7 @@ internal static class ShipCare
         foreach (var item in Item.ItemList.Where(i => i.Submarine == sub && i.Condition > 0 && i.GetComponent<Reactor>() is not null).ToList())
         {
             var reactor = item.GetComponent<Reactor>()!;
+            ReactorGuard.Visitors.Add(item);
             if (item.OwnInventory is { } slots)
             {
                 var rods = slots.AllItems.ToList();

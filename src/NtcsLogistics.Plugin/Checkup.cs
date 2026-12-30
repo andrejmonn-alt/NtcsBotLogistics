@@ -15,8 +15,8 @@ internal static class Checkup
 {
     private const int AtTheDoor = 6;
     /// <summary>Between two things the doctor says.</summary>
-    internal const float LineSeconds = 5;
-    private const float WalkTimeout = 75, TreatTimeout = 90, NobodyComes = 25;
+    internal const float LineSeconds = 3.5f;
+    private const float WalkTimeout = 35, TreatTimeout = 60, NobodyComes = 20;
 
     private enum Stage { Coming, Blood, Talking, Treating }
 
@@ -28,6 +28,9 @@ internal static class Checkup
     private static Stage stage;
     private static Character? doctor, patient;
     private static bool announced, noAnalyzer, over, noDrugSaid;
+    /// <summary>The surgery is taken by somebody who lies there: seen in the waiting room meanwhile.</summary>
+    private static bool elsewhere;
+    private static double takenSince = -1, awaySince = -1;
     private static List<BloodTalk.Finding> findings = new();
 
     internal static void Reset()
@@ -36,7 +39,9 @@ internal static class Checkup
         missed.Clear();
         since = 0;
         doctor = patient = null;
-        announced = noAnalyzer = over = false;
+        announced = noAnalyzer = over = elsewhere = false;
+        awaySince = -1;
+        takenSince = -1;
         findings = new();
     }
 
@@ -46,6 +51,10 @@ internal static class Checkup
     internal static void MarkSeen(Character c) => done.Add(c.ID);
 
     internal static bool IsDoctor(Character c) => c == doctor && patient is not null;
+    /// <summary>He has the check-up to hold till it is over: nothing else is found for him meanwhile.</summary>
+    internal static bool Holds(Character c) => c == doctor && !over && Level.IsLoadedOutpost && Outpost.Docked();
+    /// <summary>The meeting, or the guard's line-up: the queue waits.</summary>
+    internal static bool Pause(Character c) => Collective.Meeting || c.HasJob("securityofficer") && Captain.SecondsToDepart is < Guard.FormationFrom + 15;
     internal static bool IsPatient(Character c) => c == patient;
     internal static bool LiesDown(Character c) => c == patient;
 
@@ -66,6 +75,7 @@ internal static class Checkup
         if (Submarine.MainSub is not { } sub) return null;
         // One room for both, and it goes by the doctor's card: asked for each by his own, the doctor stood in the surgery while the man lay
         // waiting in the trauma room, and on 30 Dec eleven of nineteen «did not get to the doctor».
+        if (elsewhere && NtcsBotAi.MedicTeam.TraumaRoomOf(sub) is { } trauma) return trauma;
         if (NtcsBotAi.MedicTeam.SurgeryRoomOf(sub) is { } surgery && (IsDoctor(c) || doctor is null ? Access.CanReach(c, surgery) : Access.CanReach(doctor, surgery))) return surgery;
         return Logistics.FindMedbay(c);
     }
@@ -102,6 +112,7 @@ internal static class Checkup
         since += step;
         if (since < 15) return;
         if (Readiness.Current >= Readiness.Grade.Повышенная) { if (patient is not null) Dismiss(); SendHome(); return; }
+        if (Collective.Meeting) { if (patient is not null && stage != Stage.Treating) Dismiss(); if (patient is null) return; }
         if (patient is not null) { See(sub, print); return; }
 
         if (Census.CountOwnSub(["bloodanalyzer"])?.Count("bloodanalyzer") is not > 0)
@@ -117,6 +128,7 @@ internal static class Checkup
             doctor = medics.Where(m => !Busy(m)).OrderBy(m => NtcsBotAi.MedicTeam.Has(m.ID, NtcsBotAi.MedicRole.Surgeon) ? 0 : 1)
                 .ThenByDescending(m => m.GetSkillLevel("medical".ToIdentifier())).FirstOrDefault();
         if (doctor is not { } doc) return;
+        Hold(doc, print);
         if (done.Add(doc.ID) && Blood.TypeOf(doc) is { } own) Blood.Known[doc.Name] = own;
 
         var left = Life.Bots().Where(c => !done.Contains(c.ID)).ToList();
@@ -139,8 +151,9 @@ internal static class Checkup
 
         // The queue at the door kept full, those with nothing to do first.
         var waiting = left.Where(c => Fit(c) && Of(c) is not null).ToList();
-        foreach (var c in left.Where(c => Fit(c) && !Busy(c) && Of(c) is null)
-                     .OrderBy(c => missed.GetValueOrDefault(c.ID)).ThenBy(c => c.HasJob("medicaldoctor") || c.HasJob("captain") ? 1 : 0)
+        foreach (var c in left.Where(c => Fit(c) && !Busy(c) && !Pause(c) && Of(c) is null)
+                     // The guard first: it has the line-up before undocking.
+                     .OrderBy(c => missed.GetValueOrDefault(c.ID)).ThenBy(c => c.HasJob("securityofficer") ? 0 : 1).ThenBy(c => c.HasJob("medicaldoctor") || c.HasJob("captain") ? 1 : 0)
                      .ThenBy(c => ((HumanAIController)c.AIController).ObjectiveManager.CurrentObjective is null or AIObjectiveIdle ? 0 : 1).Take(Math.Max(0, AtTheDoor - waiting.Count)))
         {
             var manager = ((HumanAIController)c.AIController).ObjectiveManager;
@@ -149,10 +162,25 @@ internal static class Checkup
         }
 
         // Somebody is on the table or lies there: not now.
-        if (ExamRoom(doc) is not { } room || room.WaterPercentage > 30 || room.FireSources.Count > 0
-            || Character.CharacterList.Any(c => !c.Removed && !c.IsDead && c.CurrentHull == room && c.IsIncapacitated)) return;
+        if (ExamRoom(doc) is not { } room) return;
+        if (room.WaterPercentage > 30 || room.FireSources.Count > 0 || Character.CharacterList.Any(c => !c.Removed && !c.IsDead && c.CurrentHull == room && c.IsIncapacitated))
+        {
+            if (takenSince < 0) takenSince = Timing.TotalTime;
+            else if (Timing.TotalTime - takenSince > 20) { elsewhere = !elsewhere; takenSince = -1; }
+            return;
+        }
+        takenSince = -1;
+        // He calls from his own room. Men called while he was still on the ladder «did not get to the doctor», three at one stop.
+        if (doc.CurrentHull != room)
+        {
+            // Three quarters of a minute, and he is still not there: the other room.
+            if (awaySince < 0) awaySince = Timing.TotalTime;
+            else if (Timing.TotalTime - awaySince > 45) { elsewhere = !elsewhere; awaySince = -1; }
+            return;
+        }
+        awaySince = -1;
         var door = DoorRoom(doc);
-        if (waiting.Where(c => c.CurrentHull == door || c.CurrentHull == room).OrderBy(c => missed.GetValueOrDefault(c.ID))
+        if (waiting.Where(c => !Pause(c)).Where(c => c.CurrentHull == door || c.CurrentHull == room).OrderBy(c => missed.GetValueOrDefault(c.ID))
                 .ThenBy(c => Vector2.DistanceSquared(c.WorldPosition, doc.WorldPosition)).FirstOrDefault() is not { } next) return;
         patient = next;
         Enter(Stage.Coming);
@@ -197,6 +225,8 @@ internal static class Checkup
         switch (stage)
         {
             case Stage.Coming:
+                // The doctor himself is out: not the man's fault.
+                if (doc.CurrentHull != room) { if (elapsed > 25) Dismiss(); return; }
                 if (elapsed > WalkTimeout)
                 {
                     missed[man.ID] = missed.GetValueOrDefault(man.ID) + 1;
@@ -211,7 +241,7 @@ internal static class Checkup
                 if (Of(man)?.Settled != true) return;
                 Say(doc, Talk.Pick(random, Draws));
                 Sound(man);
-                Enter(Stage.Blood, 4);
+                Enter(Stage.Blood, 2.5f);
                 return;
 
             case Stage.Blood:
@@ -317,7 +347,7 @@ internal sealed class CheckupObjective : AIObjective
     {
         if (!IsAllowed) { HandleDisallowed(); return Priority; }
         // Above standing orders and leisure, below what cannot wait: fire, leaks, a fight, one's own wounds.
-        Priority = Abandon || IsCompleted ? 0 : Checkup.IsPatient(character) ? 73 : 71;
+        Priority = Abandon || IsCompleted ? 0 : Checkup.IsPatient(character) ? 73 : Checkup.Pause(character) ? 3 : 71;
         return Priority;
     }
 
@@ -410,14 +440,14 @@ internal sealed class ExamObjective : MedicChore
     {
         if (!IsAllowed) { HandleDisallowed(); return Priority; }
         // Below any treatment (45 and up), above his other chores, his standing at the post and the errands' waiting.
-        Priority = Abandon || IsCompleted ? 0 : 44;
+        Priority = Abandon || IsCompleted ? 0 : Collective.Meeting && !Checkup.IsDoctor(character) ? 4 : 44;
         return Priority;
     }
 
     protected override void Act(float deltaTime)
     {
         // Between two men he stays where he is.
-        idle = Checkup.IsDoctor(character) ? 0 : idle + deltaTime;
+        idle = Checkup.IsDoctor(character) || Checkup.Holds(character) ? 0 : idle + deltaTime;
         if (idle > 25 || !Outpost.Docked()) { IsCompleted = true; return; }
         if (subObjectives.Any()) return;
         if (Checkup.ExamRoom(character) is not { } room) { IsCompleted = true; return; }

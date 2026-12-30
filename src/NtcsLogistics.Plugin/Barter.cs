@@ -537,7 +537,7 @@ internal sealed class PilferObjective : AIObjective
     protected override void Act(float deltaTime)
     {
         elapsed += deltaTime;
-        if (elapsed > 90 || item.Removed || item.GetRootInventoryOwner() is Character) { Abandon = true; return; }
+        if (elapsed > 180 || item.Removed || item.GetRootInventoryOwner() is Character) { Abandon = true; return; }
         if (Vector2.Distance(character.WorldPosition, item.WorldPosition) > 120)
         {
             if (!subObjectives.Any())

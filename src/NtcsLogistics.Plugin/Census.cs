@@ -88,7 +88,7 @@ internal static class Census
         }
         var missionIds = MissionItemIds();
         if (missionIds.Count > 0 && missionIds.Contains(item.Prefab.Identifier.Value)) return false;
-        return true;
+        return !Cargo.Is(item);
     }
 
     private static System.Reflection.PropertyInfo? spawnedResourcesProp;
@@ -146,6 +146,7 @@ internal static class Census
         if (item.Removed) return "удалён";
         if (item.Condition <= 0) return "пустой";
         if (MissionItemIds().Contains(item.Prefab.Identifier.Value)) return "нужно для задания";
+        if (Cargo.Is(item)) return "груз задания";
         if (item.GetRootInventoryOwner() is Character holder) return holder.IsDead ? $"на теле {holder.Name}" : $"у {holder.Name}";
         // What waits in a machine's input is being processed; finished products in its output are stock.
         if (item.Container is { } box)

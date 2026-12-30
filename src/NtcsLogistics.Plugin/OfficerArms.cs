@@ -202,6 +202,14 @@ internal static class OfficerArms
             var bot = __instance.character;
             if (bot is not { IsBot: true } || !bot.IsOurCrew() || __instance.Weapon is not { } gun || gun.GetComponent<RangedWeapon>() is null
                 || gun.body is null || __instance.Enemy is not { } enemy) return true;
+            // A blast round got into the gun after all: out with it, and no shot.
+            if (gun.OwnInventory?.AllItems.FirstOrDefault(i => Blasts.BlastAmmo(i.Prefab)) is { } blast && Submarine.MainSub is { } ours && bot.Submarine == ours)
+            {
+                blast.Drop(bot);
+                blast.OrderedToBeIgnored = true;
+                bot.ClearInput(InputType.Shoot);
+                return false;
+            }
             var from = gun.WorldPosition;
             var angle = gun.body.TransformedRotation;
             var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));

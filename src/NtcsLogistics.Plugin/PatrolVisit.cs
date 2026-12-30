@@ -154,6 +154,7 @@ internal sealed class PatrolVisit : RkkfVisit
         if (Crew.All(c => c.IsDead || c.Removed))
         {
             Print($"{Side}: экипаж патруля «{Name}» погиб", Color.OrangeRed);
+            if (theirs is { Docked: true }) Off();
             Done = true;
             return;
         }
@@ -284,12 +285,123 @@ internal sealed class PatrolVisit : RkkfVisit
                 break;
 
             case Phase.Attack:
-                // The captain's ship orders fight; the search party aboard fights where it stands. Over when the crew is gone.
+                // The captain's ship orders fire the guns; the rest dock and come down to us. The search party aboard fights where it stands. Over when the crew is gone.
                 if (Hunter) Hideout.Release(Print);
-                if (Elapsed > 900 && Character.CharacterList.Where(c => c.IsPlayer && !c.IsDead).All(c => Vector2.Distance(c.WorldPosition, Sub.WorldPosition) > 20000))
+                Assault(us);
+                if (Elapsed > 900 && raid != Raid.Aboard && !Crew.Any(c => !c.IsDead && c.Submarine == us) && Character.CharacterList.Where(c => c.IsPlayer && !c.IsDead).All(c => Vector2.Distance(c.WorldPosition, Sub.WorldPosition) > 20000))
                     Hide();
                 break;
         }
+    }
+
+    private enum Raid { Chase, Align, Descend, Aboard }
+    private Raid raid;
+    private double raidSince = -1, nextArms;
+    private readonly HashSet<Character> boarders = new();
+
+    private void Next(Raid r) { raid = r; raidSince = Timing.TotalTime; }
+
+    /// <summary>
+    /// Attacked, the patrol does not stand off and wait: it runs after us, comes down on our top hatch whether we stop or not, and everybody but the
+    /// commander and the medic goes down to us with a submachine gun. On 30 Dec it hung 120–260 m off for a quarter of an hour, and two of its men went
+    /// out in their shirts to weld the hull at 1700 m: the boarding party wears combat suits now.
+    /// </summary>
+    private void Assault(Submarine us)
+    {
+        if (raidSince < 0)
+        {
+            Next(Raid.Chase);
+            Rkkf.GrantAccess(Crew);
+            Tell("Берём вас на абордаж. Сложить оружие!", "assault");
+        }
+        if (Timing.TotalTime >= nextArms) { nextArms = Timing.TotalTime + 5; foreach (var c in Crew) ArmBoarder(c); }
+        var time = Timing.TotalTime - raidSince;
+        switch (raid)
+        {
+            case Raid.Chase:
+                theirs = KomarikVisit.LowerPortOf(Sub);
+                ours = KomarikVisit.OurTopPort(us);
+                var far = Vector2.Distance(Sub.WorldPosition, us.WorldPosition);
+                if (theirs is not null && ours is { } hatch && far < 8000 && RoomAbove(hatch))
+                {
+                    ResetDetour();
+                    Next(Raid.Align);
+                    Print($"{Side}: «{Name}» идёт на абордаж", Color.OrangeRed);
+                    break;
+                }
+                if (far < 3500) { Stay(); break; }
+                if (Timing.TotalTime >= nextReport) { nextReport = Timing.TotalTime + 15; Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition + new Vector2(0, 2000))); }
+                else Travel();
+                break;
+
+            case Raid.Align:
+            {
+                if (ours is not { Docked: false } || theirs is null) { Next(Raid.Chase); break; }
+                var target = DockedPosition() + new Vector2(0, LineUp);
+                var over = AlignAbove(us, target);
+                if (over) Glide(us, target, 3, 4000);
+                var off = Sub.WorldPosition - target;
+                if (over && Math.Abs(off.X) < 80 && Math.Abs(off.Y) < 250) Next(Raid.Descend);
+                else if (time > 150) Next(Raid.Chase);
+                break;
+            }
+
+            case Raid.Descend:
+            {
+                if (ours is not { Docked: false } || theirs is null) { Next(Raid.Chase); break; }
+                var target = DockedPosition();
+                HoldAt(target);
+                Glide(us, target, 1.5f);
+                var gap = theirs.Item.WorldPosition - ours.Item.WorldPosition;
+                if (Math.Abs(gap.X) < 60 && Math.Abs(gap.Y) < 150 + ours.DockedDistance)
+                {
+                    theirs.Dock(ours);
+                    Boarding.Bridge(ours, Print);
+                    Ustav.Banner($"Абордаж! Патруль {Of} «{Name}» на верхнем узле!");
+                    Print($"{Side}: «{Name}» пристыковался силой — десант пошёл вниз", Color.OrangeRed);
+                    Next(Raid.Aboard);
+                }
+                else if (Math.Abs(Sub.WorldPosition.X - target.X) > 350 || time > 60) { ResetDetour(); Next(Raid.Align); }
+                break;
+            }
+
+            case Raid.Aboard:
+                if (theirs is not { Docked: true }) { Next(Raid.Chase); break; }
+                if (!Crew.Any(c => !c.IsDead && !c.IsIncapacitated && c != Commander && !c.HasJob("medicaldoctor"))) { Leave("десант перебит"); break; }
+                foreach (var c in Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander && !c.HasJob("medicaldoctor") && c.AIController is HumanAIController))
+                {
+                    var manager = ((HumanAIController)c.AIController).ObjectiveManager;
+                    if (manager.Objectives.Any(o => o is BoardObjective { IsCompleted: false, Abandon: false })) continue;
+                    if (boarders.Add(c))
+                    {
+                        // From the guns and the machines: down the hatch.
+                        foreach (var o in c.CurrentOrders?.Where(o => o.Identifier != "dismissed").ToList() ?? []) c.SetOrder(o.GetDismissal(), isNewOrder: true, speak: false, force: true);
+                        c.SelectedItem = null;
+                    }
+                    manager.AddObjective(new BoardObjective(c, manager, us));
+                }
+                break;
+        }
+    }
+
+    private readonly HashSet<Character> dressed = new();
+
+    /// <summary>A submachine gun with four magazines and a combat suit with a full tank, once each.</summary>
+    private void ArmBoarder(Character c)
+    {
+        if (c.IsDead || c.Removed || c.Inventory is not { } inv || !dressed.Add(c)) return;
+        ItemPrefab.Prefabs.TryGet("smgmagazine".ToIdentifier(), out var magazine);
+        if (c != Commander && inv.FindItemByIdentifier("smg".ToIdentifier(), recursive: true) is null && ItemPrefab.Prefabs.TryGet("smg".ToIdentifier(), out var smg))
+            Entity.Spawner?.AddItemToSpawnQueue(smg, inv, onSpawned: gun => { if (magazine is not null && gun.OwnInventory is { } slot) Entity.Spawner?.AddItemToSpawnQueue(magazine, slot); });
+        if (c != Commander && magazine is not null) for (var i = 0; i < 3; i++) Entity.Spawner?.AddItemToSpawnQueue(magazine, inv);
+        if (HumanAIController.HasDivingSuit(c) || !ItemPrefab.Prefabs.TryGet("combatdivingsuit".ToIdentifier(), out var suit)) return;
+        Entity.Spawner?.AddItemToSpawnQueue(suit, c.WorldPosition, c.Submarine, onSpawned: worn =>
+        {
+            if (c.IsDead || c.Removed) return;
+            inv.GetItemInLimbSlot(InvSlotType.OuterClothes)?.Drop(c);
+            inv.TryPutItem(worn, c, [InvSlotType.OuterClothes]);
+            if (worn.OwnInventory is { } box && ItemPrefab.Prefabs.TryGet("oxygentank".ToIdentifier(), out var tank)) Entity.Spawner?.AddItemToSpawnQueue(tank, box);
+        });
     }
 
     private double crampedAt = -1000;

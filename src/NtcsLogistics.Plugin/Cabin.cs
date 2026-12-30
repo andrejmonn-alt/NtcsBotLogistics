@@ -6,7 +6,7 @@ namespace NtcsLogistics;
 
 /// <summary>
 /// The captain's free time: under way, with nothing to do (not at the helm, no alert, nothing of his own to see to), he goes to his
-/// cabin, shuts the door behind him and sits there (a chair, the bunk). Any real work, an alert or the helm takes him out at once;
+/// cabin, shuts the door behind him and lies down on the bunk (no bunk or it is taken — a chair). At a stop as well. Any real work, an alert or the helm takes him out at once;
 /// the game's bots open the door when they need to pass.
 /// </summary>
 internal static class Cabin
@@ -22,7 +22,7 @@ internal static class Cabin
         timer -= deltaTime;
         if (timer > 0) return;
         timer = Interval;
-        if (Submarine.MainSub is not { } sub || Level.Loaded is null || Level.IsLoadedOutpost || Outpost.Docked()) return;
+        if (Submarine.MainSub is not { } sub || Level.Loaded is null) return;
         if (SubCache.CaptainBot() is not { } captain || captain.Submarine != sub || !Life.Able(captain) || captain.AIController is not HumanAIController ai) return;
         if (Readiness.Current > Readiness.Grade.Боевая || Navigator.Bot() == captain) return;
         if (ai.ObjectiveManager.Objectives.Any(o => o is CabinObjective) || ai.ObjectiveManager.CurrentObjective is not (null or AIObjectiveIdle)) return;
@@ -53,7 +53,7 @@ internal sealed class CabinObjective : AIObjective
 
     protected override bool CheckObjectiveState()
     {
-        if (Readiness.Current > Readiness.Grade.Боевая || Navigator.Bot() == character || Outpost.Docked() || cabin.WaterPercentage > 10 || cabin.FireSources.Count > 0)
+        if (Readiness.Current > Readiness.Grade.Боевая || Navigator.Bot() == character || cabin.WaterPercentage > 10 || cabin.FireSources.Count > 0)
             IsCompleted = true;
         return IsCompleted;
     }
@@ -84,7 +84,7 @@ internal sealed class CabinObjective : AIObjective
         retry -= deltaTime;
         if (retry > 0) return;
         retry = 4;
-        if (Seats.Free(cabin, character) is not { } seat) return;
+        if ((Seats.Couch(cabin, character) ?? Seats.Free(cabin, character)) is not { } seat) return;
         if (Vector2.Distance(character.WorldPosition, seat.WorldPosition) > 80)
         {
             TryAddSubObjective(ref walk, constructor: () => new AIObjectiveGoTo(seat, character, objectiveManager) { CloseEnough = 50 },

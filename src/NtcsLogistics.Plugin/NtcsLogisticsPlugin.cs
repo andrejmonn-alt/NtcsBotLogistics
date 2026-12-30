@@ -73,6 +73,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         BedPose.Patch();
         FarFire.Patch();
         OfficerArms.Patch();
+        Inspection.Patch();
         Addict.Patch();
         Prisoners.Patch();
         Ranks.Patch();
@@ -194,6 +195,7 @@ public sealed class NtcsLogisticsPlugin : IBarotraumaPlugin
         BedPose.Unpatch();
         FarFire.Unpatch();
         OfficerArms.Unpatch();
+        Inspection.Unpatch();
         Addict.Unpatch();
         Prisoners.Unpatch();
         Ranks.Unpatch();

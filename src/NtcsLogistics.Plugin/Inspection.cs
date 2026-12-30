@@ -16,11 +16,82 @@ internal static class Inspection
 
     private static double? dockedSince;
     private static bool done;
-    private static float timer;
+    private static float timer, doors;
     internal static readonly List<string> Seized = new();
+
+    private static HarmonyLib.Harmony? harmony;
+
+    /// <summary>
+    /// Doors are no wall to those who search: on 30 Dec the station's guards could not get into nineteen rooms of twenty-four. The game finds no way through
+    /// a door whose button is on the far side of its wall, or answers to a sensor of ours. They are let through every inner door, and it opens before them.
+    /// </summary>
+    internal static void Patch()
+    {
+        try
+        {
+            harmony ??= new HarmonyLib.Harmony("ntcs.logistics.inspection");
+            var may = HarmonyLib.AccessTools.Method(typeof(IndoorsSteeringManager), nameof(IndoorsSteeringManager.CanAccessDoor));
+            if (may is not null) harmony.Patch(may, postfix: new HarmonyLib.HarmonyMethod(typeof(Inspection), nameof(AfterCanAccess)));
+        }
+        catch (Exception ex) { Rkkf.Log($"досмотр: патч дверей не встал: {ex.GetType().Name}: {ex.Message}", Color.Orange); }
+    }
+
+    internal static void Unpatch()
+    {
+        try { harmony?.UnpatchSelf(); } catch { /* closing */ }
+        harmony = null;
+        searching.Clear();
+        opened.Clear();
+    }
+
+    private static readonly HarmonyLib.AccessTools.FieldRef<IndoorsSteeringManager, Character>? who =
+        HarmonyLib.AccessTools.Field(typeof(IndoorsSteeringManager), "character") is not null ? HarmonyLib.AccessTools.FieldRefAccess<IndoorsSteeringManager, Character>("character") : null;
+    private static readonly HashSet<Character> searching = new();
+    private static readonly Dictionary<Barotrauma.Items.Components.Door, double> opened = new();
+
+    private static void AfterCanAccess(IndoorsSteeringManager __instance, Barotrauma.Items.Components.Door door, ref bool __result)
+    {
+        if (__result || searching.Count == 0 || who is null || door?.Item is null) return;
+        try { if (who(__instance) is { } c && searching.Contains(c) && Free(door)) __result = true; }
+        catch { /* the game's own answer stands */ }
+    }
+
+    /// <summary>A door between two dry rooms of ours that is not welded; the hatches into the sea stay as they are.</summary>
+    private static bool Free(Barotrauma.Items.Components.Door door) => door.Item.Submarine == Submarine.MainSub && !door.IsStuck && !door.IsJammed
+        && door.LinkedGap is { IsRoomToRoom: true } gap && !Brig.IsDisposal(door) && !gap.linkedTo.OfType<Hull>().Any(h => h.WaterPercentage > 20 || h.FireSources.Count > 0);
+
+    internal static void Searching(Character c, bool on) { if (on) searching.Add(c); else searching.Remove(c); }
+
+    /// <summary>Opens what stands shut in a searcher's way, and shuts it behind him.</summary>
+    internal static void Doors()
+    {
+        searching.RemoveWhere(c => c.IsDead || c.Removed);
+        if (searching.Count == 0 && opened.Count == 0) return;
+        var now = Timing.TotalTime;
+        foreach (var c in searching)
+        {
+            if (c.Submarine != Submarine.MainSub || c.AnimController.TargetMovement.LengthSquared() < 0.01f && !c.IsClimbing) continue;
+            foreach (var h in c.CurrentHull?.ConnectedGaps.ToList() ?? [])
+                if (h.ConnectedDoor is { IsClosed: true } door && Vector2.Distance(door.Item.WorldPosition, c.WorldPosition) < 160 && Free(door))
+                {
+                    door.TrySetState(open: true, isNetworkMessage: false, sendNetworkMessage: true);
+                    opened[door] = now;
+                }
+        }
+        foreach (var door in opened.Keys.ToList())
+        {
+            if (door.Item.Removed) { opened.Remove(door); continue; }
+            if (Character.CharacterList.Any(c => !c.IsDead && Vector2.Distance(c.WorldPosition, door.Item.WorldPosition) < 200)) { opened[door] = now; continue; }
+            if (now - opened[door] < 3) continue;
+            if (door.IsOpen) door.TrySetState(open: false, isNetworkMessage: false, sendNetworkMessage: true);
+            opened.Remove(door);
+        }
+    }
 
     internal static void Reset()
     {
+        searching.Clear();
+        opened.Clear();
         dockedSince = null;
         done = false;
         Seized.Clear();
@@ -28,6 +99,7 @@ internal static class Inspection
 
     internal static void Update(float deltaTime, Action<string, Color?> print)
     {
+        if ((doors -= deltaTime) <= 0) { doors = 0.25f; Doors(); }
         timer -= deltaTime;
         if (timer > 0) return;
         timer = 2;
@@ -197,6 +269,19 @@ internal sealed class InspectObjective : AIObjective
         this.log = log;
         this.stillOn = stillOn;
         this.title = title;
+        if (character.TeamID != CharacterTeamType.Team1) Inspection.Searching(character, true);
+    }
+
+    protected override void OnCompleted()
+    {
+        Inspection.Searching(character, false);
+        base.OnCompleted();
+    }
+
+    protected override void OnAbandon()
+    {
+        Inspection.Searching(character, false);
+        base.OnAbandon();
     }
 
     protected override float GetPriority()

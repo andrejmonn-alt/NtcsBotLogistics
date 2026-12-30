@@ -946,7 +946,8 @@ internal abstract class RkkfVisit
         }
         Helm = Item.ItemList.Where(i => i.Submarine == Sub).Select(i => i.GetComponent<Steering>()).Where(s => s is not null)
             // A sub with a drone has a second terminal that steers the drone (through its transducer): not that one.
-            .OrderBy(s => SteersDrone(s!.Item) ? 1 : 0).FirstOrDefault();
+            // And one that is not wired to anything steers nothing: the Quizah has three, and she stood all the way with the wrong one at the helm.
+            .OrderBy(s => Wired(s!.Item) > 0 ? 0 : 1).ThenBy(s => SteersDrone(s!.Item) ? 1 : 0).FirstOrDefault();
         if (Helm is null) { Failure = "на подлодке нет штурвала (навигационного терминала), вести её нечем"; return false; }
         if (Rkkf.MainPath().Count < 2) { Failure = "на уровне нет главного прохода (точек пути), некуда ставить"; return false; }
         if (!Place()) { Failure = "не нашлось места на главном проходе (нужно 150+ м от нас)"; return false; }
@@ -1508,6 +1509,8 @@ internal abstract class RkkfVisit
         {
             var next = detour.Peek();
             HoldAt(next);
+            // The autopilot hangs where it is with open water before it: on 30 Dec the Komarik stood five minutes 47 m off and went away. Carried on by hand.
+            if (Timing.TotalTime - detourStepSince > 12 && Sub.Velocity.Length() < 0.4f && Cover.Open(Sub.WorldPosition, next, 0)) Glide(us, next, 1.5f, 8000);
             // Reached, or a minute on it (stuck on something): the next one.
             if (Vector2.Distance(Sub.WorldPosition, next) < 400 || Timing.TotalTime - detourStepSince > 60)
             {
@@ -1517,8 +1520,13 @@ internal abstract class RkkfVisit
             return false;
         }
         HoldAt(target);
+        if (Vector2.Distance(Sub.WorldPosition, target) is > 1500 and < 8000 && Sub.Velocity.Length() < 0.4f && Cover.Open(Sub.WorldPosition, target, 0)) Glide(us, target, 1.5f, 8000);
         return true;
     }
+
+    /// <summary>How many of a terminal's two steering outputs lead somewhere.</summary>
+    private static int Wired(Item terminal) =>
+        terminal.Connections?.Count(c => c.Name is "velocity_x_out" or "velocity_y_out" && c.Recipients.Any()) ?? 0;
 
     private Queue<Vector2> Detour(Submarine us, Vector2 target)
     {

@@ -77,7 +77,7 @@ internal static class ItemFinder
     /// another pair and, if requested, within the medic's reach. Called before the fetch and again immediately before taking.
     /// </summary>
     internal static bool IsSafeToTake(Character medic, Item item, RoundCoordinator round, AssignmentKey key, double now, bool requireReach) =>
-        !item.Removed && item.Condition > 0 && !InBreathingGear(item)
+        !item.Removed && item.Condition > 0 && !InBreathingGear(item) && !NtcsLogistics.Cargo.Is(item)
         && (item.GetRootInventoryOwner() is not Character owner || owner == medic || owner.IsDead)
         && !round.Reservations.IsReservedByOther(item.ID, key, now) && !InsideReservedByOther(item, round, key, now)
         && (!requireReach || CanReach(medic, item));

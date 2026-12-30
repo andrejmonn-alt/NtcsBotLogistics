@@ -20,6 +20,7 @@ internal static class Readiness
     private static bool announced;
     private static double calmSince;
     private static readonly HashSet<string> plans = new();
+    internal static bool PlanOn(string name) => plans.Contains(name);
 
     internal static Grade Current => level;
 

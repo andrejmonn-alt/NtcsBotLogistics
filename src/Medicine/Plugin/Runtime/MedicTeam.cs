@@ -47,7 +47,16 @@ internal static class MedicTeam
     internal static bool Has(int medicId, MedicRole role) => (Of(medicId) & role) != 0;
 
     /// <summary>Medics on duty of the team (bots by job, alive, on their feet).</summary>
-    private static List<Character> OnDuty(int team) => Character.CharacterList
+    private static List<Character> OnDuty(int team)
+    {
+        // At a station its own medics are of the same care, but not of our service: with them counted in, the trades and the rooms of ours were
+        // dealt to «Lynwood Breeki — хирург», and our surgeon sat in somebody else's.
+        var all = Medics(team);
+        var ours = all.Where(NtcsLogistics.Ustav.IsOurCrew).ToList();
+        return ours.Count > 0 ? ours : all;
+    }
+
+    private static List<Character> Medics(int team) => Character.CharacterList
         .Where(c => !c.IsDead && !c.Removed && c.IsBot && !c.IsIncapacitated && c.AIController is HumanAIController && DutyReader.IsMedicByJob(c)
             && RoundCoordinator.CareTeam(c) == team)
         .ToList();

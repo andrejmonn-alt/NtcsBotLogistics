@@ -105,6 +105,28 @@ internal static class Leisure
         return true;
     }
 
+    /// <summary>Ashore: his own bottle or cigar, else one bought at the station's counter for him, and he has it there and then.</summary>
+    internal static void Treat(Character bot, Action<string, Color?> print)
+    {
+        if (bot.Inventory is not { } inv || bot.AIController is not HumanAIController ai) return;
+        decided.Add(bot.ID);
+        void Have(Item item)
+        {
+            if (item.Removed || bot.IsDead || bot.Removed) return;
+            Taken.Add(item);
+            var drink = Drinks.Contains(item.Prefab.Identifier.Value);
+            ai.ObjectiveManager.AddObjective(new LeisureObjective(bot, ai.ObjectiveManager, item, drink));
+            print($"досуг: {bot.Name} на станции {(drink ? "выпивает" : "курит")} «{item.Name}»", null);
+        }
+        var wanted = random.NextDouble() < 0.6 ? Drinks : Smokes;
+        if ((inv.FindItem(i => !Taken.Contains(i) && wanted.Contains(i.Prefab.Identifier.Value) && i.Condition > 1, recursive: true)
+             ?? inv.FindItem(i => !Taken.Contains(i) && (Drinks.Contains(i.Prefab.Identifier.Value) || Smokes.Contains(i.Prefab.Identifier.Value)) && i.Condition > 1, recursive: true)) is { } own) { Have(own); return; }
+        if (GameMain.GameSession?.Campaign is not { } campaign) return;
+        void Bring(ItemPrefab p) => Entity.Spawner?.AddItemToSpawnQueue(p, inv, onSpawned: Have);
+        if (Shop.Buy(campaign, p => wanted.Contains(p.Identifier.Value), 1, urgent: false, Bring) is not { Count: > 0 })
+            Shop.Buy(campaign, p => Drinks.Contains(p.Identifier.Value) || Smokes.Contains(p.Identifier.Value), 1, urgent: false, Bring);
+    }
+
     /// <summary>His own first, then anything of the kind lying in our sub that nobody carries.</summary>
     private static Item? Find(Character bot, Submarine sub, string[] kinds)
     {
@@ -119,6 +141,8 @@ internal static class Leisure
 internal sealed class LeisureObjective : AIObjective
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics leisure".ToIdentifier();
+    // On the station too: the crew comes to at its airlock, and there the game had them do nothing of it.
+    protected override bool AllowInAnySub => true;
 
     private static readonly string[] DrinkLines =
         ["Ну, за стоянку.", "За флот! По одной.", "Пропущу бутылочку, пока стоим.", "За тех, кто в море."];
@@ -166,7 +190,8 @@ internal sealed class LeisureObjective : AIObjective
     protected override float GetPriority()
     {
         if (!IsAllowed) { HandleDisallowed(); return Priority; }
-        Priority = Abandon || IsCompleted ? 0 : 21;
+        // The captain's pipe before his bunk (22).
+        Priority = Abandon || IsCompleted ? 0 : pipe ? 23 : 21;
         return Priority;
     }
 

@@ -20,7 +20,7 @@ namespace NtcsLogistics;
 internal static class Guard
 {
     private const string Job = "securityofficer";
-    private const float FormationFrom = 180;
+    internal const float FormationFrom = 170;
     private const float BattleRange = 5000;
 
     private static readonly Identifier[] Guns = new[] { "assaultrifle", "smg", "machinepistol", "rifle", "autoshotgun", "shotgun", "revolver" }
@@ -89,9 +89,12 @@ internal static class Guard
         foreach (var t in Item.ItemList.Where(i => !i.Removed && i.Submarine == sub && !i.OrderedToBeIgnored
                      && i.Prefab.Identifier.Value is "torpedo_nuclear" or "torpedo_supernuke" or "torpedo_singularity" or "nucleardepthcharge" or "40mmnuke" or "nuclearshell" or "nuclearshellcheap"))
         {
+            if (RailNuke.On && RailNuke.Shell(t.Prefab)) continue;
             t.OrderedToBeIgnored = true;
             ignored.Add(t);
         }
+        if (RailNuke.On)
+            foreach (var t in ignored.Where(i => !i.Removed && RailNuke.Shell(i.Prefab)).ToList()) { ignored.Remove(t); t.OrderedToBeIgnored = false; }
         // Every gun that bursts: torpedo tubes, the swarm launcher (its rockets tore into the Legat by the hull at 16:30 and 11 died of
         // the pressure), depth-charge tubes.
         // Turrets and hostiles from the shared cache (tester's fix).
@@ -110,6 +113,7 @@ internal static class Guard
             }
             else depth.Add(item);
         }
+        RailNuke.Update(sub, turrets, Security.Bots(), print);
         NukeTurrets(turrets, print);
         if (tubes.Count + depth.Count == 0) return;
         // Depth-charge tubes are never a gunner's: DepthCharges drops them. Torpedoes and the swarm launcher always have their man: with the
@@ -149,6 +153,9 @@ internal static class Guard
             bool nuke;
             try { nuke = turret.GetLoadedProjectiles().Any(p => Blasts.Nuclear(p.Item.Prefab)); }
             catch { nuke = false; }
+            var loaded = nuke;
+            // Under the plan «Бездна» the railgun may fire them (RailNuke watches at what).
+            if (nuke && RailNuke.On && turret.GetLoadedProjectiles().All(p => !Blasts.Nuclear(p.Item.Prefab) || RailNuke.Shell(p.Item.Prefab))) nuke = false;
             var controls = item.GetConnectedComponents<Controller>(recursive: true).Select(c => c.Item).Prepend(item).ToList();
             if (nuke)
             {
@@ -161,7 +168,7 @@ internal static class Guard
             else if (nuked.Remove(item) && !(Explosive(item) && !FarFire.Far(item)))
             {
                 foreach (var c in controls) if (ignored.Remove(c)) c.OrderedToBeIgnored = false;
-                print($"СБ: «{item.Name}» — ядерного снаряда в очереди нет, орудие снова у ботов", null);
+                print(loaded ? $"СБ: «{item.Name}» заряжен ядерным — при плане «Бездна» можно" : $"СБ: «{item.Name}» — ядерного снаряда в очереди нет, орудие снова у ботов", null);
             }
         }
     }

@@ -433,7 +433,7 @@ internal sealed class StayInMedbayObjective : MedicChore
             TryAddSubObjective(ref gotoObjective,
                 constructor: () => new AIObjectiveGoTo(Medbay, character, objectiveManager),
                 onCompleted: () => RemoveSubObjective(ref gotoObjective),
-                onAbandon: () => Fail("не могу дойти до медотсека"));
+                onAbandon: () => { RemoveSubObjective(ref gotoObjective); Abandon = true; });
             return;
         }
         // Someone hurt or down in the medbay: on his feet, not on a chair (sitting down and being pulled up for treatment over and over

@@ -103,6 +103,7 @@ internal static class Collective
         offeredAt.Clear();
         Ideology.Reset();
         docked = false;
+        sittingTill = 0;
     }
 
     // ---------------------------------------------------------------- the loop
@@ -144,6 +145,7 @@ internal static class Collective
     private static void Arrive()
     {
         dockedAt = Timing.TotalTime;
+        lately.Clear();
         welcomeDone = funeralDone = meetingDone = anniversaryDone = medsDone = false;
         mentoredThisStop.Clear();
         bonded.Clear();
@@ -182,11 +184,13 @@ internal static class Collective
     /// <summary>Calls people to one room; when most are there (or 40 s pass) the rite runs with whoever came.</summary>
     private static void Gather(Hull place, IEnumerable<Character> who, string what, Action<List<Character>> run, bool sit = false)
     {
-        var g = new Gathering { Place = place, Until = Timing.TotalTime + (sit ? 60 : 40), Run = run, What = what, Sit = sit };
+        var g = new Gathering { Place = place, Until = Timing.TotalTime + (sit ? 45 : 40), Run = run, What = what, Sit = sit };
         foreach (var c in who.Distinct())
         {
             if (c.AIController is not HumanAIController ai) continue;
-            var obj = new GatherObjective(c, ai.ObjectiveManager, place, null, priority: 30, maxTime: sit ? 420 : 150) { Sit = sit };
+            var obj = new GatherObjective(c, ai.ObjectiveManager, place, null,
+                // To the meeting from the guns and the helm too (standing orders are 60–70): nothing goes on at a stop. A medic may be needed.
+                priority: sit && Outpost.Docked() && !c.HasJob("medicaldoctor") ? 72 : 30, maxTime: sit ? 420 : 150) { Sit = sit };
             ai.ObjectiveManager.AddObjective(obj);
             g.Who.Add((c, obj));
         }
@@ -194,6 +198,12 @@ internal static class Collective
         gatherings.Add(g);
         log($"коллектив: сбор — {what} ({place.DisplayName.Value}, {g.Who.Count} чел.)", null);
     }
+
+    /// <summary>A sitting meeting is on, or gathering.</summary>
+    internal static bool Meeting => Outpost.Docked() && (gatherings.Any(g => g.Sit) || Timing.TotalTime < sittingTill);
+    private static double sittingTill;
+    /// <summary>Mourned at this stop: the meeting speaks of them.</summary>
+    private static readonly List<string> lately = new();
 
     private static void Gatherings()
     {
@@ -212,8 +222,9 @@ internal static class Collective
             holdFor = 0;
             if (here.Count > 0) Guarded(() => { g.Run(here); return 0f; });
             // Let them go once the words are said.
-            var release = Timing.TotalTime + Math.Max(60, holdFor + 10);
+            var release = Timing.TotalTime + (g.Sit && holdFor > 0 ? holdFor + 5 : Math.Max(60, holdFor + 10));
             foreach (var (_, o) in g.Who) o.ReleaseAt(release);
+            if (g.Sit) sittingTill = release;
         }
     }
 
@@ -268,7 +279,7 @@ internal static class Collective
         if (Victory && t >= 50) { Victory = false; Toast(bots); return; }
         if (!anniversaryDone && t >= 65) { anniversaryDone = true; Anniversaries(bots); return; }
         // The crew meeting five minutes before undocking (by the captain's countdown; without a captain bot, at the same time of the stop).
-        if (!meetingDone && (Captain.SecondsToDepart is { } left ? left <= 300 : t >= Captain.StopSeconds - 300)) { meetingDone = true; CrewMeeting(bots); return; }
+        if (!meetingDone && (Captain.SecondsToDepart is { } left ? left <= 340 : t >= Captain.StopSeconds - 340)) { meetingDone = true; CrewMeeting(bots); return; }
         if (!medsDone && t >= 110) { medsDone = true; MedsToMedic(bots); }
     }
 
@@ -297,6 +308,7 @@ internal static class Collective
         var dead = Esteem.DeadDeaths().Where(d => !mourned.Contains(d.Victim)).ToList();
         if (dead.Count == 0 || PlaceFor(bots) is not { } place) return;
         foreach (var d in dead) mourned.Add(d.Victim);
+        lately.AddRange(dead.Select(d => d.Victim));
         var who = bots.Where(b => Able(b) && b.Submarine == place.Submarine).Take(8).ToList();
         var names = string.Join(", ", dead.Select(d => d.Victim));
         Gather(place, who, $"поминки по {names}", sit: true, run: here =>
@@ -351,10 +363,10 @@ internal static class Collective
     }
 
     /// <summary>
-    /// The crew meeting, five minutes before undocking, at every stop, in the meeting hall (<see cref="MeetingHall"/>), everyone
+    /// The crew meeting, a little over five minutes before undocking, at every stop, in the meeting hall (<see cref="MeetingHall"/>), everyone
     /// seated. First a promotion: whoever thinks best of the candidate proposes him, then each one present says yes or no and why,
     /// four seconds apart; the chair counts the votes. Then a demotion: whoever thinks worst of the crew's worst proposes bringing him
-    /// down a rank, and the same. No candidate — that part is not held; neither — no meeting.
+    /// down a rank, and the same. No candidate — that part is not held. Before the votes the crew talks over its affairs (<see cref="MeetingTalk"/>), always.
     /// </summary>
     private static void CrewMeeting(List<Character> bots)
     {
@@ -366,22 +378,25 @@ internal static class Collective
         if (bots.Count < 3 || PlaceFor(bots) is not { } place) { Award(); return; }
         var promo = Ranks.PromotionCandidate();
         var demote = Ranks.DemotionCandidate(promo?.Subject);
-        if (promo is null && demote is null && hero is null) { log("собрание: кандидатов на повышение и понижение нет — собрания нет", null); return; }
         var who = bots.Where(b => Able(b) && b.Submarine == place.Submarine).ToList();
+        if (who.Count < 3) { log($"собрание: на борту всего {who.Count} — собрания нет", null); Award(); return; }
         foreach (var s in new[] { promo?.Subject, demote })
             if (s is { IsBot: true } && Able(s) && !who.Contains(s)) who.Add(s);
         if (hero is { Who: { IsBot: true } h0 } && Able(h0) && !who.Contains(h0)) who.Add(h0);
-        var what = string.Join("; ", new[] { hero is { } m0 ? $"медаль {m0.Who.Name}" : null, promo is { } p0 ? $"повышение {p0.Subject.Name}" : null, demote is { } d0 ? $"понижение {d0.Name}" : null }.Where(x => x is not null));
+        var what = string.Join("; ", new[] { hero is { } m0 ? $"медаль {m0.Who.Name}" : null, promo is { } p0 ? $"повышение {p0.Subject.Name}" : null, demote is { } d0 ? $"понижение {d0.Name}" : null, "дела экипажа" }.Where(x => x is not null));
         Gather(place, who, $"собрание: {what}", sit: true, run: here =>
         {
             var chair = Chair(here, promo?.Subject) ?? here.FirstOrDefault();
             if (chair is null) return;
             var script = new List<(Character, string)> { (chair, Talk.Pick(random, TalkCollective.AgendaOpen)) };
+            // Three minutes before undocking the guard falls in: the talk is as long as the votes leave time for.
+            var votes = (promo is null ? 0 : 10) + (demote is null ? 0 : 10);
+            MeetingTalk.Discuss(script, here, chair, place.Submarine!, lately.Distinct().ToList(), Math.Max(10, 30 - votes));
             if (promo is { } p) Vote(script, here, chair, p.Subject, promote: true, p.Next);
             if (demote is { } d) Vote(script, here, chair, d, promote: false, 0);
             if (hero is { } best) Medal.Announce(script, chair, best.Who, best.Points);
             script.Add((chair, Talk.Pick(random, TalkCollective.AgendaClose)));
-            holdFor = Morale.Play(script, $"собрание: {what}", log, gap: 4f);
+            holdFor = Morale.Play(script, $"собрание: {what}", log, gap: 3.6f);
             if (hero is not null) Later.Invoke(Award, holdFor + 1);
         });
     }

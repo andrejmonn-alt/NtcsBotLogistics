@@ -263,7 +263,7 @@ internal static class Morale
     // ---------------------------------------------------------------- talk
 
     internal static bool Free(Character c) => c.IsBot && c.IsHuman && !c.IsDead && !c.IsIncapacitated && !c.IsHandcuffed && c.IsOurCrew()
-        && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: null or AIObjectiveIdle } && !Talking.Contains(c.ID);
+        && c.AIController is HumanAIController { ObjectiveManager.CurrentObjective: null or AIObjectiveIdle or RestObjective } && !Talking.Contains(c.ID);
 
     private static void Converse(Submarine sub, bool atOutpost, Action<string, Color?> print)
     {

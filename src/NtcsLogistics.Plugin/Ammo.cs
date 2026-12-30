@@ -51,6 +51,8 @@ internal static class Ammo
 
     internal static bool Spent(Item i) => i.Condition <= 0.01f;
 
+    internal static bool Loader(Item i) => LoaderTags.Any(i.HasTag);
+
     internal static bool InLoader(Item i) => i.Container is { } c && (LoaderTags.Any(c.HasTag) || c.GetComponent<Turret>() is not null);
 
     /// <summary>An empty slot or a spent round.</summary>
@@ -61,7 +63,7 @@ internal static class Ammo
 
     /// <summary>Good rounds aboard this loader takes, that nobody carries and no other loader holds.</summary>
     internal static IEnumerable<Item> RoundsFor(ItemContainer loader, Submarine? sub) => Item.ItemList.Where(i => !i.Removed && !Spent(i)
-        && !i.OrderedToBeIgnored && i.Submarine == sub && i != loader.Item && loader.CanBeContained(i) && !Blasts.Nuclear(i.Prefab) && !InLoader(i)
+        && !i.OrderedToBeIgnored && i.Submarine == sub && i != loader.Item && loader.CanBeContained(i) && (!Blasts.Nuclear(i.Prefab) || RailNuke.On && RailNuke.Shell(i.Prefab)) && !InLoader(i) && !Cargo.Is(i)
         && i.GetRootInventoryOwner() is not Character);
 
     /// <summary>A gun with every loader of it empty and nothing aboard the bots may put in.</summary>

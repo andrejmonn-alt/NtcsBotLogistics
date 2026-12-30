@@ -17,7 +17,7 @@ namespace NtcsLogistics;
 internal static class Shore
 {
     private static readonly Random random = new();
-    private const float ReturnBeforeDeparture = 300;
+    private const float ReturnBeforeDeparture = 390;
     private const float ArriveTimeout = 120;
 
     private static float dockedFor = -1;

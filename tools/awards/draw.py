@@ -55,6 +55,7 @@ E['tools']=line('M48 82 L76 52',S,7)+fill('M68 40 L88 52 L82 62 L62 50Z',S,K)+li
 E['ore']=poly([(64,50),(80,60),(76,82),(52,82),(48,60)],'#58c08a','#1d5a3c')+line('M64 50 L64 82 M48 60 L64 66 L80 60','#1d5a3c',2)+line('M46 54 Q64 34 82 54',S,5)
 E['drop']=fill('M64 42 C76 58 82 66 80 74 C77 90 51 90 48 74 C46 66 52 58 64 42Z','#4aa3df',W)+line('M46 84 L82 48',R,6)
 E['atom']=''.join(f'<ellipse cx="64" cy="64" rx="24" ry="9" fill="none" stroke="{G}" stroke-width="3" transform="rotate({a} 64 64)"/>' for a in(0,60,120))+circ(6,R,G)
+E['bomb']=''.join(f'<path d="M64 64 L{pt(25,a-28)[0]:.1f} {pt(25,a-28)[1]:.1f} A25 25 0 0 1 {pt(25,a+28)[0]:.1f} {pt(25,a+28)[1]:.1f}Z" fill="{G}"/>' for a in(0,120,240))+circ(9,K)+circ(5,R,G)
 E['lamp']=fill('M50 58 A14 14 0 1 1 78 58 C78 68 71 70 71 76 H57 C57 70 50 68 50 58Z','#ffe58a',GD)+line('M58 81 H70 M60 86 H68',S,3)+line('M59 60 L64 66 L69 60',GD,2)
 E['spark']=poly([(70,38),(46,68),(61,68),(56,90),(82,58),(67,58)],G,GD)
 E['fire']=fill('M64 40 C68 52 84 58 80 74 C77 90 51 90 48 74 C46 62 58 60 64 40Z','#f0742a',RD)+fill('M64 60 C67 68 74 70 71 78 C68 86 59 86 57 78 C56 71 62 70 64 60Z','#ffd95a')
@@ -142,6 +143,7 @@ A=[ # id, name, drawing
 ('p_music','Медаль «Душа экипажа»',medal([(R,1),(W,1),(R,1),(W,1),(R,1)],X['music'],'b','#2b5f9e')),
 ('p_flora','Медаль «Садовник наоборот»',medal([('#58c08a',2),('#f0742a',1),('#58c08a',2)],X['flora'],'b','#1a1230')),
 ('p_bottle','Чугунная медаль «За пьянство»',medal([('#555b63',1)],X['bottle'],'b','#2b2f38').replace('#c98a52','#4a4f57')),
+('s_nuke','Орден «Военный Атом»',O('star5','#e0b32a','#8a6a10',X['bomb'],K)),
 ]
 P=f'<rect x="8" y="34" width="112" height="60" rx="6" fill="#4a1016" stroke="{G}" stroke-width="4"/>'+''.join(f'<rect x="{16+i%4*24}" y="{42+i//4*16}" width="23" height="13" fill="{c}" stroke="{K}" stroke-width="1"/><rect x="{24+i%4*24}" y="{42+i//4*16}" width="7" height="13" fill="{d}"/>' for i,(c,d) in enumerate(((R,G),(B,W),('#2f8f4a',R),(K,W),(G,R),(W,B),('#4aa3df',K),(R,W),('#9aa86a',RD),(RD,G),(B,R),(W,'#2f8f4a'))))
 def render(body,size):
@@ -154,7 +156,7 @@ if __name__=='__main__':
     atlas.save(os.path.join(OUT,'Awards.png'),optimize=True)
     # the XML: names and words come from the code (Awards.cs), so the two never part
     import re
-    code=open(os.path.join(HERE,'..','..','src','NtcsLogistics.Plugin','Awards.cs'),encoding='utf-8').read().replace('HeroId, "','"hero", "').replace('new(Bottle, ','new("p_bottle", ')
+    code=open(os.path.join(HERE,'..','..','src','NtcsLogistics.Plugin','Awards.cs'),encoding='utf-8').read().replace('HeroId, "','"hero", "').replace('new(Bottle, ','new("p_bottle", ').replace('new(MilitaryAtom, ','new("s_nuke", ')
     defs={m[1]:(m[2],m[3],m[4]) for m in re.finditer(r'new\("(\w+)", "([^"]+)", \w+, (?:\[.*?\]|By\(.*?\)|WithCrew), \d+, "([^"]*)", "([^"]*)"',code)}
     assert set(defs)=={c[0] for c in A}, set(defs)^{c[0] for c in A}
     head='<?xml version="1.0" encoding="utf-8"?>\n<!-- Written by tools/awards/draw.py: do not edit by hand. -->\n'

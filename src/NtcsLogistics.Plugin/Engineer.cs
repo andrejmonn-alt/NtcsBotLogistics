@@ -24,7 +24,7 @@ internal static class Engineer
 {
     private const string Job = "engineer";
     private const float Interval = 5;
-    internal const int MinFuelRods = 5;
+    internal const int MinFuelRods = 8;
     /// <summary>
     /// The rods the engineer handles, in the order he prefers them when the reactor is empty: uranium, thorium, fulgurium. The volatile
     /// fulgurium rod is never put in (it can blow the reactor up), nor bought.
@@ -32,6 +32,25 @@ internal static class Engineer
     internal static readonly string[] FuelRods = ["fuelrod", "thoriumfuelrod", "fulguriumfuelrod"];
 
     private static float timer;
+
+    /// <summary>One rod left aboard with fuel in it (or none), under way: every task is dropped, and she makes straight for the station.</summary>
+    internal static bool LastRod { get; private set; }
+    private static float lowFor;
+
+    private static void Fuel(Submarine sub, bool reactor, float step, Action<string, Color?> print)
+    {
+        if (!reactor || Level.IsLoadedOutpost || Outpost.Docked()) { LastRod = false; lowFor = 0; return; }
+        var rods = Item.ItemList.Count(i => i.ConditionPercentage > 5 && FuelRods.Contains(i.Prefab.Identifier.Value, StringComparer.OrdinalIgnoreCase) && Shop.Aboard(i, sub));
+        // Three again (filled up in the fabricator): the alarm is off.
+        if (LastRod) { if (rods >= 3) { LastRod = false; lowFor = 0; print($"топливо: стержней снова {rods} — задания в силе", Color.LightGreen); } return; }
+        lowFor = rods <= 1 ? lowFor + step : 0;
+        if (lowFor < 20) return;
+        LastRod = true;
+        var line = rods == 0 ? "Стержней с топливом не осталось! Все задания бросить, полным ходом к станции!" : "Остался один стержень! Все задания бросить, полным ходом к станции, за топливом!";
+        Ustav.Banner(line);
+        (Captain.Bot() ?? Bots().FirstOrDefault())?.Report(line, channel: Channel.Emergency, identifier: "ntcslogistics.lastrod".ToIdentifier(), minDurationBetweenSimilar: 60);
+        print($"топливо: стержней на борту {rods} — задания брошены, штурман идёт прямо к станции", Color.OrangeRed);
+    }
 
     internal static IEnumerable<Character> Bots() => Character.CharacterList
         .Where(c => c.IsBot && !c.IsDead && !c.IsIncapacitated && c.IsOurCrew() && c.HasJob(Job))
@@ -49,6 +68,7 @@ internal static class Engineer
         // Refuelling first (one engineer does it): no fuel, no power for anything else.
         var reactor = SubCache.GetReactorContainer(sub);   // shared cache (tester's fix)
         AutoControl(sub, print);
+        Fuel(sub, reactor is not null, timer, print);
         // A respected engineer: a free assistant or mechanic carries the rods for him (he stays at his repairs).
         var helper = Character.CharacterList.Any(e => e.HasJob("engineer") && e.IsOurCrew() && Esteem.Respected(e))
             ? Character.CharacterList.FirstOrDefault(h => h.IsBot && !h.IsDead && !h.IsIncapacitated && h.IsOurCrew() && h.Submarine == sub

@@ -133,4 +133,7 @@
   <ntcs_aw_p_bottle color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
     <Sprite name="ntcs_aw_p_bottle" texture="%ModDir%/Rkkf/Awards.png" sourcerect="384,640,128,128" tile="false" maintainaspectratio="true" />
   </ntcs_aw_p_bottle>
+  <ntcs_aw_s_nuke color="255,255,255,255" hovercolor="255,255,255,255" selectedcolor="255,255,255,255" pressedcolor="255,255,255,255">
+    <Sprite name="ntcs_aw_s_nuke" texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" tile="false" maintainaspectratio="true" />
+  </ntcs_aw_s_nuke>
 </Style>

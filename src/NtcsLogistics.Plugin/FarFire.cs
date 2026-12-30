@@ -131,7 +131,9 @@ internal static class FarFire
     {
         if (targetOf is null || searchTimer is null || character is not { IsBot: true } || !character.IsOurCrew()) return;
         var gun = __instance.Item;
-        if (!Far(gun) || gun.Submarine is not { } sub) return;
+        var nuke = RailNuke.On && RailNuke.Next(__instance);
+        if (!Far(gun) && !nuke || gun.Submarine is not { } sub) return;
+        bool Good(Character h, Turret g, Submarine s) => nuke ? RailNuke.Target(h, g, s) : FarFire.Good(h, g, s);
         var now = Timing.TotalTime;
         var known = chosen.TryGetValue(gun.ID, out var c) && now - c.At is >= 0 and < 0.5;
         if (!known || c.Target is { } t && (t.IsDead || t.Removed))
@@ -152,6 +154,17 @@ internal static class FarFire
         if (!character.IsOurCrew() && Rkkf.VisitOf(character) is null) return true;
         var gun = __instance.Item;
         string? why = null;
+        if (character.IsOurCrew() && RailNuke.Next(__instance) && gun.Submarine is { } mine)
+        {
+            if (targetOf?.Invoke(__instance) is not Character beast || !RailNuke.On || !RailNuke.Target(beast, __instance, mine) || IntoOurs(gun, mine, beast))
+            {
+                Tell(gun, character, "ядерный снаряд — только по твари бездны при плане «Бездна», не ближе 50 м");
+                __result = false;
+                return false;
+            }
+            RailNuke.About(character);
+            return true;
+        }
         if (gun.linkedTo.OfType<Item>().Any(l => l.GetComponent<ItemContainer>() is { } c && HandWeaponIn(c))) why = "в заряднике ручное оружие";
         else if (Far(gun) && gun.Submarine is { } sub && targetOf is not null)
         {
@@ -171,6 +184,7 @@ internal static class FarFire
     /// <summary>Allowed, and still no shot: why, for the log.</summary>
     private static void AfterLaunch(Turret __instance, Character character, bool __result)
     {
+        RailNuke.Fired(__result);
         if (__result || character is not { IsBot: true } || !Far(__instance.Item) || !character.IsOurCrew()) return;
         if (GameMain.NetworkMember is { IsClient: true } || reload is not null && reload(__instance) > 0) return;
         var target = targetOf is null ? null : targetOf(__instance);

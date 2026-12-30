@@ -117,6 +117,9 @@ internal sealed class Logistics
         Sobering.Reset();
         Brig.Reset();
         Guard.Reset();
+        RailNuke.Reset();
+        Cargo.Reset();
+        Quarters.Reset();
         Sleep.Reset();
         Outfit.Reset();
         Leisure.Reset();
@@ -157,7 +160,7 @@ internal sealed class Logistics
         if (!Enabled) return;
         BotWipe.Update(deltaTime, print);
         BotArrival.Update(deltaTime, print);
-        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Blasts.Update(deltaTime, print); Bearers.Update(deltaTime, print); AbyssWatch.Update(deltaTime, print); DepthCharges.Update(deltaTime, print); Ladders.Update(deltaTime, print); Exits.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
+        { var t = Perf.Start(); ReactorGuard.Update(deltaTime, print); Blasts.Update(deltaTime, print); Cargo.Update(deltaTime, print); Quarters.Update(deltaTime, print); Bearers.Update(deltaTime, print); AbyssWatch.Update(deltaTime, print); DepthCharges.Update(deltaTime, print); Ladders.Update(deltaTime, print); Exits.Update(deltaTime, print); SteamPipes.Update(deltaTime, print); Perf.Stop("реактор, трапы, пар", t); }
         {
             var t = Perf.Start();
             for (int i = 0; i < PeriodicSlots; i++) slotDt[i] += deltaTime;

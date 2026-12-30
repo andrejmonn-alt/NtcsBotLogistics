@@ -58,13 +58,14 @@ internal static class Awards
         new("s_red", "Орден Красной Глубины", Guard, By("monsters", 100), 2000, "100 убитых тварей", "орудие перезаряжается на 15% быстрее, разброс меньше", (StatTypes.TurretAttackSpeed, 0.15f), (StatTypes.RangedSpreadReduction, 0.15f)),
         new("s_watch", "Орден Ночного Дозора", Guard, By("pirates", 25), 1500, "25 вооружённых врагов", "стреляет на 15% чаще", (StatTypes.RangedAttackSpeed, 0.15f)),
         new("s_wall", "Орден Живой Стены", Guard, By("streak", 10), 2000, "10 переходов подряд без погибших", "здоровье +20%", (Health, 0.2f)),
+        new(MilitaryAtom, "Орден «Военный Атом»", Guard, By("nuke", 3), 2000, "3 ядерных снаряда по тварям бездны при плане «Бездна»", "оружие +10", (StatTypes.WeaponsSkillBonus, 10)),
 
         new("k_hull", "Орден Целого Корпуса", Mech, By("leak", 30), 1000, "30 заваренных пробоин", "варит корпус на 25% быстрее", (StatTypes.RepairToolStructureRepairMultiplier, 0.25f)),
         new("k_hands", "Орден Золотых Рук", Mech, By("repair", 150), 2000, "150 починок", "чинит механику на 25% быстрее", (StatTypes.MechanicalRepairSpeed, 0.25f)),
         new("k_ore", "Орден Рудной Жилы", Mech, By("mining", 40), 1500, "40 добытых минералов", "плавает на 15% быстрее", (StatTypes.SwimmingSpeed, 0.15f)),
         new("k_dry", "Орден Сухих Трюмов", Mech, By("stopwork_good", 10), 1500, "10 приходов на стоянку без единой поломки", "механика +10, здоровье +10%", (StatTypes.MechanicalSkillBonus, 10), (Health, 0.1f)),
 
-        new("e_atom", "Орден Мирного Атома", Eng, By("refuel", 40), 1000, "40 перезарядок реактора", "электрика +10", (StatTypes.ElectricalSkillBonus, 10)),
+        new("e_atom", "Орден Мирного Атома", Eng, By("refuel", 100), 1000, "100 перезарядок реактора", "электрика +10", (StatTypes.ElectricalSkillBonus, 10)),
         new("e_lamp", "Орден Негаснущего Света", Eng, By("stopwork_good", 10), 1500, "10 приходов на стоянку с целой электрикой", "чинит электрику на 25% быстрее", (StatTypes.ElectricalRepairSpeed, 0.25f)),
         new("e_spark", "Орден Золотой Искры", Eng, By("repair", 150), 2000, "150 починок", "чинит всё на 15% быстрее", (StatTypes.RepairSpeed, 0.15f)),
         new("e_fire", "Орден Укротителя Огня", Eng, By("fire", 10), 1500, "10 потушенных пожаров", "здоровье +15%", (Health, 0.15f)),
@@ -98,7 +99,7 @@ internal static class Awards
         new(Bottle, "Чугунная медаль «За пьянство»", null, By("drunk", 3), 0, "трижды напился на вахте", "ничего, кроме стыда"),
     ];
 
-    private const string HeroId = "hero", Bottle = "p_bottle", Prefix = "ntcs_aw_";
+    private const string HeroId = "hero", MilitaryAtom = "s_nuke", Bottle = "p_bottle", Prefix = "ntcs_aw_";
     private static readonly Identifier Plank = "ntcs_plank".ToIdentifier();
 
     /// <summary>The beasts by a part of the species' name (mods' kinds too: Moloch_m, Endworm_boss), and the medal.</summary>
@@ -128,7 +129,7 @@ internal static class Awards
     }
 
     private static readonly HashSet<string> Counted =
-        ["monsters", "pirates", "leak", "repair", "mining", "refuel", "fire", "dock", "stopwork_good", "rescue", "music", "flora", "drunk"];
+        ["monsters", "pirates", "leak", "repair", "mining", "refuel", "fire", "dock", "stopwork_good", "rescue", "music", "flora", "drunk", "nuke"];
 
     /// <summary>Every deed, before the round's cap on respect: the tenth breach welded counts as the first did.</summary>
     internal static void OnDeed(Character c, string kind)
@@ -336,7 +337,7 @@ internal static class Awards
 
     private static bool Earned(Def d, Character c, Rec r)
     {
-        if (d.Id == HeroId) return All.Any(o => o.Job is not null && c.HasJob(o.Job)) && All.Where(o => o.Job is not null && c.HasJob(o.Job)).All(o => r.Got.Contains(o.Id));
+        if (d.Id == HeroId) return All.Any(o => o.Job is not null && c.HasJob(o.Job)) && All.Where(o => o.Job is not null && c.HasJob(o.Job) && o.Id != MilitaryAtom).All(o => r.Got.Contains(o.Id));
         if (d.Any.Length == 0) return r.Won.Contains(d.Id);
         return (d.Job is null || c.HasJob(d.Job)) && d.Any.Any(n => r[n.Count] >= n.Many);
     }
