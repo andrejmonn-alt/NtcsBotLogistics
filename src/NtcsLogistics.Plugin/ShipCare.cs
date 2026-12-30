@@ -137,9 +137,14 @@ internal static class ShipCare
         Drain(sub);
         if (now >= s.NextReactor) { s.NextReactor = now + 10; Feed(sub); }
         if (now >= s.NextPosts) { s.NextPosts = now + 30; Posts(visit, free); }
-        if ((leaks.Count > 0 || broken.Count > 0) && now >= s.NextReport)
+        if (now >= s.NextReport)
         {
             s.NextReport = now + 60;
+            // How she sails, for the log file: with this it is seen what is the matter when one of them hangs or sinks.
+            NtcsLogisticsPlugin.FileLog(NtcsLogisticsPlugin.LogPath, $"ход «{visit.Name}»: {visit.State}; скорость {sub.Velocity.X:0.0} / {sub.Velocity.Y:0.0}, глубина {(int)sub.RealWorldDepth} м, "
+                + $"до нас {(Submarine.MainSub is { } us ? (int)(Vector2.Distance(us.WorldPosition, sub.WorldPosition) / 100) : 0)} м, балласт {BallastFill(sub) * 100:0}%, вода {RkkfVisit.Flooding(sub) * 100:0}%"
+                + $"{(broken.Count > 0 ? $"; сломано: {string.Join(", ", broken.Select(i => i.Name).Distinct())}" : "")}");
+            if (leaks.Count > 0 || broken.Count > 0)
             visit.Print($"«{visit.Name}»: экипаж за работой — пробоин {leaks.Count}, поломок {broken.Count}, воды {RkkfVisit.Flooding(sub) * 100:0}%, на ногах {able.Count}", null);
         }
     }

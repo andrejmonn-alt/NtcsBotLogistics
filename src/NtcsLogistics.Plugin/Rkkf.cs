@@ -851,6 +851,10 @@ internal abstract class RkkfVisit
     internal void Revive()
     {
         ShipCare.Trim(Sub);
+        // In working order, as out of a dock: while she waited above the level her machines wore down. On 30 Dec the Hemulen came out with two of them
+        // dead, a ballast pump among them, and sailed badly to the end.
+        foreach (var item in Item.RepairableItems)
+            if (item.Submarine == Sub && !item.Removed && item.Condition < item.MaxCondition) item.Condition = item.MaxCondition;
         foreach (var c in Crew.Where(c => !c.IsDead && !c.Removed))
         {
             c.Oxygen = 100;
