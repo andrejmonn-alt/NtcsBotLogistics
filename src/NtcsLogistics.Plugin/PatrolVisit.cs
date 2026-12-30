@@ -42,6 +42,7 @@ internal sealed class PatrolVisit : RkkfVisit
     }
 
     protected override bool Rkkfish => false;
+    protected override bool SkipsRock => false;
     internal override string Who => $"патруль {Of} «{Name}»";
     internal override string State => phase switch
     {

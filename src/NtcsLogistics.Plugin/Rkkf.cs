@@ -1549,14 +1549,17 @@ internal abstract class RkkfVisit
         return road;
     }
 
+    /// <summary>Standing against rock, it soon leaves out that point of its road. Not the patrols: they sailed well as they were.</summary>
+    protected virtual bool SkipsRock => true;
+
     protected bool Travel(Queue<Vector2>? newRoad = null)
     {
         // A road laid anew every 20 s does not start the count of standing still again: it never got to the end, and the sub never left the rock.
-        if (newRoad is not null) road = newRoad;
+        if (newRoad is not null) { road = newRoad; if (!SkipsRock) stuckFor = 0; }
         if (road is null || road.Count == 0) return true;
         var next = road.Peek();
         // Wedged against rock for 20 s (the way past the end outpost may run into the wall): that point is skipped.
-        stuckFor = Sub.Velocity.Length() < 0.3f ? stuckFor + 0.5f : 0;
+        stuckFor = Sub.Velocity.Length() < 0.3f ? stuckFor + (SkipsRock ? 0.5f : 0.25f) : 0;
         if (Vector2.Distance(Sub.WorldPosition, next) < 1000 || stuckFor > 20)
         {
             stuckFor = 0;
