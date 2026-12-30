@@ -258,13 +258,17 @@ internal static class CorpseParts
         .FirstOrDefault();
 }
 
-/// <summary>Goes to every crewmate whose blood type is unknown and finds it out with the blood analyzer (Neurotrauma).</summary>
+/// <summary>
+/// Goes to a player, takes a drop of blood with the blood analyzer (Neurotrauma) and tells him his group and what is wrong with it, to his face:
+/// once a round at a stop, and whenever his group is unknown. The bots come to the doctor themselves (<see cref="Checkup"/>).
+/// </summary>
 internal sealed class BloodTestObjective : MedicChore
 {
     public override Identifier Identifier { get; set; } = "ntcs logistics blood test".ToIdentifier();
     internal override string About => $"анализ крови: {Patient.Name}";
     internal override Character Target => Patient;
     internal Character Patient { get; }
+    private float told = -1, until;
 
     internal BloodTestObjective(Character character, AIObjectiveManager manager, Character patient, Action<string> report)
         : base(character, manager, report) => Patient = patient;
@@ -285,11 +289,23 @@ internal sealed class BloodTestObjective : MedicChore
             Fail("группа крови не определяется");
             return;
         }
-        Blood.Known[Patient.Name] = type;
-        Blood.AddAffliction(Patient, "bloodloss", 1, character); // a drop of blood, as the analyzer takes
-        character.Report($"{Patient.Name}: группа крови {Blood.Label(type)}", identifier: $"ntcslogistics.bloodtype.{Patient.Name}".ToIdentifier(), minDurationBetweenSimilar: 60);
-        report($"{character.Name}: {Patient.Name} — группа крови {Blood.Label(type)}");
-        IsCompleted = true;
+        // Stays beside him while he tells it: the words are for him alone.
+        if (told < 0)
+        {
+            character.Speak($"{Ranks.Bare(Patient)}, постой минутку. Возьму каплю крови на анализ.", Barotrauma.Networking.ChatMessageType.Default,
+                identifier: $"ntcslogistics.bloodask.{Patient.ID}".ToIdentifier(), minDurationBetweenSimilar: 5);
+            Checkup.Sound(Patient);
+            told = 0;
+            return;
+        }
+        told += deltaTime;
+        if (told < 4) return;
+        if (until <= 0)
+        {
+            Blood.AddAffliction(Patient, "bloodloss", 1, character); // a drop of blood, as the analyzer takes
+            until = told + Checkup.Tell(character, Patient, (m, _) => report(m), out _);
+        }
+        if (told >= until) IsCompleted = true;
     }
 }
 

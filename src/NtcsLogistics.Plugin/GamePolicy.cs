@@ -19,7 +19,9 @@ internal static class GamePolicy
             .Where(IsMedicalConsumable)
             .ToList();
         // «NTCS Thermal»: nanites at 400 € a phial, for vessels already frozen — one is kept, not three.
-        var medicines = products.Where(id => !IsPoison(id) && id != "aafn").ToList();
+        var medicines = products.Where(id => !IsPoison(id) && id != "aafn"
+            // «NTCS Hematology»: of the red cells, plasma and platelets of eight groups only those that suit everybody are kept.
+            && !NtcsBotAi.Profiles.Neurotrauma.HematologyPack.IsRareProduct(id)).ToList();
 
         var explicitMinimums = MedicalNorms.Default.Targets
             .Where(t => ItemPrefab.Prefabs.TryGet(t.Key.ToIdentifier(), out _))

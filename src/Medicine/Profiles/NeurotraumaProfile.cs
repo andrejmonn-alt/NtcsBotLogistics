@@ -17,7 +17,7 @@ public sealed class NeurotraumaProfile : IMedicalProfile
     public string ContentPackageName => "Neurotrauma CS";
     public string WorkshopId => "3744761298";
     public IReadOnlyList<string> SupportedVersions { get; } = ["2.1.0h1"];
-    public IReadOnlyList<IProtocolPack> Packs { get; } = [new HemorrhagePack(), new CirculationPack(), new AirwayPack(), new OperationalPack(), new MaintenancePack(), new ToxicologyPack(), new SurgeryPack(), new ConservationPack(), new RkkfPack(), new ThermalPack()];
+    public IReadOnlyList<IProtocolPack> Packs { get; } = [new HemorrhagePack(), new CirculationPack(), new AirwayPack(), new OperationalPack(), new MaintenancePack(), new ToxicologyPack(), new SurgeryPack(), new ConservationPack(), new RkkfPack(), new ThermalPack(), new HematologyPack()];
     public string ArrestConditionId => NtIds.ArrestCondition;
 
     public ISurgeryProfile Surgery { get; } = new NtSurgeryProfile();
@@ -29,6 +29,7 @@ public sealed class NeurotraumaProfile : IMedicalProfile
     public BloodGroup? BloodGroupOfItem(string itemId) =>
         itemId == NtIds.AntiBloodLoss2 ? BloodGroup.ONeg
         : itemId.StartsWith(NtIds.BloodPackPrefix, StringComparison.Ordinal) ? BloodGroupOfAffliction(itemId[NtIds.BloodPackPrefix.Length..])
+        : HematologyPack.GroupName(itemId) is { } group ? BloodGroupOfAffliction(group)
         : null;
 
     /// <summary>Neurological damage at which NT kills.</summary>

@@ -28,6 +28,10 @@ public static class MedicalNorms
         ["warm_iv_bag"] = 3,     // these two fill one heating container
         ["heatcontainer"] = 1,
         ["towel"] = 1,
+        // the addon «NTCS Hematology»: the rare ones; the rest goes by the crew (CrewNorms)
+        ["protamine"] = 2,
+        ["vitamink"] = 2,
+        ["tranexamicacid"] = 2,
     });
 }
 

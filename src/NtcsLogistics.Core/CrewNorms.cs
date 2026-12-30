@@ -39,6 +39,15 @@ public static class CrewNorms
             ["antiparalysis"] = (3, 0.5),         // and one to wake him after it
             ["osteosynthesisimplants"] = (3, 0.5),
             ["spinalimplant"] = (1, 0),
+            // the addon «NTCS Hematology» (skipped without it): 30 of 100 a pack or a phial, only what suits every group
+            ["rbcpacko_negative"] = (2, 0),       // red cells
+            ["ffppackab_negative"] = (1, 0),      // plasma
+            ["pltpacko_negative"] = (1, 0),       // platelets
+            ["cryopack"] = (1, 0),
+            ["calciumgluconate"] = (1, 0),
+            ["sodiumbicarbonate"] = (1, 0),
+            ["potassiumchloride"] = (1, 0),
+            ["heparin"] = (1, 0),
         };
 
     /// <summary>First to be bought: without these a man dies in minutes.</summary>

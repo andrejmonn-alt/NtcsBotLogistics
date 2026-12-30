@@ -58,6 +58,7 @@ internal static class Life
         Flora.Reset();
         Guests.Reset();
         Encounters.Reset();
+        Checkup.Reset();
     }
 
     internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
@@ -67,6 +68,7 @@ internal static class Life
         fast -= deltaTime;
         slow -= deltaTime;
         Guard("разговоры на станции", Dialogs.Update, print);
+        if ((checkup -= deltaTime) <= 0) { checkup = 0.5f; Guard("медосмотр", () => Checkup.Update(0.5f, sub, print), print); }
         Guard("награды", () => Awards.Update(deltaTime, sub, print), print);
         Guard("реакции", () => Reactions.Update(deltaTime, sub, print), print);
         if (fast <= 0)
@@ -96,12 +98,13 @@ internal static class Life
             case 11: Guard("зависимый", () => Addict.Update(sub, print), print); break;
             case 12: Guard("просители", () => Guests.Update(step, sub, print), print); break;
             case 13: Guard("встречи на станции", () => Encounters.Update(step, sub, print), print); break;
-            default: return;
+            default: break;
         }
-        phase++;
+        if (phase <= 13) phase++;
     }
 
     private static int phase = 99;
+    private static float checkup;
 
     private static readonly Dictionary<string, double> erredAt = new();
 

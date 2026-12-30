@@ -37,6 +37,9 @@ internal static class MedicTeam
         NtIds.ArrestCondition, "fibrillation", "increased_heart_rate", "blood_loss", "pneumothorax", "tamponade", "respiratory_arrest",
         "low_pressure", "heart_attack", "transfusion_shock", "brain_injury",
         "pulmonary_embolism", "pulmonary_edema",   // the addon «NTCS Thermal»: a clot or water in the lungs
+        // the addon «NTCS Hematology»: the blood itself
+        "anemia", "low_platelets", "low_clotting", "low_fibrinogen", "high_potassium", "low_potassium", "low_calcium", "acidosis",
+        "diluted_blood", "thrombosis", "heparin_overdose", "dic", "great_bleed",
     ];
 
     internal static MedicRole Of(int medicId) => roles.TryGetValue(medicId, out var r) ? r : MedicRole.All;

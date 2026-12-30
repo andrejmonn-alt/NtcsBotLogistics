@@ -405,7 +405,9 @@ internal sealed class Logistics
         if (Blood.GameHasBloodTypes && stock.Count("bloodanalyzer") > 0 && Readiness.Current < Readiness.Grade.Повышенная)
         {
             var patient = crew
-                .Where(c => !Blood.IsKnown(c) && !taken.Contains(c))
+                // Only to the players: the bots come to him themselves, at the start of every stop (Checkup).
+                .Where(c => (c == medic ? !Blood.IsKnown(c) : c.IsPlayer && !c.IsIncapacitated && c.Submarine == sub && !Checkup.Seen(c)
+                    && (!Blood.IsKnown(c) || Level.IsLoadedOutpost && Outpost.Docked())) && !taken.Contains(c))
                 .OrderBy(c => c == medic ? 0 : 1)
                 .ThenBy(c => Vector2.DistanceSquared(c.WorldPosition, medic.WorldPosition))
                 .FirstOrDefault();
@@ -422,7 +424,7 @@ internal sealed class Logistics
                     return null;
                 }
                 manager.AddObjective(new BloodTestObjective(medic, manager, patient, Report));
-                return $"{medic.Name}: иду определить группу крови у {patient.Name}";
+                return $"{medic.Name}: иду взять анализ крови у {patient.Name}";
             }
         }
         return null;
