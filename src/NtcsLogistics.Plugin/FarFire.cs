@@ -56,7 +56,7 @@ internal static class FarFire
     private static bool Swarm(Item gun) => gun.Prefab.Identifier.Value.Contains("swarm");
 
     /// <summary>How near the hull it may burst: a swarm rocket (blast 1–3 m) 5 m off, a torpedo <see cref="Guard.FarFrom"/>.</summary>
-    private static float Nearest(Item gun) => Swarm(gun) ? 500 : Guard.FarFrom;
+    internal static float Nearest(Item gun) => Swarm(gun) ? 500 : Guard.FarFrom;
 
     /// <summary>What such a gun may be fired at: in the water (or a hostile submarine's man), far enough from the hull (<see cref="Nearest"/>), up to 95 m, in the gun's arc, none of ours by it.</summary>
     private static bool Good(Character c, Turret gun, Submarine sub)
@@ -147,7 +147,9 @@ internal static class FarFire
 
     private static bool BeforeLaunch(Turret __instance, Character character, ref bool __result)
     {
-        if (character is not { IsBot: true } || !character.IsOurCrew()) return true;
+        if (character is not { IsBot: true }) return true;
+        // The visitors' gunners too: on 30 Dec one of the Komarik's fired an armour-piercing torpedo point-blank, and in three seconds half his sub was under water.
+        if (!character.IsOurCrew() && Rkkf.VisitOf(character) is null) return true;
         var gun = __instance.Item;
         string? why = null;
         if (gun.linkedTo.OfType<Item>().Any(l => l.GetComponent<ItemContainer>() is { } c && HandWeaponIn(c))) why = "в заряднике ручное оружие";

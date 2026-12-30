@@ -21,7 +21,6 @@ internal static class Rkkf
     internal static readonly Identifier Tag = "rkkfsub".ToIdentifier();
     /// <summary>The Coalition's patrol shuttle: on a route level instead of the RKKF sub, never together with it.</summary>
     internal static readonly Identifier PatrolTag = "ntcspatrol".ToIdentifier();
-    internal const float SpawnInterval = 600;
     /// <summary>Chance that a crossing gets the Coalition patrol instead of an RKKF sub.</summary>
     internal const double PatrolChance = 0.5;
     /// <summary>Chance that a crossing gets the lone U-Boat Shuttle instead of any other sub (only with its Workshop package enabled).</summary>
@@ -92,6 +91,7 @@ internal static class Rkkf
     internal static void OnRoundStarted()
     {
         RkkfLang.Reset();
+        SunkenRescue.Reset();
         drawn = null;
         drawnFor = default;
         drawnMade = false;
@@ -115,6 +115,7 @@ internal static class Rkkf
     {
         if (!AtWar && !offendedThisRound && Grudge > 0) Grudge--;
         offendedThisRound = false;
+        SunkenRescue.OnRoundEnded();
         active = null;
         hunter = null;
         Hideout.Clear();
@@ -537,6 +538,7 @@ internal static class Rkkf
         tick = 0;
         PrepareRoute(deltaTime);
         Practice.Update(deltaTime);
+        SunkenRescue.Update(deltaTime, print);
         if (Level.Loaded is { Type: LevelData.LevelType.LocationConnection }) KeepWaitingAlive(deltaTime);
         // A campaign, or the co-op mission mode (it gets its visit added when the mode is created).
         if (GameMain.GameSession is not { } gs || (gs.Campaign is null && !CoOp(gs.GameMode)) || Submarine.MainSub is null
@@ -564,7 +566,7 @@ internal static class Rkkf
             ReportStatus(deltaTime);
             if (active.Done)
             {
-                if (!active.Silent) (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — уход с уровня.", channel: Channel.Command,
+                if (!active.Silent && !active.Left) (Navigator.Bot() ?? Captain.Bot())?.Report($"Сонар: {active.Who} — уход с уровня.", channel: Channel.Command,
                     identifier: "ntcslogistics.rkkfgone".ToIdentifier(), minDurationBetweenSimilar: 30);
                 active = null;
             }
@@ -590,8 +592,8 @@ internal static class Rkkf
 
     private static bool PatrolWaiting => Waiting().Any(m => m.Prefab.Tags.Contains(PatrolTag));
 
-    /// <summary>The RKKF comes out 10 minutes into the level, the patrols, the Church of Husk and the ordinary subs 2–6 minutes in.</summary>
-    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : PatrolWaiting || Waiting().Any(m => m.Prefab.Tags.Contains(CultVisit.Tag) || m.Prefab.Tags.Contains(PasserVisit.Tag)) ? patrolDue : SpawnInterval;
+    /// <summary>Every visitor comes out 2–6 minutes into the level. The RKKF's used to wait for ten: a crossing takes thirteen to seventeen, and she was met at the very end.</summary>
+    private static float Due => GameMain.GameSession?.Campaign is null ? missionDue : patrolDue;
 
     private static readonly Identifier IdCardTag = "identitycard".ToIdentifier();
 
@@ -741,7 +743,7 @@ internal static class Rkkf
         yield return $"РККФ: отношения — {StanceNames[(int)Current]} (обида {Grudge}{(AtWar ? ", война закреплена" : "")})";
         yield return active is not null ? $"в игре: «{active.Name}» — {active.State}"
             : visitedThisRound ? "на этом уровне РККФ уже был (один визит за уровень; ntcslog rkkf spawn — вызвать ещё раз для проверки)"
-            : $"в игре никого; подлодка выйдет через {(int)Math.Max(0, SpawnInterval - clock)} с вне аванпоста";
+            : $"в игре никого; подлодка выйдет через {(int)Math.Max(0, Due - clock)} с вне аванпоста";
         var waiting = Waiting().Select(m => m.MissionSub?.Info?.Name ?? m.Prefab.Identifier.Value).ToList();
         yield return hunter is not null ? $"арестный челнок: {hunter.State}"
             : AllWaiting().Any(m => IsArrest(m.Prefab)) && !hunted ? $"арестный челнок выйдет через {(int)Math.Max(0, ArrestDue - roundTime)} с" : "арестного челнока на уровне нет";
@@ -889,6 +891,9 @@ internal abstract class RkkfVisit
     /// <summary>Whose people they are.</summary>
     internal virtual string Faction => "rkkf";
     internal bool Done { get; private protected set; }
+    /// <summary>Everybody is off it: the sub is left where it lies.</summary>
+    internal bool Left { get; private set; }
+    internal void GiveUpShip() { Left = true; Done = true; }
 
     protected RkkfVisit(SubmarineEncounterMission mission, Action<string, Color?> print)
     {
@@ -1222,6 +1227,7 @@ internal abstract class RkkfVisit
                 identifier: $"ntcslogistics.rkkfmayday.{Sub.ID}.{step}".ToIdentifier(), minDurationBetweenSimilar: 60);
             Print($"РККФ: «{Name}» тонет — затопление {(int)(own * 100)}%, сигнал бедствия", Color.OrangeRed);
         }
+        if (SunkenRescue.Run(this, us, own)) return true;
         if (!evacSent && (own > 0.6f || Crew.Count(c => !c.IsDead && !c.IsIncapacitated) <= 1)) StartEvacuee(us);
         if (evacuee is { } e && !evacReported && e.Submarine == us)
         {
@@ -1390,6 +1396,8 @@ internal abstract class RkkfVisit
             TurretTarget.SetValue(turret, angle);
             TurretPending?.SetValue(turret, true);
             turret.IsActive = true;
+            // A torpedo or a rocket bursting by their own hull sinks them: the Komarik did it to herself on 30 Dec.
+            if (FarFire.Far(turret.Item) && Mechanic.DistanceToHull(Sub, point) < FarFire.Nearest(turret.Item)) continue;
             var toTarget = Vector2.Normalize(point - turret.Item.WorldPosition);
             if (Vector2.Dot(turret.GetFiringDirection(), toTarget) < 0.97f) continue;
             if (Submarine.MainSub is { } us && Enumerable.Range(1, 9).Any(k => Mechanic.DistanceToHull(us,
@@ -1398,9 +1406,23 @@ internal abstract class RkkfVisit
         }
     }
 
+    private Vector2? anchor;
+
+    /// <summary>
+    /// Stands where it is. The place is taken once: given «hold where you are now» twice a second, the autopilot corrected nothing, and a shuttle
+    /// waiting for our hatch to come out from under a rock sank or drifted against the wall.
+    /// </summary>
+    internal void Stay()
+    {
+        var at = anchor is { } a && Vector2.Distance(a, Sub.WorldPosition) < 1500 ? a : Sub.WorldPosition;
+        HoldAt(at);
+        anchor = at;
+    }
+
     protected void HoldAt(Vector2 point)
     {
         if (Helm is null) return;
+        anchor = null;
         KeepOffHelm();
         Helm.AutoPilot = true;
         Helm.SetMaintainPosition();
@@ -1421,7 +1443,9 @@ internal abstract class RkkfVisit
             manager.CurrentOrders.RemoveAll(o => o.TargetItemComponent is Steering || o.Objective is AIObjectiveOperateItem { Component: Steering });
             c.CurrentOrders?.RemoveAll(o => o.TargetItemComponent is Steering);
             manager.Objectives.RemoveAll(o => o is AIObjectiveOperateItem { Component: Steering });
-            if (c.SelectedItem == Helm!.Item) c.SelectedItem = null;
+            // Unless he is mending it: a broken terminal steers nothing.
+            if (c.SelectedItem == Helm!.Item && manager.CurrentObjective is not AIObjectiveRepairItem
+                && !manager.Objectives.Any(o => o is AIObjectiveRepairItem r && r.Item == Helm.Item)) c.SelectedItem = null;
         }
     }
 
@@ -1523,11 +1547,12 @@ internal abstract class RkkfVisit
 
     protected bool Travel(Queue<Vector2>? newRoad = null)
     {
-        if (newRoad is not null) { road = newRoad; stuckFor = 0; }
+        // A road laid anew every 20 s does not start the count of standing still again: it never got to the end, and the sub never left the rock.
+        if (newRoad is not null) road = newRoad;
         if (road is null || road.Count == 0) return true;
         var next = road.Peek();
         // Wedged against rock for 20 s (the way past the end outpost may run into the wall): that point is skipped.
-        stuckFor = Sub.Velocity.Length() < 0.3f ? stuckFor + 0.25f : 0;
+        stuckFor = Sub.Velocity.Length() < 0.3f ? stuckFor + 0.5f : 0;
         if (Vector2.Distance(Sub.WorldPosition, next) < 1000 || stuckFor > 20)
         {
             stuckFor = 0;
@@ -1701,7 +1726,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
                 {
                     if (thalamus is not null && Elapsed <= 900)
                     {
-                        HoldAt(Sub.WorldPosition);
+                        Stay();
                         Say("research_arrive");
                         Print($"РККФ: «{Name}» изучает таламус", Color.LightBlue);
                         Go(Phase.Study);
@@ -1710,7 +1735,7 @@ internal sealed class ZhucharaVisit : RkkfVisit
                 }
                 break;
             case Phase.Study:
-                HoldAt(Sub.WorldPosition);
+                Stay();
                 if (Elapsed > 180 || thalamus?.WreckAI is not { IsAlive: true })
                 {
                     Say("research_done");
@@ -1910,7 +1935,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 if (Elapsed > 0 && (int)Elapsed % 20 == 0) Travel(Rkkf.Road(Sub.WorldPosition, us.WorldPosition + new Vector2(0, 2000)));
                 if (Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000 || Travel())
                 {
-                    HoldAt(Sub.WorldPosition);
+                    Stay();
                     Hail(us);
                     Go(Phase.Hail);
                 }
@@ -1918,7 +1943,7 @@ internal sealed class KomarikVisit : RkkfVisit
                 break;
 
             case Phase.Hail:
-                HoldAt(Sub.WorldPosition);
+                Stay();
                 if (Elapsed > (OurCommander is null ? 15 : 9))
                 {
                     ours = OurTopPort(us);
@@ -2350,7 +2375,7 @@ internal sealed class SeimanusVisit : RkkfVisit
             case Phase.Travel:
                 if (Travel() || Elapsed > 600)
                 {
-                    HoldAt(Sub.WorldPosition);
+                    Stay();
                     var minerals = Mechanic.Minerals(Sub).ToList();
                     if (minerals.Count == 0) { NextStop(); break; }
                     var sent = 0;
@@ -2375,7 +2400,7 @@ internal sealed class SeimanusVisit : RkkfVisit
                 break;
 
             case Phase.Mining:
-                HoldAt(Sub.WorldPosition);
+                Stay();
                 var busy = Mechanics.Any(m => m.AIController is HumanAIController ai && ai.ObjectiveManager.Objectives.Any(o => o is MiningObjective));
                 if (!busy || Elapsed > 300)
                 {
@@ -2409,6 +2434,7 @@ internal sealed class EvacuateObjective : AIObjective
     public override Identifier Identifier { get; set; } = "ntcs logistics evacuate".ToIdentifier();
     protected override bool AllowOutsideSubmarine => true;
     protected override bool AllowInAnySub => true;
+    public override bool KeepDivingGearOn => true;
 
     private readonly Submarine target;
     private AIObjectiveGoTo? go;

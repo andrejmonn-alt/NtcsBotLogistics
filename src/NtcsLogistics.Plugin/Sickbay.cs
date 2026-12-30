@@ -169,6 +169,10 @@ internal sealed class SickbayObjective : AIObjective
     private readonly Sickbay.Severity severity;
     private AIObjectiveGoTo? walk;
     private float elapsed, callTimer = 60, unattended;
+    private Item? couch;
+    private bool settled;
+    private int couchTries;
+    private float couchWait;
 
     /// <summary>Waiting with no medic assigned to him for this long: the medic cannot help now (light and medium cases).</summary>
     private const float GiveUpAfter = 75;
@@ -255,11 +259,55 @@ internal sealed class SickbayObjective : AIObjective
             return;
         }
         if (subObjectives.Any() || medbay is null) return;
-        if (character.CurrentHull == medbay) return;   // waits for the medic
+        if (character.CurrentHull == medbay) { LieDown(deltaTime); return; }   // waits for the medic
         TryAddSubObjective(ref walk,
             constructor: () => new AIObjectiveGoTo(medbay, character, objectiveManager) { CloseEnough = 150 },
             onCompleted: () => RemoveSubObjective(ref walk),
             onAbandon: () => { RemoveSubObjective(ref walk); Abandon = true; });
+    }
+
+    /// <summary>
+    /// Onto the couch of the trauma room (the medbay), and the medic treats him there. Whoever finds them all taken as he comes in stays on his feet:
+    /// he does not wait for one to come free.
+    /// </summary>
+    private void LieDown(float deltaTime)
+    {
+        if (settled || medbay is null) return;
+        if (Seats.Sitting(character) || Beds.InBed(character)) { settled = true; character.AIController.SteeringManager.Reset(); return; }
+        // The medic is at work on him already: not pulled away from under his hands.
+        if (character.SelectedBy is not null) return;
+        if (couch is null || couch.Removed || Character.CharacterList.Any(c => c != character && !c.Removed && (c.IsAnySelectedItem(couch) || Beds.Of(c) == couch))) couch = Seats.Couch(medbay, character);
+        if (couch is null || couchTries >= 3 || Beds.TooSteep(character.Submarine)) { settled = true; return; }
+        if (Math.Abs(character.WorldPosition.X - couch.WorldPosition.X) > 80)
+        {
+            var to = couch;
+            TryAddSubObjective(ref walk,
+                constructor: () => new AIObjectiveGoTo(to, character, objectiveManager) { CloseEnough = 50 },
+                onCompleted: () => RemoveSubObjective(ref walk),
+                onAbandon: () => { RemoveSubObjective(ref walk); settled = true; });
+            return;
+        }
+        character.AIController.SteeringManager.Reset();
+        if ((couchWait -= deltaTime) > 0) return;
+        couchWait = 1;
+        couchTries++;
+        couch.TryInteract(character, ignoreRequiredItems: true, forceSelectKey: true);
+    }
+
+    private void GetUp()
+    {
+        if (character.IsIncapacitated) return;   // who has lost his senses there stays lying
+        if (Beds.InBed(character)) Beds.Release(character);
+        Seats.Release(character);
+        couch = null;
+        settled = false;
+    }
+
+    public override void OnDeselected()
+    {
+        // Treated, or called to a fire: up from the couch.
+        GetUp();
+        base.OnDeselected();
     }
 
     public override void Reset()

@@ -128,7 +128,7 @@ internal sealed class CultVisit : RkkfVisit
         if (Vector2.Distance(Sub.WorldPosition, end) < 4000 || forward * (Sub.WorldPosition.X - end.X) > 0)
         {
             // The end of the level: gone, in sight or not — but never with one of ours aboard.
-            if (Character.CharacterList.Any(c => c.IsOurCrew() && !c.Removed && c.Submarine == Sub)) { HoldAt(Sub.WorldPosition); return; }
+            if (Character.CharacterList.Any(c => c.IsOurCrew() && !c.Removed && c.Submarine == Sub)) { Stay(); return; }
             Print($"культисты «{Name}» прошли уровень и исчезли", null);
             Hide();
         }

@@ -385,7 +385,8 @@ internal sealed class StayInMedbayObjective : MedicChore
     public override Identifier Identifier { get; set; } = "ntcs logistics stay in medbay".ToIdentifier();
     internal override string About => "дежурство в медотсеке";
     internal override Character Target => character;
-    internal Hull Medbay { get; }
+    internal Hull Medbay { get; private set; }
+    private float look;
 
     internal StayInMedbayObjective(Character character, AIObjectiveManager manager, Hull medbay, Action<string> report)
         : base(character, manager, report) => Medbay = medbay;
@@ -402,8 +403,29 @@ internal sealed class StayInMedbayObjective : MedicChore
         return Priority;
     }
 
+    /// <summary>
+    /// His own department: the surgeon in the surgery, the reanimator in the reanimation, the traumatologist in the trauma room; whoever has several
+    /// trades, or finds no chair free in his own, where there is one. Without departments, the medbay as before.
+    /// </summary>
+    internal static Hull PostOf(Character medic, Hull medbay)
+    {
+        if (medbay.Submarine is not { } sub || NtcsBotAi.MedicTeam.TraumaRoomOf(sub) is not { } trauma) return medbay;
+        var role = NtcsBotAi.MedicTeam.Of(medic.ID);
+        var rooms = new[]
+        {
+            (Room: NtcsBotAi.MedicTeam.SurgeryRoomOf(sub), Trade: NtcsBotAi.MedicRole.Surgeon), (Room: NtcsBotAi.MedicTeam.ResusRoomOf(sub), Trade: NtcsBotAi.MedicRole.Resus),
+            (Room: trauma, Trade: NtcsBotAi.MedicRole.Trauma),
+        }.Where(r => r.Room is { } h && h.WaterPercentage < 30 && h.FireSources.Count == 0 && (medic.CurrentHull == h || Access.CanReach(medic, h)))
+            .OrderBy(r => (role & r.Trade) != 0 ? 0 : 1).Select(r => r.Room!).ToList();
+        bool Another(Hull h) => Character.CharacterList.Any(c => c != medic && !c.IsDead && c.AIController is HumanAIController ai
+            && ai.ObjectiveManager.Objectives.OfType<StayInMedbayObjective>().Any(o => !o.Abandon && o.Medbay == h));
+        return rooms.FirstOrDefault(h => !Another(h) && (Seats.Chair(h, medic) is not null || Seats.Sitting(medic) && medic.CurrentHull == h)) ?? rooms.FirstOrDefault() ?? medbay;
+    }
+
     protected override void Act(float deltaTime)
     {
+        // The trades are dealt anew when a medic falls out: his room with them.
+        if ((look -= deltaTime) <= 0) { look = 20; Medbay = PostOf(character, Medbay); }
         if (subObjectives.Any()) return;
         if (character.CurrentHull != Medbay)
         {
@@ -417,15 +439,15 @@ internal sealed class StayInMedbayObjective : MedicChore
         // Someone hurt or down in the medbay: on his feet, not on a chair (sitting down and being pulled up for treatment over and over
         // was the "jumping on the chair"); and after being pulled up, 30 s before sitting again.
         var patientHere = Character.CharacterList.Any(c => c != character && c.IsHuman && !c.IsDead && c.CurrentHull == Medbay
-            && (c.IsIncapacitated || Diagnosis.Findings(c).Any(a => a.Strength >= 20)));
+            && (c.IsIncapacitated || NtcsBotAi.Runtime.Round?.AssignedMedic(c.ID) == character.ID));
         if (patientHere || Timing.TotalTime - stoodUpAt < 30)
         {
             Seats.Release(character);
             return;
         }
-        // Nothing to do in the medbay: sits down on a chair or lies on a bed there, if a free one is at hand.
+        // Nothing to do: sits down on a chair of his department. The beds are the patients'.
         if (Seats.Sitting(character)) return;
-        if (Seats.Free(Medbay, character) is not { } seat) return;
+        if (Seats.Chair(Medbay, character) is not { } seat) return;
         if (Vector2.Distance(character.WorldPosition, seat.WorldPosition) > 80)
         {
             TryAddSubObjective(ref gotoObjective,
@@ -462,6 +484,21 @@ internal static class Seats
 
     internal static Item? Free(Hull room, Character who) => Item.ItemList
         .Where(i => !i.Removed && i.CurrentHull == room && IsSeat(i) && !Character.CharacterList.Any(c => c != who && c.IsAnySelectedItem(i)))
+        .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, who.WorldPosition)).FirstOrDefault();
+
+    /// <summary>To sit on, not to lie: no bed, bunk or operating table.</summary>
+    internal static bool IsChair(Item i) => IsSeat(i) && !Beds.IsBed(i) && !i.Prefab.Identifier.Value.Contains("bed", StringComparison.OrdinalIgnoreCase)
+        && !i.Prefab.Identifier.Value.Contains("bunk", StringComparison.OrdinalIgnoreCase);
+
+    internal static Item? Chair(Hull room, Character who) => Pick(room, who, IsChair);
+
+    /// <summary>A couch for a patient: a bed; where the room has none at all, a chair.</summary>
+    internal static Item? Couch(Hull room, Character who) =>
+        Item.ItemList.Any(i => !i.Removed && i.CurrentHull == room && (Beds.IsBed(i) || IsSeat(i)) && !IsChair(i))
+            ? Pick(room, who, i => (Beds.IsBed(i) || IsSeat(i)) && !IsChair(i)) : Chair(room, who);
+
+    private static Item? Pick(Hull room, Character who, Func<Item, bool> what) => Item.ItemList
+        .Where(i => !i.Removed && i.CurrentHull == room && what(i) && !Character.CharacterList.Any(c => c != who && !c.Removed && (c.IsAnySelectedItem(i) || Beds.Of(c) == i)))
         .OrderBy(i => Vector2.DistanceSquared(i.WorldPosition, who.WorldPosition)).FirstOrDefault();
 
     internal static void Release(Character c)

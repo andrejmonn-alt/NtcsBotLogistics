@@ -64,8 +64,20 @@ internal static class Checkup
     internal static Hull? ExamRoom(Character c)
     {
         if (Submarine.MainSub is not { } sub) return null;
-        if (NtcsBotAi.MedicTeam.SurgeryRoomOf(sub) is { } surgery && Access.CanReach(c, surgery)) return surgery;
+        // One room for both, and it goes by the doctor's card: asked for each by his own, the doctor stood in the surgery while the man lay
+        // waiting in the trauma room, and on 30 Dec eleven of nineteen «did not get to the doctor».
+        if (NtcsBotAi.MedicTeam.SurgeryRoomOf(sub) is { } surgery && (IsDoctor(c) || doctor is null ? Access.CanReach(c, surgery) : Access.CanReach(doctor, surgery))) return surgery;
         return Logistics.FindMedbay(c);
+    }
+
+    /// <summary>The door between the waiting room and the surgery stands open for the one called in, and till the last without the card is out again.</summary>
+    internal static bool HoldsDoor(Barotrauma.Items.Components.Door door, Hull surgery)
+    {
+        if (!Outpost.Docked() || doctor is null || !door.LinkedGap.linkedTo.Contains(surgery)) return false;
+        if (door.LinkedGap.linkedTo.OfType<Hull>().Any(h => h.WaterPercentage > 15 || h.FireSources.Count > 0)) return false;
+        if (DoorRoom(doctor) is not { } hall || !door.LinkedGap.linkedTo.Contains(hall)) return false;
+        return patient is { } man && man.CurrentHull != surgery && doctor.CurrentHull == surgery
+            || Life.Bots().Any(c => c != patient && c.CurrentHull == surgery && !c.IsIncapacitated && !c.HasJob("medicaldoctor") && !door.HasAccess(c));
     }
 
     private static bool Fit(Character c) => !c.IsDead && !c.Removed && !c.IsIncapacitated && !c.IsHandcuffed && !c.LockHands && c.Submarine == Submarine.MainSub

@@ -129,9 +129,27 @@ internal sealed class PatrolVisit : RkkfVisit
         Print($"{Side}: патруль «{Name}» открывает огонь — {why} ({attacker.Name})", Color.OrangeRed);
     }
 
+    /// <summary>
+    /// A bot of ours commands: the Coalition is fired upon on sight. Its patrol within 60 m, a loaded gun of ours that bears on it, and our own sub
+    /// sound; not while people of ours are out saving somebody. A living captain decides for himself.
+    /// </summary>
+    private Character? WeOpenFire(Submarine us)
+    {
+        if (Faction != "coalition" || Rkkf.Other(this)?.HoldsUs == true || SunkenRescue.Active || phase is not (Phase.Approach or Phase.Hail)) return null;
+        if (Captain.Bot() is not { IsBot: true } boss || Outpost.Docked() || Flooding(us) > 0.3f) return null;
+        if (Mechanic.DistanceToHull(us, Sub.WorldPosition) - Math.Min(Sub.Borders.Width, Sub.Borders.Height) / 2f > 6000) return null;
+        return SubCache.GetTurrets(us).Any(t => Navigator.Gun(t.Item) && !Guard.Explosive(t.Item) && Navigator.Ready(t.Turret)
+            && t.Turret.IsWithinAimingRadius(Sub.WorldPosition)) ? boss : null;
+    }
+
     internal override void Update(float deltaTime)
     {
         if (Submarine.MainSub is not { } us) { Hide(); return; }
+        if (WeOpenFire(us) is { } boss)
+        {
+            boss.Report($"Судно Коалиции «{Name}» в секторе. Расчётам — огонь!", channel: Channel.Command, identifier: "ntcslogistics.redfire".ToIdentifier(), minDurationBetweenSimilar: 30);
+            Provoke(boss, "наш капитан приказал стрелять по Коалиции");
+        }
         if (Crew.All(c => c.IsDead || c.Removed))
         {
             Print($"{Side}: экипаж патруля «{Name}» погиб", Color.OrangeRed);
@@ -159,7 +177,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (Timing.TotalTime >= nextReport)
                 {
                     nextReport = Timing.TotalTime + 30;
-                    Print($"{Side}: патруль идёт к нам — {(int)(Vector2.Distance(Sub.WorldPosition, us.WorldPosition) / 100)} м, скорость {Sub.Velocity.Length():0.0}, штурвал {(Helm?.HasPower == true ? "под током" : "без тока")}, автопилот {(Helm?.AutoPilot == true ? "вкл" : "выкл")}", null);
+                    Print($"{Side}: патруль идёт к нам — {(int)(Vector2.Distance(Sub.WorldPosition, us.WorldPosition) / 100)} м, скорость {Sub.Velocity.Length():0.0}, балласт {ShipCare.BallastFill(Sub) * 100:0}%, воды всего {Flooding(Sub) * 100:0}%, глубина {(int)Sub.RealWorldDepth} м, штурвал {(Helm?.HasPower == true ? "под током" : "без тока")}, автопилот {(Helm?.AutoPilot == true ? "вкл" : "выкл")}", null);
                 }
                 var near = Vector2.Distance(Sub.WorldPosition, us.WorldPosition) < 6000;
                 var arrived = near || Travel();
@@ -167,7 +185,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 if (arrived && KomarikVisit.OurTopPort(us) is { } hatch && !RoomAbove(hatch))
                 {
                     if (Elapsed > 600) { Leave("над нашим люком всё время скала"); break; }
-                    if (near) HoldAt(Sub.WorldPosition);
+                    if (near) Stay();
                     if (Timing.TotalTime - crampedAt is < 0 or > 90)
                     {
                         crampedAt = Timing.TotalTime;
@@ -177,7 +195,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 }
                 else if (arrived)
                 {
-                    HoldAt(Sub.WorldPosition);
+                    Stay();
                     if (Hunter) Demand(); else Hail(us);
                     Go(Phase.Hail);
                 }
@@ -185,7 +203,7 @@ internal sealed class PatrolVisit : RkkfVisit
                 break;
 
             case Phase.Hail:
-                HoldAt(Sub.WorldPosition);
+                Stay();
                 if (Hunter) { StraightIn(us); break; }
                 Protocol(us);
                 if (Elapsed > 34)

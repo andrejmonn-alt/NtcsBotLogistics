@@ -189,6 +189,26 @@ internal sealed class FabricateObjective : AIObjective
         return true;
     }
 
+    private int emptied;
+
+    /// <summary>Everything out of the machine's output, once a job; false when nothing lay there.</summary>
+    private bool ClearOutput()
+    {
+        if (fabricator.OutputContainer.Inventory.Locked || emptied >= 3) return false;
+        var lying = fabricator.OutputContainer.Inventory.AllItems.ToList();
+        if (lying.Count == 0) return false;
+        emptied++;
+        var floor = 0;
+        foreach (var item in lying)
+        {
+            if ((destination?.Invoke(item, character) ?? Census.FindCabinet(item, character)) is { } box && box.Inventory.TryPutItem(item, character)) continue;
+            item.Drop(character);
+            floor++;
+        }
+        report($"{character.Name}: освободил выход фабрикатора — {string.Join(", ", lying.GroupBy(i => i.Name).Select(g => $"{g.Key} ×{g.Count()}"))}{(floor > 0 ? $"; на пол {floor}" : "")}");
+        return true;
+    }
+
     private bool IsRecharge(Ingredient ingredient) => ingredient.ItemId.Equals(Job.Recipe.OutputId, StringComparison.OrdinalIgnoreCase);
 
     private void Start()
@@ -218,7 +238,9 @@ internal sealed class FabricateObjective : AIObjective
         StartFabricating.Invoke(fabricator, [gameRecipe, character, true]);
         if (!fabricator.IsActive)
         {
-            Fail("фабрикатор не запустился (нет места на выходе?)");
+            // The output full of what somebody made before him: into the cabinets with it, or on the floor (30 Dec: 48 jobs dropped in an hour and a half).
+            if (ClearOutput()) return;
+            Fail("фабрикатор не запустился: выход свободен, рецепт не идёт");
             return;
         }
         if (runsDone == 0)

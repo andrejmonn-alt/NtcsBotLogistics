@@ -132,7 +132,7 @@ internal static class Hydrophone
         if (current?.AIController is HumanAIController cai && cai.ObjectiveManager.Objectives.OfType<HydrophoneObjective>().Any(o => !o.Abandon && !o.IsCompleted))
             return current;
         var pick = current ?? named ?? bots.Where(b => b.AIController is HumanAIController a
-                && !a.ObjectiveManager.Objectives.Any(o => o is DrunkArrestObjective or RescueObjective or AIObjectiveCombat))
+                && !a.ObjectiveManager.Objectives.Any(o => o is DrunkArrestObjective or CasualtyObjective or RescueObjective or AIObjectiveCombat))
             .OrderBy(b => Vector2.DistanceSquared(b.WorldPosition, station.WorldPosition)).FirstOrDefault();
         if (pick?.AIController is not HumanAIController ai) return null;
         operatorId = pick.ID;

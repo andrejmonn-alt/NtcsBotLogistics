@@ -75,6 +75,13 @@ internal static class Beds
         foreach (var door in surgeryDoors)
         {
             if (door.Item.Removed || door.IsBroken || door.IsStuck) continue;
+            // Somebody called in for his check-up, or on his way out of it: the door is not for his card, the doctor holds it.
+            if (Checkup.HoldsDoor(door, surgery))
+            {
+                if (!door.IsOpen) door.TrySetState(true, isNetworkMessage: false, sendNetworkMessage: true);
+                lastPassed[door] = now;
+                continue;
+            }
             if (resus is not null && resus != surgery && door.LinkedGap.linkedTo.Contains(resus)
                 && Life.Crew().Any(c => c.CurrentHull == resus && !c.IsIncapacitated)
                 && !door.LinkedGap.linkedTo.OfType<Hull>().Any(h => h.WaterPercentage > 15 || h.FireSources.Count > 0))
@@ -152,7 +159,7 @@ internal static class Beds
     /// </summary>
     internal static void Touch(Character medic, Character patient)
     {
-        if (InBed(patient)) { if (medic.SelectedCharacter == patient) medic.DeselectCharacter(); return; }
+        if (InBed(patient) || Seats.Sitting(patient)) { if (medic.SelectedCharacter == patient) medic.DeselectCharacter(); return; }
         if (medic.SelectedCharacter != patient) medic.SelectCharacter(patient);
     }
 

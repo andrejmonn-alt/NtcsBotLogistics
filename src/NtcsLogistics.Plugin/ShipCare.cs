@@ -13,7 +13,7 @@ internal static class ShipCare
 {
     private sealed class State
     {
-        internal double NextLook, NextPosts, NextReactor, NextReport;
+        internal double NextLook, NextPosts, NextReactor, NextReport, NextCharge;
         internal readonly Dictionary<(ushort, ushort), double> Given = new();
         internal readonly HashSet<ushort> Tooled = new();
     }
@@ -29,10 +29,27 @@ internal static class ShipCare
         var fed = Item.ItemList.Where(i => i.Submarine == sub && i.GetComponent<Steering>() is not null)
             .SelectMany(i => i.Connections ?? new List<Connection>()).Where(c => c.Name == "velocity_y_out")
             .SelectMany(c => c.Recipients).Select(r => r.Item).ToHashSet();
-        return Item.ItemList.Where(i => i.Submarine == sub && i.CurrentHull is not null && i.GetComponent<Pump>() is not null
+        var rooms = Item.ItemList.Where(i => i.Submarine == sub && i.CurrentHull is not null && i.GetComponent<Pump>() is not null
                 && (fed.Contains(i) || (i.CurrentHull.RoomName ?? "").Contains("ballast", StringComparison.OrdinalIgnoreCase)
                     || i.CurrentHull.DisplayName.Value.Contains("балласт", StringComparison.OrdinalIgnoreCase)))
             .Select(i => i.CurrentHull).Distinct().ToList();
+        // A tank drawn as several joined rooms is one tank to its pump: the Coalition's patrol boat has it so, and all its water went into one of them.
+        var whole = new List<Hull>();
+        foreach (var room in rooms)
+        {
+            var joined = new List<Hull>();
+            room.GetLinkedHulls(joined, true);
+            foreach (var h in joined.Append(room)) if (!whole.Contains(h)) whole.Add(h);
+        }
+        return whole;
+    }
+
+    /// <summary>How full the ballast stands (0–1).</summary>
+    internal static float BallastFill(Submarine sub)
+    {
+        var rooms = Ballast(sub);
+        var volume = rooms.Sum(h => h.Volume);
+        return volume <= 0 ? 0 : rooms.Sum(h => h.WaterVolume) / volume;
     }
 
     /// <summary>
@@ -65,6 +82,15 @@ internal static class ShipCare
         s.NextLook = now + 2;
         var sub = visit.Sub;
         if (sub.Removed || Rkkf.Hidden(sub)) return;
+        // The small ones have no reactor: their batteries last the whole way. Run down after twenty minutes, they stopped the ballast pumps, and she hung or sank.
+        if (now >= s.NextCharge)
+        {
+            s.NextCharge = now + 10;
+            var own = Item.ItemList.Where(i => i.Submarine == sub).ToList();
+            if (own.All(i => i.GetComponent<Reactor>() is null))
+                foreach (var i in own)
+                    if (i.GetComponent<PowerContainer>() is { } battery && i.Condition > 0) battery.Charge = battery.GetCapacity();
+        }
         var able = visit.Crew.Where(c => !c.IsDead && !c.Removed && !c.IsIncapacitated && !c.IsHandcuffed && c.Submarine == sub && c.AIController is HumanAIController).ToList();
         if (able.Count == 0) return;
         foreach (var c in able) Equip(c, s);
@@ -77,7 +103,9 @@ internal static class ShipCare
         bool Taken<T>(Func<T, bool> same) where T : AIObjective => able.Any(c => ((HumanAIController)c.AIController).ObjectiveManager.Objectives.OfType<T>().Any(same));
         bool Give(Func<Character, float> rank, Entity target, Vector2 at, Func<Character, AIObjectiveManager, AIObjective> make)
         {
-            var man = free.Where(c => !s.Given.TryGetValue((c.ID, target.ID), out var t) || now - t > 25 || now < t)
+            // Only where he gets to without leaving the hull: two of the Hemulen swam round her outside in their shirts to mend a generator.
+            var place = target as Hull ?? (target as Item)?.CurrentHull ?? (target as Gap)?.linkedTo.OfType<Hull>().FirstOrDefault(h => h.Submarine == sub);
+            var man = free.Where(c => place is not null && Access.CanReach(c, place)).Where(c => !s.Given.TryGetValue((c.ID, target.ID), out var t) || now - t > 25 || now < t)
                 .OrderBy(c => rank(c) + (AtGun(c) ? 3 : 0)).ThenBy(c => Vector2.DistanceSquared(c.WorldPosition, at)).FirstOrDefault();
             if (man is null) return false;
             s.Given[(man.ID, target.ID)] = now;

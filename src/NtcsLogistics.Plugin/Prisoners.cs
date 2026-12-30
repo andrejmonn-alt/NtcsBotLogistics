@@ -128,5 +128,5 @@ internal static class Prisoners
         && a.ObjectiveManager.Objectives.Any(o => o is DrunkArrestObjective { Abandon: false, IsCompleted: false });
 
     private static bool Engaged(Character officer) => officer.AIController is HumanAIController a
-        && a.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or SweepObjective or ReloadObjective or AIObjectiveCombat);
+        && a.ObjectiveManager.Objectives.Any(o => o is CasualtyObjective or ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or SweepObjective or ReloadObjective or AIObjectiveCombat);
 }

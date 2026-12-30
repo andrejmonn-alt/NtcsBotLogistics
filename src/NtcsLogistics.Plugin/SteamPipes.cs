@@ -204,8 +204,18 @@ internal sealed class SteamWeldObjective : AIObjective
             if (!IsCompleted) print($"пар: {character.Name} заварил трубу в «{burst.Hull?.DisplayName.Value ?? "?"}» за {welding:0} с сварки", Color.LightGreen);
             IsCompleted = true;
         }
-        else if (elapsed > 150) Quit($"не заварил за 150 с (сварка {welding:0} с, прогресс {SteamPipes.Progress(burst.Node):0.##})");
+        else if (elapsed > 150) Quit($"не заварил за 150 с (сварка {welding:0} с, прогресс {SteamPipes.Progress(burst.Node):0.##}{(welding < 1 ? $"; {Doing}" : "")})");
         return IsCompleted;
+    }
+
+    /// <summary>What kept him from it, for the log.</summary>
+    private string Doing
+    {
+        get
+        {
+            var to = burst.PhysicsWorld - character.WorldPosition;
+            return $"{(suitUp is not null ? "искал скафандр" : walk is not null ? "шёл к отсеку" : "подходил к струе")}, он в «{character.CurrentHull?.DisplayName.Value ?? "воде"}», до струи {to.X / 100:0.0} м вбок и {to.Y / 100:0.0} м вверх{(character.IsClimbing ? ", на трапе" : "")}";
+        }
     }
 
     private void Quit(string why)

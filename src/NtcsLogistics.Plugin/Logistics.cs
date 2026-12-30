@@ -312,7 +312,7 @@ internal sealed class Logistics
                     notes.Add("нечего начать: минимумы не из чего добрать, излишков нет (или нет свободного фабрикатора с питанием / деконструктора)");
                     if (onDuty.Count == 0 && FindMedbay(medic) is { } medbay)
                     {
-                        manager.AddObjective(new StayInMedbayObjective(medic, manager, medbay, m => print(m, Color.LightBlue)));
+                        manager.AddObjective(new StayInMedbayObjective(medic, manager, StayInMedbayObjective.PostOf(medic, medbay), m => print(m, Color.LightBlue)));
                         notes.Add($"{medic.Name} идёт дежурить в медотсек");
                     }
                     return (false, string.Join("; ", notes));

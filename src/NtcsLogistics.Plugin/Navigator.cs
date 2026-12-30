@@ -108,6 +108,8 @@ internal static class Navigator
     {
         Docking.Reset();
         maneuverPoint = null;
+        berth = null;
+        minesFor = 0;
         mode = "";
         stay = null;
         covering = null;
@@ -149,6 +151,7 @@ internal static class Navigator
         if (nav.CurrentOrders is { } orders && orders.Any(o => o.Identifier != "dismissed" && o.Identifier != "steer")) return;
 
         atHelm = Character.CharacterList.Any(c => !c.IsDead && c.SelectedItem == steering.Item);
+        if (Alongside(nav, steering, sub, print)) return;
         var (wanted, point, label) = Decide(sub);
         if (NoWay(nav, sub, wanted, point, label, print)) (wanted, point, label) = Decide(sub);
         // The way to the point comes first. The hull is turned for the guns only when the creature is the task itself and we already
@@ -298,6 +301,55 @@ internal static class Navigator
         Vector2[] rim = [new(-w, h), new(0, h), new(w, h), new(w, 0), new(w, -h), new(0, -h), new(-w, -h), new(-w, 0)];
         for (var i = 0; i < rim.Length; i++)
             if (!Cover.Open(centre + rim[i], centre + rim[i] + shift, 0) || !Cover.Open(centre + rim[i] + shift, centre + rim[(i + 1) % rim.Length] + shift, 0)) return false;
+        return true;
+    }
+
+    // ---------------------------------------------------------------- a sunken sub of the RKKF
+
+    private static Vector2? berth;
+    private static double berthAt;
+
+    /// <summary>
+    /// To the sub whose people are being saved (<see cref="SunkenRescue"/>), and beside it: along the passages while it is far or behind rock, the last
+    /// stretch slowly to a place next to it where our hull fits. Stands while anybody of ours is out there. True while it steers.
+    /// </summary>
+    private static bool Alongside(Character nav, Steering steering, Submarine sub, Action<string, Color?> print)
+    {
+        if (SunkenRescue.Wreck is not { Removed: false } wreck) { berth = null; return false; }
+        EndManeuver(print, null);
+        covering = null;
+        Docking.Reset();
+        var now = Timing.TotalTime;
+        var gap = SunkenRescue.Between(sub, wreck);
+        if (SunkenRescue.OnScene || CrewOutside(sub) is not null)
+        {
+            if (berth is not { } here || Vector2.Distance(here, sub.WorldPosition) > 1500) berth = here = sub.WorldPosition;
+            HoldAt(nav, steering, here);
+            Status(nav, steering, sub, print);
+            return true;
+        }
+        if (berth is null || now - berthAt > 15)
+        {
+            berthAt = now;
+            // Beside, above, below: 12 m between the hulls. The nearest one the hull gets to without touching rock.
+            float dx = (sub.Borders.Width + wreck.Borders.Width) / 2f + 1200, dy = (sub.Borders.Height + wreck.Borders.Height) / 2f + 1200;
+            berth = new[] { new Vector2(dx, 0), new Vector2(-dx, 0), new Vector2(0, dy), new Vector2(0, -dy) }.Select(o => wreck.WorldPosition + o)
+                .OrderBy(p => Vector2.DistanceSquared(p, sub.WorldPosition)).Where(p => Vector2.Distance(p, sub.WorldPosition) < 12000 && Fits(sub, p))
+                .Cast<Vector2?>().FirstOrDefault();
+        }
+        if (berth is { } to)
+        {
+            var way = to - sub.WorldPosition;
+            var step = Math.Min(way.Length(), way.Length() > 4000 ? 2500 : 800);
+            HoldAt(nav, steering, way.LengthSquared() > 1 ? sub.WorldPosition + Vector2.Normalize(way) * step : to);
+            target = to;
+            targetLabel = SunkenRescue.Label;
+        }
+        // Near, and no place to stand by her: no nearer than this, the men swim the rest.
+        else if (gap < 4000) HoldAt(nav, steering, sub.WorldPosition);
+        else Apply(nav, steering, sub, "point-go", wreck.WorldPosition, SunkenRescue.Label, print);
+        Nudge(nav, steering, print);
+        Status(nav, steering, sub, print);
         return true;
     }
 
@@ -506,6 +558,9 @@ internal static class Navigator
             if (dist < 3500) return ("point-hold", next.Pos, next.Label);
         }
         // Just hit the rocks closing in, or rock between us and the point: hold here, the divers swim the rest.
+        // Mines about the point: no nearer than 45 m to it, the guns take them from there. On 30 Dec the Legat went in among them at «Mine Signal» and lost
+        // two officers and seventeen plates of her side.
+        if (!next.Standoff && Mechanic.DistanceToHull(sub, next.Pos) < 4500 && Mines(next.Pos) > 0) return ("point-hold", next.Pos, next.Label);
         if ((mode == "point-close" || dist < 8000) && Timing.TotalTime < noCloseUntil) return ("point-hold", next.Pos, next.Label);
         if (mode == "point-close" && !Clear(sub, next.Pos))
         {
@@ -532,6 +587,13 @@ internal static class Navigator
         return ("point-go", next.Pos, next.Label);
     }
 
+    private static int Mines(Vector2 at) => SubCache.GetHostiles().Count(c => !c.IsDead && !c.Removed && c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase)
+        && Vector2.Distance(c.WorldPosition, at) < 4000);
+
+    /// <summary>How long he has stood before the mines with none of them gone.</summary>
+    private static float minesFor;
+    private static int minesLeft;
+
     /// <summary>Points given up for this round: no way in for the sub.</summary>
     private static readonly List<(string Label, Vector2 At)> given = new();
     /// <summary>The nearest the sub has come to the point it goes to, and when; the second try goes straight for the point itself.</summary>
@@ -554,6 +616,10 @@ internal static class Navigator
         {
             farHold = !hunting && Mechanic.DistanceToHull(sub, p) > 10000 ? farHold + Interval : 0;
             if (farHold > 480) why = "ближе не пройти, и людей туда никто не ведёт";
+            var mines = hunting ? 0 : Mines(p);
+            minesFor = mines == 0 || mines < minesLeft || label != targetLabel ? 0 : minesFor + Interval;
+            minesLeft = mines;
+            if (minesFor > 180) why = "там мины, орудия до них отсюда не достают";
         }
         if (wanted == "point-go" && atHelm)
         {

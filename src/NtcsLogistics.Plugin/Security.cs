@@ -301,7 +301,7 @@ internal static class Security
     private static string Surname(Character c) => Ranks.Bare(c).Split(' ').LastOrDefault() is { Length: > 0 } s ? s : c.Name;
 
     private static bool Busy(Character bot) => bot.AIController is HumanAIController ai
-        && ai.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective or StripObjective or HydrophoneObjective or SweepObjective or ReloadObjective);
+        && ai.ObjectiveManager.Objectives.Any(o => o is CasualtyObjective or ConfiscateObjective or EscortObjective or RescueObjective or DisarmObjective or NestObjective or StripObjective or HydrophoneObjective or SweepObjective or ReloadObjective);
 
     /// <summary>
     /// Against their own crew — a player on a rampage, a bot in psychosis — officers arrest (stun, handcuffs) instead of the game's
@@ -372,7 +372,7 @@ internal static class Security
         foreach (var victim in down)
         {
             var alarm = Readiness.Current >= Readiness.Grade.Боевая;
-            var rescuer = bots.Where(b => b != victim && (victim.CurrentHull is not null || !Morale.AfraidOutside(b)) && !(b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or RescueObjective))
+            var rescuer = bots.Where(b => b != victim && (victim.CurrentHull is not null || !Morale.AfraidOutside(b)) && !(b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is ConfiscateObjective or RescueObjective or CasualtyObjective))
                     && SecurityTeam.Guards(b, alarm))
                 .OrderBy(b => FailedLately(b, victim) ? 1 : 0)
                 .ThenBy(b => b.AIController is HumanAIController a && a.ObjectiveManager.Objectives.Any(o => o is EscortObjective e && e.Target == victim) ? 0 : 1)

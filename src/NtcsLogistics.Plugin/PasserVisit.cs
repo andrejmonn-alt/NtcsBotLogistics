@@ -25,7 +25,7 @@ internal sealed class PasserVisit : RkkfVisit
 
     private bool war, blamed;
     private int hails;
-    private double started, lastHail = -1000, warnedAt = -1000, bumpedAt = -1000, blockedSince = -1, nextCare;
+    private double started, lastHail = -1000, warnedAt = -1000, bumpedAt = -1000, blockedSince = -1;
 
     internal PasserVisit(SubmarineEncounterMission mission, Action<string, Color?> print) : base(mission, print) { }
 
@@ -113,20 +113,9 @@ internal sealed class PasserVisit : RkkfVisit
         }
         CrewOrdersOff();
         ArmTurrets();
-        Care();
         Greet(us);
         if (PassBy(us)) return;
         if (Travel() || Timing.TotalTime - started > 1500) Depart();
-    }
-
-    /// <summary>The small ones have no reactor: their batteries last the whole way.</summary>
-    private void Care()
-    {
-        if (Timing.TotalTime < nextCare) return;
-        nextCare = Timing.TotalTime + 10;
-        if (Item.ItemList.Any(i => i.Submarine == Sub && i.GetComponent<Reactor>() is not null)) return;
-        foreach (var item in Item.ItemList)
-            if (item.Submarine == Sub && item.GetComponent<PowerContainer>() is { } battery) battery.Charge = battery.GetCapacity();
     }
 
     /// <summary>
@@ -158,7 +147,7 @@ internal sealed class PasserVisit : RkkfVisit
         if (blockedSince < 0) blockedSince = Timing.TotalTime;
         if (Timing.TotalTime - blockedSince > 90) return false;
         Tell("Дайте дорогу, тут не разойтись. Ждём, пока отойдёте.", "way", 60);
-        HoldAt(Sub.WorldPosition);
+        Stay();
         return true;
     }
 
