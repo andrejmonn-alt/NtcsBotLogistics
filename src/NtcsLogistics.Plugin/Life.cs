@@ -56,6 +56,8 @@ internal static class Life
         Passengers.Reset();
         Addict.Reset();
         Flora.Reset();
+        Guests.Reset();
+        Encounters.Reset();
     }
 
     internal static void Update(float deltaTime, Submarine sub, Action<string, Color?> print)
@@ -64,6 +66,7 @@ internal static class Life
         Ranks.SendNames();
         fast -= deltaTime;
         slow -= deltaTime;
+        Guard("разговоры на станции", Dialogs.Update, print);
         Guard("награды", () => Awards.Update(deltaTime, sub, print), print);
         Guard("реакции", () => Reactions.Update(deltaTime, sub, print), print);
         if (fast <= 0)
@@ -91,6 +94,8 @@ internal static class Life
             case 9: Guard("пленные: речь", () => Convicts.Update(sub, print), print); break;
             case 10: Guard("пассажиры", () => Passengers.Update(sub, print), print); break;
             case 11: Guard("зависимый", () => Addict.Update(sub, print), print); break;
+            case 12: Guard("просители", () => Guests.Update(step, sub, print), print); break;
+            case 13: Guard("встречи на станции", () => Encounters.Update(step, sub, print), print); break;
             default: return;
         }
         phase++;
@@ -121,6 +126,8 @@ internal static class Life
         Bonds.Save(e);
         Apprentice.Save(e);
         Kin.Save(e);
+        Guests.Save(e);
+        Encounters.Save(e);
         Nicknames.Save(e);
         Favours.Save(e);
         Feasts.Save(e);
@@ -140,6 +147,8 @@ internal static class Life
         Bonds.Load(e);
         Apprentice.Load(e);
         Kin.Load(e);
+        Guests.Load(e);
+        Encounters.Load(e);
         Nicknames.Load(e);
         Favours.Load(e);
         Feasts.Load(e);

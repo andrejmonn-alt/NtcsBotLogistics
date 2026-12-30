@@ -115,6 +115,9 @@ internal static class Navigator
         target = null;
         helm = 0;
         stuckSeconds = 0;
+        given.Clear();
+        progress = null;
+        farHold = 0;
         idleSince = double.MaxValue;
         reported.Clear();
     }
@@ -147,6 +150,7 @@ internal static class Navigator
 
         atHelm = Character.CharacterList.Any(c => !c.IsDead && c.SelectedItem == steering.Item);
         var (wanted, point, label) = Decide(sub);
+        if (NoWay(nav, sub, wanted, point, label, print)) (wanted, point, label) = Decide(sub);
         // The way to the point comes first. The hull is turned for the guns only when the creature is the task itself and we already
         // stand by it: in the round of 25 December the Legat turned after every pentalith within 60 m and made 43 m in ten minutes
         // (20:33–20:44), and then, left alone, 600 m in four. A chance creature: the guns shoot on the way, the sub keeps going.
@@ -436,6 +440,7 @@ internal static class Navigator
             .Where(m => m.Prefab.ShowInMenus && !m.Prefab.IsSideObjective && !m.Completed)
             .SelectMany(m => m.SonarLabels.Select(l => (Pos: l.Position, Label: l.Label.Value is { Length: > 0 } t ? t : m.Name.Value, Standoff: m.GetType().Name == "MonsterMission", Mission: m)))
             .Where(p => Hull.FindHull(p.Pos, null, useWorldCoordinates: true)?.Submarine is not { } on || on != sub) // a cargo carried aboard
+            .Where(p => !given.Any(g => g.Label == p.Label && Vector2.Distance(g.At, p.Pos) < 6000))
             .ToList();
         if (points.Count == 0 || Autonomy.SkipTasks && Autonomy.Active) return ("destination", null, "");
 
@@ -527,6 +532,55 @@ internal static class Navigator
         return ("point-go", next.Pos, next.Label);
     }
 
+    /// <summary>Points given up for this round: no way in for the sub.</summary>
+    private static readonly List<(string Label, Vector2 At)> given = new();
+    /// <summary>The nearest the sub has come to the point it goes to, and when; the second try goes straight for the point itself.</summary>
+    private static (string Label, float Best, double At, bool Direct)? progress;
+    private static float farHold;
+
+    /// <summary>
+    /// No nearer to the point for two and a half minutes: another way is tried, and after as much again the point is left and the sub goes on.
+    /// On 30 Dec the Legat hung 199 m from «Distress Beacon» for 27 minutes: it rocked to and fro, each jerk of the hull started the count of
+    /// "stuck" anew, and the way there was laid again and again. The same for a hold far from the point with nobody out: eight minutes.
+    /// True when the point was just given up.
+    /// </summary>
+    private static bool NoWay(Character nav, Submarine sub, string wanted, Vector2? point, string label, Action<string, Color?> print)
+    {
+        var now = Timing.TotalTime;
+        if (point is not { } p) { if (wanted == "destination") { progress = null; farHold = 0; } else if (progress is { } halt) progress = halt with { At = halt.At + Interval }; return false; }
+        var dist = Vector2.Distance(p, sub.WorldPosition);
+        string? why = null;
+        if (wanted == "point-hold")
+        {
+            farHold = !hunting && Mechanic.DistanceToHull(sub, p) > 10000 ? farHold + Interval : 0;
+            if (farHold > 480) why = "ближе не пройти, и людей туда никто не ведёт";
+        }
+        if (wanted == "point-go" && atHelm)
+        {
+            if (progress is not { } was || was.Label != label || now < was.At - 5) progress = (label, dist, now, false);
+            else if (dist < was.Best - 1000) progress = was with { Best = dist, At = now };
+            else if (now - was.At > 150)
+            {
+                if (was.Direct) why = "лодке туда не пройти";
+                else
+                {
+                    progress = was with { At = now, Direct = true };
+                    mode = "";   // the way is laid anew
+                    print($"штурман: к «{label}» ближе {(int)(was.Best / 100)} м не подойти за {150} с — пробую другой путь", Color.Orange);
+                }
+            }
+        }
+        else if (wanted == "point-go" && progress is { } idle) progress = idle with { At = idle.At + Interval };
+        if (why is null) return false;
+        given.Add((label, p));
+        progress = null;
+        farHold = 0;
+        mode = "";
+        nav.Report($"К точке «{label}» {(int)(dist / 100)} м, {why}. Снимаю её с маршрута, идём дальше.", identifier: "ntcslogistics.noway".ToIdentifier(), minDurationBetweenSimilar: 10);
+        print($"штурман: точка «{label}» снята с маршрута — {why} ({(int)(dist / 100)} м)", Color.Orange);
+        return true;
+    }
+
     /// <summary>
     /// The autopilot follows the level's main passage and will not turn off it into side caves, so a mission point is approached
     /// at the main-passage waypoint nearest to it (the point itself when there is none).
@@ -571,7 +625,7 @@ internal static class Navigator
                 break;
             case "navigatetactical" when point is { } go:
                 if (changed) steering.SetMaintainPosition();  // resets the tactical flag, so the new target gets a fresh path
-                steering.SetDestinationTactical(OnMainPath(go));
+                steering.SetDestinationTactical(progress is { Direct: true } ? go : OnMainPath(go));
                 break;
             case "navigatetodestination":
                 steering.SetDestinationLevelEnd();

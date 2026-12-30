@@ -38,7 +38,7 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
-        Service.RegisterSetting(emptyChance = new FloatSetting("ntcslog.emptychance".ToIdentifier(), 30f, "РККФ: пустые переходы в кампании")
+        Service.RegisterSetting(emptyChance = new FloatSetting("ntcslog.emptyshare".ToIdentifier(), 15f, "РККФ: пустые переходы в кампании")
         {
             ToolTip = "Кампания: с каким шансом на переходе не будет ни одной чужой подлодки. Арестный челнок приходит независимо от этого.",
             Range = new Vector2(0f, 100f),
@@ -49,7 +49,7 @@ internal static class ModSettings
             SyncMode = SettingSyncMode.ServerAuthority,
             IsAllowedToSet = Allowed,
         });
-        Service.RegisterSetting(passerChance = new FloatSetting("ntcslog.passerchance".ToIdentifier(), 25f, "РККФ: обычные подлодки")
+        Service.RegisterSetting(passerChance = new FloatSetting("ntcslog.passershare".ToIdentifier(), 20f, "РККФ: обычные подлодки")
         {
             ToolTip = "Кампания: на какой доле переходов идёт обычная ванильная подлодка без фракции — плывёт от станции к станции и никого не трогает. "
                 + "Вместе с пустыми переходами не больше 100%; всё, что осталось, — РККФ, патрули и остальные. "
@@ -182,9 +182,9 @@ internal static class ModSettings
     /// <summary>The chance (0–1) that a mission-mode level gets a visiting sub at all.</summary>
     private static FloatSetting? emptyChance, passerChance;
     /// <summary>Campaign: the share of crossings with an ordinary vanilla sub of no faction.</summary>
-    internal static double PasserChance => Math.Clamp((passerChance?.Value ?? 25f) / 100f, 0f, 1f);
+    internal static double PasserChance => Math.Clamp((passerChance?.Value ?? 20f) / 100f, 0f, 1f);
     /// <summary>Campaign: the share of crossings with nobody else on them.</summary>
-    internal static double EmptyChance => Math.Clamp((emptyChance?.Value ?? 30f) / 100f, 0f, 1f);
+    internal static double EmptyChance => Math.Clamp((emptyChance?.Value ?? 15f) / 100f, 0f, 1f);
     internal static double VisitChance => Math.Clamp((visitChance?.Value ?? 10f) / 100f, 0f, 1f);
 
     /// <summary>The mod fills the campaign crew up to its roster of bots.</summary>

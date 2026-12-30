@@ -290,10 +290,18 @@
     <Characters>
       <Character typeidentifier="patrolcaptain" minamount="1" maxamount="1"/>
       <Character typeidentifier="patrolguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="patrolmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="patrolengineer" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="patrolcaptain">
         <Character identifier="coalitioncaptain" from="combatmissioncoalitionnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="patrolmechanic">
+        <Character identifier="coalitionmechanicrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="patrolengineer">
+        <Character identifier="coalitionengineerrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="50"/>
       </CharacterType>
       <CharacterType typeidentifier="patrolguard">
         <Character identifier="coalitionsecurityrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="40"/>
@@ -400,10 +408,18 @@
     <Characters>
       <Character typeidentifier="seppatrolcaptain" minamount="1" maxamount="1"/>
       <Character typeidentifier="seppatrolguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="seppatrolmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="seppatrolengineer" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="seppatrolcaptain">
         <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolmechanic">
+        <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolengineer">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
       </CharacterType>
       <CharacterType typeidentifier="seppatrolguard">
         <Character identifier="separatistsecurityrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
@@ -447,10 +463,18 @@
     <Characters>
       <Character typeidentifier="seppatrolcaptain" minamount="1" maxamount="1"/>
       <Character typeidentifier="seppatrolguard" minamount="5" maxamount="5"/>
+      <Character typeidentifier="seppatrolmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="seppatrolengineer" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="seppatrolcaptain">
         <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolmechanic">
+        <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolengineer">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
       </CharacterType>
       <CharacterType typeidentifier="seppatrolguard">
         <Character identifier="separatistsecurityrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>
@@ -583,10 +607,18 @@
     <Characters>
       <Character typeidentifier="patrolcaptain" minamount="1" maxamount="1"/>
       <Character typeidentifier="patrolguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="patrolmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="patrolengineer" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="patrolcaptain">
         <Character identifier="coalitioncaptain" from="combatmissioncoalitionnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="patrolmechanic">
+        <Character identifier="coalitionmechanicrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="patrolengineer">
+        <Character identifier="coalitionengineerrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="50"/>
       </CharacterType>
       <CharacterType typeidentifier="patrolguard">
         <Character identifier="coalitionsecurityrecruit" from="combatmissioncoalitionnpcs" preferreddifficulty="40"/>
@@ -626,10 +658,18 @@
     <Characters>
       <Character typeidentifier="seppatrolcaptain" minamount="1" maxamount="1"/>
       <Character typeidentifier="seppatrolguard" minamount="3" maxamount="3"/>
+      <Character typeidentifier="seppatrolmechanic" minamount="1" maxamount="1"/>
+      <Character typeidentifier="seppatrolengineer" minamount="1" maxamount="1"/>
     </Characters>
     <CharacterTypes>
       <CharacterType typeidentifier="seppatrolcaptain">
         <Character identifier="separatistcaptain" from="combatmissionseparatistnpcs" preferreddifficulty="50" iscommander="true"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolmechanic">
+        <Character identifier="separatistmechanicrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
+      </CharacterType>
+      <CharacterType typeidentifier="seppatrolengineer">
+        <Character identifier="separatistengineerrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="50"/>
       </CharacterType>
       <CharacterType typeidentifier="seppatrolguard">
         <Character identifier="separatistsecurityrecruit" from="combatmissionseparatistnpcs" preferreddifficulty="40"/>

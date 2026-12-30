@@ -10,5 +10,19 @@
         <Option text="Экспедиционный медик — боты делают всё, я помогаю" endconversation="true" />
       </ConversationAction>
     </ScriptedEvent>
+    <!-- A person at a station with something to say: the plugin fills in the words and the answers (src/NtcsLogistics.Plugin/Dialogs.cs). -->
+    <ScriptedEvent identifier="ntcs_talk2" commonness="0">
+      <ConversationAction speakertag="ntcsspeaker" invokertag="ntcsinvoker" waitforinteraction="true" dialogtype="Regular" text="...">
+        <Option text="1" endconversation="true" />
+        <Option text="2" endconversation="true" />
+      </ConversationAction>
+    </ScriptedEvent>
+    <ScriptedEvent identifier="ntcs_talk3" commonness="0">
+      <ConversationAction speakertag="ntcsspeaker" invokertag="ntcsinvoker" waitforinteraction="true" dialogtype="Regular" text="...">
+        <Option text="1" endconversation="true" />
+        <Option text="2" endconversation="true" />
+        <Option text="3" endconversation="true" />
+      </ConversationAction>
+    </ScriptedEvent>
   </EventPrefabs>
 </RandomEvents>

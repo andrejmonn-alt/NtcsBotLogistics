@@ -252,6 +252,17 @@ internal static class Rkkf
 #endif
     }
 
+    /// <summary>Who will be met on the crossing chosen, in a station man's words; null while no course is laid.</summary>
+    internal static string? Forecast()
+    {
+        if (!drawnMade || GameMain.GameSession?.Campaign?.Map is not { SelectedLocation: { } next } map || drawnFor != (map.CurrentLocation, next)) return null;
+        if (drawn is null) return "Пусто на вашем пути. Кроме тварей, никого.";
+        if (drawn.Tags.Contains(PasserVisit.Tag)) return "Пойдёт обычная гражданская лодка. Не трогайте её, и она вас не тронет.";
+        if (drawn.Tags.Contains(CultVisit.Tag)) return "Видел там лодку без огней. Молчат на всех частотах. Нехорошая лодка.";
+        if (drawn.Tags.Contains(PatrolTag)) return FactionOf(drawn) == "separatists" ? "Патруль сепаратистов там. Готовьтесь к досмотру." : "Патруль Коалиции выйдет. Уберите с глаз всё лишнее.";
+        return drawn.Identifier == "rkkfkomarik" ? "Челнок РККФ «Комарик» идёт, снабженцы." : "Лодка РККФ пойдёт тем же маршрутом.";
+    }
+
     /// <summary>The Profsoyuz announced it: on the next crossing the Komarik comes with union people.</summary>
     internal static bool UnionCalled;
 
@@ -308,11 +319,14 @@ internal static class Rkkf
         return small.Count > 0 ? small[random.Next(small.Count)] : theirs[0];
     }
 
+    /// <summary>The share of the small shuttles (the Komarik, the two patrols) in what the factions send.</summary>
+    private const double ShuttleShare = 0.6;
+
     /// <summary>
     /// What sails this crossing, or null: nobody. The Profsoyuz's call brings the Komarik for sure. Else one roll for the three shares that
-    /// make up the whole: nobody at all on <see cref="ModSettings.EmptyChance"/> of the crossings (30%), an ordinary vanilla sub of no faction
-    /// on <see cref="ModSettings.PasserChance"/> (25%), a faction's on what is left (45%). Of these last: half a small shuttle, drawn evenly — the separatists'
-    /// Kapsul-56B, the Coalition's patrol boat or the RKKF's Komarik; on the other half one of the others: the Church of Husk, the lone
+    /// make up the whole: nobody at all on <see cref="ModSettings.EmptyChance"/> of the crossings (15%), an ordinary vanilla sub of no faction
+    /// on <see cref="ModSettings.PasserChance"/> (20%), a faction's on what is left (65%). Of these last: 60% a small shuttle — the separatists'
+    /// Kapsul-56B, the Coalition's patrol boat or the RKKF's Komarik; else one of the others: the Church of Husk, the lone
     /// U-Boat (with its package), the Nikitandr on the separatists' waters, else an RKKF sub by the biome's weights.
     /// A faction whose arrest shuttle comes on this crossing sends no patrol besides it.
     /// </summary>
@@ -332,7 +346,12 @@ internal static class Rkkf
             free.FirstOrDefault(m => m.Identifier == "ntcsseparatistpatrol"),
             komarik,
         }.OfType<MissionPrefab>().ToList();
-        if (shuttles.Count > 0 && random.NextDouble() < 0.5) return shuttles[random.Next(shuttles.Count)];
+        // The shuttles are the commonest sight: 60% of the factions' share, the Komarik as often as the two patrols are to each other 4 : 3 : 3.
+        if (shuttles.Count > 0 && random.NextDouble() < ShuttleShare)
+        {
+            var roll2 = random.Next(shuttles.Sum(m => m == komarik ? 4 : 3));
+            foreach (var m in shuttles) { roll2 -= m == komarik ? 4 : 3; if (roll2 < 0) return m; }
+        }
         if (DrawCult(cultHome) is { } cult) return cult;
         if (uboat is not null && random.NextDouble() < UBoatChance) return uboat;
         if (holder == "separatists" && free.FirstOrDefault(m => m.Identifier == "ntcsseparatistnikitandr") is { } big
@@ -370,6 +389,7 @@ internal static class Rkkf
             hunter.WatchDeaths();
             hunter.Update(deltaTime);
             hunter.Doorman();
+            ShipCare.Update(hunter);
             if (!hunter.Done) return;
             Hideout.Release(print);
             hunter = null;
@@ -539,6 +559,7 @@ internal static class Rkkf
             active.WatchDeaths();
             active.Update(deltaTime);
             active.Doorman();
+            ShipCare.Update(active);
             Executions.Update(deltaTime, active, active.Faction, print);
             ReportStatus(deltaTime);
             if (active.Done)
@@ -662,12 +683,7 @@ internal static class Rkkf
         foreach (var m in AllWaiting())
         {
             if (m.MissionSub is not { } s || !Hidden(s) || active?.Sub == s || hunter?.Sub == s) continue;
-            foreach (var h in Hull.HullList)
-            {
-                if (h.Submarine != s) continue;
-                h.OxygenPercentage = 100;
-                if (h.WaterVolume > 0) h.WaterVolume = 0;
-            }
+            ShipCare.Trim(s);
         }
     }
 
@@ -832,11 +848,7 @@ internal abstract class RkkfVisit
     /// </summary>
     internal void Revive()
     {
-        foreach (var h in Hull.HullList.Where(h => h.Submarine == Sub))
-        {
-            h.OxygenPercentage = 100;
-            if (h.WaterVolume > 0) h.WaterVolume = 0;
-        }
+        ShipCare.Trim(Sub);
         foreach (var c in Crew.Where(c => !c.IsDead && !c.Removed))
         {
             c.Oxygen = 100;
@@ -849,7 +861,7 @@ internal abstract class RkkfVisit
     internal readonly Submarine Sub;
     internal readonly Action<string, Color?> Print;
     internal readonly List<Character> Crew = new();
-    protected Steering? Helm;
+    protected internal Steering? Helm;
     private Queue<Vector2>? road;
     // Tester's leak fix: the handler is kept so it can be taken off again (Shutdown).
     private static readonly Dictionary<Character, Character.OnAttackedHandler> Watched = new();
@@ -1563,6 +1575,8 @@ internal abstract class RkkfVisit
     protected void TurnHostile()
     {
         foreach (var c in Crew.Where(c => !c.IsDead)) c.SetOriginalTeamAndChangeTeam(CharacterTeamType.Team2, processImmediately: true);
+        // The sub goes over with them: the game lets nobody weld or mend aboard a sub of another side.
+        Sub.TeamID = CharacterTeamType.Team2;
         if (Commander?.AIController is HumanAIController ai && Submarine.MainSub is { } ours)
             ai.InitShipCommandManager(new[] { ours }, Crew.Where(c => !c.IsDead));
     }

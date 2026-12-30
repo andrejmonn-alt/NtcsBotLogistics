@@ -31,12 +31,12 @@ internal static class Outfit
 
     internal static void Dress(Character c)
     {
-        if (c.Inventory is not { } inv || !dressed.Add(c.ID)) return;
+        if (Guests.Costumed(c) || c.Inventory is not { } inv || !dressed.Add(c.ID)) return;
         Wear(c, inv, Uniform, InvSlotType.InnerClothes);
         Wear(c, inv, Helmet, InvSlotType.Head);
     }
 
-    private static void Wear(Character c, CharacterInventory inv, Identifier id, InvSlotType slot)
+    internal static void Wear(Character c, CharacterInventory inv, Identifier id, InvSlotType slot)
     {
         if (!ItemPrefab.Prefabs.TryGet(id, out var prefab)) return;
         var worn = inv.GetItemInLimbSlot(slot);

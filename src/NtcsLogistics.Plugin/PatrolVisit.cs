@@ -195,7 +195,7 @@ internal sealed class PatrolVisit : RkkfVisit
                     if (ours is null || theirs is null)
                     {
                         Tell("Стыковка невозможна. Досмотр отменяется, следуйте своим курсом.", "nodock");
-                        Leave("нет подходящих узлов");
+                        Leave($"нет подходящих узлов ({(ours is null ? "у нас нет свободного верхнего люка" : "")}{(ours is null && theirs is null ? ", " : "")}{(theirs is null ? "у них нет свободного нижнего" : "")})");
                         break;
                     }
                     Tell($"Заходим на стыковку к верхнему узлу. Держите позицию, ход не давать до команды «отстыковка».", "approach");
@@ -491,7 +491,8 @@ internal sealed class PatrolVisit : RkkfVisit
         if (squad.Count == 0)
         {
             party.Clear();
-            party.AddRange(Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander));
+            // Those who keep the shuttle afloat stay with it.
+            party.AddRange(Crew.Where(c => !c.IsDead && !c.IsIncapacitated && c != Commander && !c.HasJob("mechanic") && !c.HasJob("engineer")));
             squad.AddRange(party);
             if (squad.Count == 0) { Undock("Арест невозможен. Отходим."); return; }
             Tell("Группа ареста поднимается на борт. Всем оставаться на местах.", "seize");
