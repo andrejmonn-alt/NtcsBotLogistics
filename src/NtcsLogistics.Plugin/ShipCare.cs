@@ -137,6 +137,7 @@ internal static class ShipCare
             }
 
         Drain(sub);
+        SteamPipes.Visitors(sub, able, (line, colour) => visit.Print($"«{visit.Name}»: {line}", colour));
         if (now >= s.NextReactor) { s.NextReactor = now + 10; Feed(sub); }
         if (now >= s.NextPosts) { s.NextPosts = now + 30; Posts(visit, free); }
         if (now >= s.NextReport)

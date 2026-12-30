@@ -191,7 +191,8 @@ internal static class Engineer
     /// </summary>
     internal static IEnumerable<Item> Broken(Submarine sub, Character engineer) => Item.ItemList
         .Where(i => !i.Removed && i.Submarine is { } where && (where == sub || sub.IsConnectedTo(where)) && where.Info is { IsPlayer: true }
-            && i.Condition <= 0 && !i.IgnoreByAI(engineer) && i.HasAccess(engineer)
+            // The reactor not only when it is dead: below 45% it bursts the steam pipes (Submarine Tilt), and people burn.
+            && (i.Condition <= 0 || i.ConditionPercentage < 50 && i.GetComponent<Reactor>() is not null) && !i.IgnoreByAI(engineer) && i.HasAccess(engineer)
             && AIObjectiveRepairItems.IsValidTarget(i, engineer)
             && i.Repairables.Average(r => r.DegreeOfSuccess(engineer)) > 0.4f
             && !Paused(i))

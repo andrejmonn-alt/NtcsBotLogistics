@@ -72,11 +72,12 @@ internal static class ReactorGuard
                     changed = true;
                 }
             }
-            if (reactor.Temperature > SafeTemperature && reactor.FissionRate > 5)
+            var limit = SteamPipes.Limit(item) ?? SafeTemperature;
+            if (reactor.Temperature > limit && reactor.FissionRate > (limit < SafeTemperature ? 0 : 5))
             {
                 // Faster the hotter: 8% of fission a second at the edge, up to 32% near meltdown.
-                var step = MathHelper.Lerp(2, 8, MathUtils.InverseLerp(SafeTemperature, 90, reactor.Temperature)) * (Interval / 0.25f);
-                reactor.FissionRate = Math.Max(5, reactor.FissionRate - step);
+                var step = MathHelper.Lerp(2, 8, MathUtils.InverseLerp(limit, 90, reactor.Temperature)) * (Interval / 0.25f);
+                reactor.FissionRate = Math.Max(limit < SafeTemperature ? 0 : 5, reactor.FissionRate - (limit < SafeTemperature ? step * 2 : step));
                 reactor.TargetFissionRate = Math.Min(reactor.TargetFissionRate, reactor.FissionRate);
                 changed = true;
                 Report(item, print, $"реактор: температура {reactor.Temperature:0}% — гашу деление до {reactor.FissionRate:0}%");
