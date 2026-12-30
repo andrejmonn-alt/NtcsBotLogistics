@@ -89,7 +89,9 @@ internal static class ShipCare
             var own = Item.ItemList.Where(i => i.Submarine == sub).ToList();
             if (own.All(i => i.GetComponent<Reactor>() is null))
                 foreach (var i in own)
-                    if (i.GetComponent<PowerContainer>() is { } battery && i.Condition > 0) battery.Charge = battery.GetCapacity();
+                    if (i.GetComponent<PowerContainer>() is { } battery && i.Condition > 0
+                        // Not the guns' capacitors: those charge from the grid as they should.
+                        && !i.Prefab.Identifier.Value.Contains("capacitor", StringComparison.OrdinalIgnoreCase)) battery.Charge = battery.GetCapacity();
         }
         var able = visit.Crew.Where(c => !c.IsDead && !c.Removed && !c.IsIncapacitated && !c.IsHandcuffed && c.Submarine == sub && c.AIController is HumanAIController).ToList();
         if (able.Count == 0) return;
