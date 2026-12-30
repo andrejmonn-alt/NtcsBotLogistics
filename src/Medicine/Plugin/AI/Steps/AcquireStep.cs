@@ -480,6 +480,10 @@ internal sealed class AcquireStep : IStepHandler
         if (badItem is not null)
         {
             ctx.Round.Failures.Remember(FailureMemory.UnreachableItem(ctx.Medic.ID, badItem.ID), ctx.Now, FailureMemory.TtlSeconds);
+            // The cupboard he cannot get to is no nearer for the next packet in it: on 31 Dec a man bled to death while the same bag was chosen five times running.
+            if (reason.EndsWith("unreachable") && badItem.Container is { } shelf && badItem.GetRootInventoryOwner() is not Character)
+                foreach (var next in shelf.ContainedItems)
+                    ctx.Round.Failures.Remember(FailureMemory.UnreachableItem(ctx.Medic.ID, next.ID), ctx.Now, FailureMemory.TtlSeconds);
             ctx.Round.Reservations.Release(badItem.ID, ctx.Session.Key);
         }
         ctx.Session.Current = null;

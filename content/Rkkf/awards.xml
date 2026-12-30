@@ -265,7 +265,7 @@
     <Body radius="50" density="15" />
     <Holdable slots="Any,RightHand,LeftHand" holdpos="30,-15" handle1="0,0" msg="ItemMsgPickUpSelect" />
   </Item>
-  <Item name="Орден «Военный Атом»" identifier="ntcs_aw_s_nuke" description="За что: 3 ядерных снаряда по тварям бездны при плане «Бездна». Даёт: оружие +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
+  <Item name="Орден «Военный Атом»" identifier="ntcs_aw_s_nuke" description="За что: от выпущенного ядерного снаряда кто-то погиб. Даёт: оружие +10." category="Misc" tags="smallitem,ntcsaward" scale="0.25" impactsoundtag="impact_soft">
     <InventoryIcon texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" origin="0.5,0.5" />
     <Sprite texture="%ModDir%/Rkkf/Awards.png" sourcerect="512,640,128,128" depth="0.6" origin="0.5,0.5" />
     <Body radius="50" density="15" />

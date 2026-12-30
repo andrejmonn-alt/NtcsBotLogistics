@@ -118,6 +118,7 @@ internal static class Navigator
         helm = 0;
         stuckSeconds = 0;
         given.Clear();
+        mineHeld.Clear();
         givenPrey.Clear();
         preyFor = 0;
         progress = null;
@@ -488,6 +489,8 @@ internal static class Navigator
         if (Sweep.Active) return ("hold", null, "СБ на зачистке");
         if (CrewOutside(sub) is { } diver) return ("hold", null, $"{diver.Name} снаружи");
 
+        if (MineAhead(sub) is { } mine) return ("hold", null, $"впереди мина, {(int)(Mechanic.DistanceToHull(sub, mine.WorldPosition) / 100)} м — расчётам снять");
+
         // Only the missions the crew took: not the automatic side objectives the game adds by itself (passing civilian or
         // faction subs, encounters) — their sonar markers are not our task.
         var points = (GameMain.GameSession?.Missions ?? Enumerable.Empty<Mission>())
@@ -591,6 +594,28 @@ internal static class Navigator
 
     private static int Mines(Vector2 at) => SubCache.GetHostiles().Count(c => !c.IsDead && !c.Removed && c.SpeciesName.Value.Contains("mine", StringComparison.OrdinalIgnoreCase)
         && Vector2.Distance(c.WorldPosition, at) < 4000);
+
+    private static readonly Dictionary<ushort, double> mineHeld = new();
+
+    /// <summary>
+    /// A mine in the way with a gun of ours on it: the sub stops 35 m short and gives the guns three quarters of a minute, once for each mine. Barotraumatic's nuclear
+    /// one kills through the hull at 14 m.
+    /// </summary>
+    private static Character? MineAhead(Submarine sub)
+    {
+        var now = Timing.TotalTime;
+        foreach (var c in SubCache.GetHostiles())
+        {
+            if (c.IsDead || c.Removed || c.Submarine is not null || c.SpeciesName.Value is var s && (!s.Contains("mine", StringComparison.OrdinalIgnoreCase) || s.Contains("mineral", StringComparison.OrdinalIgnoreCase))) continue;
+            if (Mechanic.DistanceToHull(sub, c.WorldPosition) > 3500) continue;
+            var held = mineHeld.TryGetValue(c.ID, out var since);
+            if (!held && Vector2.Dot(sub.Velocity, c.WorldPosition - sub.WorldPosition) <= 0) continue;
+            if (!SubCache.GetTurrets(sub).Any(t => Gun(t.Item) && Ready(t.Turret) && CanHit(t.Turret, c))) continue;
+            if (!held) mineHeld[c.ID] = since = now;
+            if (now - since < 45) return c;
+        }
+        return null;
+    }
 
     /// <summary>How long he has stood before the mines with none of them gone.</summary>
     private static float minesFor;

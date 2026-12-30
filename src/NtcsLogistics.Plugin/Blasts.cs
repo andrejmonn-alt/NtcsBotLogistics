@@ -37,10 +37,7 @@ internal static class Blasts
         if (ammo.TryGetValue(p, out var known)) return known;
         var id = p.Identifier.Value.ToLowerInvariant();
         bool result;
-        // Every 40-mm round out of the rifle's launcher, the stun one too: at 00:29:38 on 31 Dec one of them, fired indoors at a scorpion, killed three of
-        // ours, and the stun ones before it had blinded the medics who ran to them.
-        if (id.Contains("40mm")) result = !id.Contains("crate");
-        else if (id.Contains("stun") || id.Contains("flash") || id.Contains("smoke") || id.Contains("flare")) result = false;
+        if (id.Contains("stun") || id.Contains("flash") || id.Contains("smoke") || id.Contains("flare")) result = false;
         else if (id.Contains("emitter") || id.Contains("crate")) result = false;
         else if (id.Contains("nuclear") || id.Contains("nuke")) result = true;
         else if (TurretWords.Any(id.Contains)) result = false;

@@ -344,14 +344,14 @@ internal sealed class RefuelObjective : AIObjective
 
     /// <summary>
     /// Spent rods in the reactor; rods of two kinds in it at once (thorium and fulgurium together ran it hot, «Реактор перегрет»); or the
-    /// fuel nearly gone (all rods together below 15%) with a fresh rod of its kind aboard.
+    /// fuel nearly gone (all rods together below 30%) with a fresh rod of its kind aboard.
     /// </summary>
     internal static bool Needed(ItemContainer reactor, Submarine sub)
     {
         var rods = reactor.Inventory.AllItems.Where(IsRod).ToList();
         if (rods.Any(r => r.Condition <= 0)) return true;
         if (rods.Where(r => r.Condition > 0).Select(r => r.Prefab.Identifier).Distinct().Count() > 1) return true;
-        var low = rods.Where(r => r.Condition > 0).Sum(r => r.ConditionPercentage) < 15;
+        var low = rods.Where(r => r.Condition > 0).Sum(r => r.ConditionPercentage) < 30;   // a rod's fuel at 15% no longer gave the heat for the engines, and he has to walk for the next one
         return low && FreshRod(reactor, sub, Kind(reactor, sub)) is not null;
     }
 
@@ -419,7 +419,7 @@ internal sealed class RefuelObjective : AIObjective
             .Select(i => i.GetComponent<ItemContainer>()).FirstOrDefault(c => c is not null && stranger.FirstOrDefault() is { } r && c.Inventory.CanBePut(r));
         foreach (var rod in stranger) moves.Enqueue((rod, reactor, shelf));
         var live = reactor.Inventory.AllItems.Where(r => IsRod(r) && r.Condition > 0 && !stranger.Contains(r)).Sum(r => r.ConditionPercentage);
-        if (sub is not null && live < 15 && FreshRod(reactor, sub, kind) is { } fresh)
+        if (sub is not null && live < 30 && FreshRod(reactor, sub, kind) is { } fresh)
             moves.Enqueue((fresh, fresh.ParentInventory?.Owner is Item box ? box.GetComponent<ItemContainer>() : null, reactor));
         character.Report(stranger.Count > 0
                 ? $"В реакторе стержни разных типов — оставляю один тип ({Census.DisplayName(kind ?? "")}), остальные вынимаю."

@@ -5,28 +5,26 @@ using Microsoft.Xna.Framework;
 namespace NtcsLogistics;
 
 /// <summary>
-/// Nuclear shells for the railgun, and only under the plan «Бездна» with a creature of the abyss about: then the bots may load them and fire
-/// them, at that creature alone and no nearer than 50 m to our hull. Fired at raptors 30 m off, one such shell killed twelve of ours. With
-/// the plan over, those the bots put in come out of the gun again.
+/// Nuclear shells for the railgun, and only under the plan «Бездна» with a creature of the abyss about: then the bots load them and fire them at
+/// whatever they like, near or far (the captain's word, 31 Dec: no other bans). With the plan over, those the bots put in come out of the gun again.
 /// </summary>
 internal static class RailNuke
 {
-    private const float Safe = 5000;
     private static readonly HashSet<Item> stood = new(), loaded = new();
-    private static readonly Dictionary<ushort, float> range = new();
     private static double seenAt = -1000, unloadAt;
     private static bool on;
-    private static Character? shooter;
+    private static Character? shooter, last;
+    private static double lastAt = -1000;
 
     internal static void Reset()
     {
         stood.Clear();
         loaded.Clear();
-        range.Clear();
         seenAt = -1000;
         unloadAt = 0;
         on = false;
-        shooter = null;
+        shooter = last = null;
+        lastAt = -1000;
     }
 
     internal static bool On => on;
@@ -39,13 +37,8 @@ internal static class RailNuke
         catch { return false; }
     }
 
-    internal static bool Target(Character c, Turret gun, Submarine sub) => AbyssWatch.Is(c) && c.Submarine is null
-        && Mechanic.DistanceToHull(sub, c.WorldPosition) >= Safe && Vector2.Distance(c.WorldPosition, gun.Item.WorldPosition) < Guard.FarReach
-        && gun.IsWithinAimingRadius(c.WorldPosition)
-        && !Character.CharacterList.Any(o => !o.IsDead && o.IsHuman && o.IsOurCrew() && o.Submarine is null && Vector2.Distance(o.WorldPosition, c.WorldPosition) < 6000);
-
     /// <summary>From the guard's round, every 3 s.</summary>
-    internal static void Update(Submarine sub, List<(Item Item, Turret Turret)> turrets, List<Character> bots, Action<string, Color?> print)
+    internal static void Update(Submarine sub, List<Character> bots, Action<string, Color?> print)
     {
         var now = Timing.TotalTime;
         if (Readiness.PlanOn("Бездна") && SubCache.GetHostiles().Any(c => AbyssWatch.Is(c) && Mechanic.DistanceToHull(sub, c.WorldPosition) < 20000)) seenAt = now;
@@ -60,21 +53,11 @@ internal static class RailNuke
             if (have > 0)
             {
                 print($"СБ: план «Бездна» — ядерные снаряды рельсотрона разрешены, на борту {have}", Color.OrangeRed);
-                Captain.Bot()?.Report("Разрешаю ядерные снаряды рельсотрона. Только по твари бездны и не ближе пятидесяти метров!", channel: Channel.Guard,
+                Captain.Bot()?.Report("Разрешаю ядерные снаряды рельсотрона!", channel: Channel.Guard,
                     identifier: "ntcslogistics.nukeon".ToIdentifier(), minDurationBetweenSimilar: 60);
             }
         }
         else if (!on && was) print("СБ: план «Бездна» снят — ядерные снаряды снова под запретом", Color.LightBlue);
-        foreach (var (item, turret) in turrets)
-        {
-            if (on && Next(turret))
-            {
-                // The game looks for a target within its own range, and these must be farther off than it.
-                range.TryAdd(item.ID, turret.AIRange);
-                turret.AIRange = Math.Max(turret.AIRange, Guard.FarReach);
-            }
-            else if (range.Remove(item.ID, out var before)) turret.AIRange = before;
-        }
         if (on)
         {
             foreach (var i in Item.ItemList) if (!i.Removed && i.Submarine == sub && Shell(i.Prefab) && Ammo.InLoader(i) && !stood.Contains(i)) loaded.Add(i);
@@ -106,7 +89,18 @@ internal static class RailNuke
         if (shooter is not { } who) return;
         shooter = null;
         if (!gone) return;
+        last = who;
+        lastAt = Timing.TotalTime;
+        Rkkf.Log($"СБ: {who.Name} — ядерный снаряд пошёл (план «Бездна»)", Color.OrangeRed);
+    }
+
+    /// <summary>Somebody died of that shell, whoever it was: the order «Военный Атом».</summary>
+    internal static void OnDeath(Character dead)
+    {
+        if (last is not { Removed: false } who || Timing.TotalTime - lastAt is < 0 or > 12) return;
+        if (dead.CauseOfDeath?.Killer != who && !dead.LastAttackers.Any(a => a.Character == who)) return;
         Awards.OnDeed(who, "nuke");
-        Rkkf.Log($"СБ: {who.Name} — ядерный снаряд по твари бездны (план «Бездна»)", Color.OrangeRed);
+        Nicknames.OnDeed(who, "nuke");
+        Rkkf.Log($"СБ: от ядерного снаряда ({who.Name}) погиб {(dead.IsHuman ? dead.Name : dead.DisplayName)}", Color.OrangeRed);
     }
 }

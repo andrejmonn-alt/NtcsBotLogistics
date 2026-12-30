@@ -83,15 +83,18 @@ internal static class ReactorGuard
             }
             var load = reactor.Load;
             var output = -reactor.CurrPowerConsumption;
-            if (reactor.MaxPowerOutput > 0 && output > 200 && output > load * 1.5f)
+            if (reactor.MaxPowerOutput > 0 && output > 200 && output > load * 1.15f)
             {
-                var fit = MathHelper.Clamp(load * 1.05f / reactor.MaxPowerOutput * 100, 0, 100);
+                // The junction boxes burn at twice the load. The Legat's two engines are 10,000 kW between them: the helm lets go of them, and the grid has two and a
+                // half times what it takes before the game's own control stirs. Down at once when it comes near that, fast before it.
+                var wild = output > load * 1.6f;
+                var fit = MathHelper.Clamp(load * 1.02f / reactor.MaxPowerOutput * 100, 0, 100);
                 if (reactor.TurbineOutput > fit + 1)
                 {
-                    reactor.TurbineOutput = Math.Max(fit, reactor.TurbineOutput - 40 * Interval);
+                    reactor.TurbineOutput = wild ? fit : Math.Max(fit, reactor.TurbineOutput - 100 * Interval);
                     reactor.TargetTurbineOutput = Math.Min(reactor.TargetTurbineOutput, reactor.TurbineOutput);
                     changed = true;
-                    Report(item, print, $"реактор: перенапряжение — даёт {output:0} кВт при нагрузке {load:0} — сбавляю турбину до {reactor.TurbineOutput:0}%");
+                    if (wild) Report(item, print, $"реактор: перенапряжение — даёт {output:0} кВт при нагрузке {load:0} — сбавляю турбину до {reactor.TurbineOutput:0}%");
                 }
             }
             if (changed) Sync(item, reactor);

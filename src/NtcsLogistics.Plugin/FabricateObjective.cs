@@ -201,7 +201,7 @@ internal sealed class FabricateObjective : AIObjective
         var floor = 0;
         foreach (var item in lying)
         {
-            if ((destination?.Invoke(item, character) ?? Census.FindCabinet(item, character)) is { } box && box.Inventory.TryPutItem(item, character)) continue;
+            if ((destination?.Invoke(item, character) ?? Census.FindCabinet(item, character) ?? Census.AnyBox(item, character)) is { } box && box.Inventory.TryPutItem(item, character)) continue;
             item.Drop(character);
             floor++;
         }

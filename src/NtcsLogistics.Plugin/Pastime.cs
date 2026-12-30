@@ -83,22 +83,8 @@ internal static class Pastime
 [KeepNames]
 internal static class Nicknames
 {
-    private static readonly (string Kind, int Need, int Weight, string Nick)[] ForKills =
-    [
-        ("charybdis", 1, 6, "Гроза Бездны"), ("endworm", 1, 6, "Червебой"), ("latcher", 1, 6, "Бездноборец"), ("moloch", 1, 5, "Молохобой"),
-        ("fractalguardian", 4, 4, "Гробокоп"), ("husk", 5, 4, "Хасколов"), ("hammerhead", 3, 4, "Молотобоец"), ("watcher", 2, 4, "Глазник"),
-        ("mudraptor", 6, 3, "Рапторобой"), ("thresher", 5, 3, "Тигролов"), ("crawler", 12, 2, "Крабодав"),
-    ];
-
-    private static readonly (string Kind, int Need, int Weight, string Nick)[] ForDeeds =
-    [
-        ("rescue", 3, 4, "Спасатель"), ("death_water", 2, 4, "Водолей"), ("death_medic", 3, 4, "Коновал"), ("impact", 4, 3, "Ледокол"),
-        ("fire", 5, 3, "Брандмейстер"), ("attack", 5, 3, "Кулак"), ("blackout", 4, 3, "Тёмный"), ("drunk", 2, 3, "Бутылка"), ("theft", 3, 3, "Лёгкая Рука"),
-        ("leak", 8, 3, "Заплатка"), ("mining", 5, 2, "Рудокоп"), ("music", 6, 2, "Соловей"), ("repair", 30, 1, "Золотые Руки"),
-    ];
-
     private static readonly Dictionary<string, int> counts = new();
-    private static readonly Dictionary<string, (string Nick, int Weight)> given = new();
+    private static readonly Dictionary<string, (string Nick, int Weight, string Why)> given = new();
     private static readonly Queue<string> news = new();
 
     internal static string? Of(Character c) => given.TryGetValue(Life.Key(c), out var g) ? g.Nick : null;
@@ -107,30 +93,88 @@ internal static class Nicknames
     {
         var species = dead.SpeciesName.Value.ToLowerInvariant();
         if (species.Contains("baby")) return;
-        foreach (var k in ForKills)
-            if (species.Contains(k.Kind)) { Count(killer, k); return; }
+        foreach (var k in NickBook.Kills)
+            if (species.Contains(k.Kind) && !(k.Kind == "mine" && species.Contains("mineral"))) { Count(killer, k); return; }
     }
 
     internal static void OnDeed(Character subject, string kind)
     {
-        foreach (var k in ForDeeds)
+        foreach (var k in NickBook.Deeds)
             if (k.Kind == kind) { Count(subject, k); return; }
     }
 
-    private static void Count(Character c, (string Kind, int Need, int Weight, string Nick) k)
+    private static void Count(Character c, (string Kind, int Need, int Weight, string[] Nicks) k)
     {
         var key = Life.Key(c);
         var id = $"{key}#{k.Kind}";
         var n = counts[id] = counts.GetValueOrDefault(id) + 1;
-        if (n < k.Need || given.TryGetValue(key, out var has) && has.Weight >= k.Weight) return;
-        given[key] = (k.Nick, k.Weight);
+        if (n >= k.Need) Give(key, k.Nicks, k.Weight, k.Kind);
+    }
+
+    /// <summary>One of these sticks to him, if it is weightier than what he has: not one somebody already goes by, while there is another.</summary>
+    private static bool Give(string key, string[] nicks, int weight, string why)
+    {
+        if (given.TryGetValue(key, out var has) && has.Weight >= weight) return false;
+        var free = nicks.Where(n => given.Values.All(g => g.Nick != n)).ToArray();
+        var from = free.Length > 0 ? free : nicks;
+        given[key] = (from[Pastime.Dice.Next(from.Length)], weight, why);
         news.Enqueue(key);
+        return true;
+    }
+
+    private static double looked, traitAt;
+
+    /// <summary>
+    /// What everyone sees: artificial legs and arms (weightier than most deeds), a lost limb. The nickname goes with the thing it was given for. And now
+    /// and then, one a stop, somebody without a nickname gets one for his character or his fear.
+    /// </summary>
+    private static void Look()
+    {
+        var now = Timing.TotalTime;
+        if (now - looked is >= 0 and < 20) return;
+        looked = now;
+        foreach (var c in Life.Crew().ToList())
+        {
+            var key = Life.Key(c);
+            var body = Body(c);
+            if (given.TryGetValue(key, out var has) && has.Why.StartsWith("body:") && has.Why != body?.Why) given.Remove(key);
+            if (body is { } b) Give(key, b.Nicks, 7, b.Why);
+        }
+        if (!Outpost.Docked()) { traitAt = now + 120; return; }
+        if (now < traitAt) return;
+        traitAt = now + 100000;
+        if (Life.Bots().Where(b => Of(b) is null && Life.Able(b)).OrderBy(_ => Pastime.Dice.Next()).FirstOrDefault() is not { } man) return;
+        if (NickBook.Fears.Where(f => Morale.Fear(man, f.Fear) >= 2).Select(f => f.Nicks).FirstOrDefault() is { } afraid) { Give(Life.Key(man), afraid, 1, "fear"); return; }
+        if (NickBook.Traits.Where(t => Nature.Has(man, t.Key)).OrderBy(_ => Pastime.Dice.Next()).Select(t => t.Value).FirstOrDefault() is { } like) Give(Life.Key(man), like, 1, "trait");
+    }
+
+    private static (string[] Nicks, string Why)? Body(Character c)
+    {
+        if (c.Inventory is not { } inv || c.AnimController is not { } body) return null;
+        Item? On(InvSlotType slot) => inv.GetItemInLimbSlot(slot);
+        bool Lost(LimbType limb) => body.GetLimb(limb, excludeSevered: false) is { IsSevered: true };
+        Item? legR = On(InvSlotType.RightLegProsthetic), legL = On(InvSlotType.LeftLegProsthetic), armR = On(InvSlotType.RightHandProsthetic), armL = On(InvSlotType.LeftHandProsthetic);
+        int legs = (legR is null ? 0 : 1) + (legL is null ? 0 : 1), arms = (armR is null ? 0 : 1) + (armL is null ? 0 : 1);
+        bool Is(Item? i, string id) => i?.Prefab.Identifier.Value.Equals(id, StringComparison.OrdinalIgnoreCase) == true;
+        if (legs + arms >= 3) return (NickBook.AllLimbs, "body:all");
+        if (legs == 2) return (NickBook.TwoLegs, "body:legs");
+        if (Is(armR, "prostheticbikehornarm") || Is(armL, "prostheticbikehornarm")) return (NickBook.Horn, "body:horn");
+        if (Is(armR, "hook") || Is(armL, "hook")) return (NickBook.Hook, "body:hook");
+        if (arms == 2) return (NickBook.TwoArms, "body:arms");
+        if (legs == 1 && arms == 1) return (NickBook.ArmAndLeg, "body:mixed");
+        if (Is(legR, "woodenleg") || Is(legL, "woodenleg")) return (NickBook.WoodenLeg, "body:wood");
+        if (legs == 1) return (NickBook.OneLeg, "body:leg");
+        if (arms == 1) return (NickBook.OneArm, "body:arm");
+        if (Lost(LimbType.RightLeg) || Lost(LimbType.LeftLeg)) return (NickBook.NoLeg, "body:noleg");
+        if (Lost(LimbType.RightForearm) || Lost(LimbType.LeftForearm)) return (NickBook.NoArm, "body:noarm");
+        return null;
     }
 
     internal static void Update(Submarine sub, Action<string, Color?> print)
     {
+        Look();
         if (news.Count == 0 || Morale.Busy || !Life.Calm(sub)) return;
-        if (Pastime.ByKey(news.Peek()) is not { } man) { news.Dequeue(); return; }
+        if (Pastime.ByKey(news.Peek()) is not { } man || Of(man) is null) { news.Dequeue(); return; }
         var nick = Of(man)!;
         // By someone near him; the word waits until there is one.
         var herald = Life.Bots().Where(b => b != man && Morale.Free(b) && Life.SameRoom(b, man, 1500)).OrderBy(b => Nature.Has(b, "joker") ? 0 : 1).FirstOrDefault();
@@ -162,7 +206,7 @@ internal static class Nicknames
     {
         var e = new XElement("nicknames");
         foreach (var (k, n) in counts) e.Add(new XElement("n", new XAttribute("id", k), new XAttribute("count", n)));
-        foreach (var (k, g) in given) e.Add(new XElement("g", new XAttribute("key", k), new XAttribute("nick", g.Nick), new XAttribute("weight", g.Weight)));
+        foreach (var (k, g) in given) e.Add(new XElement("g", new XAttribute("key", k), new XAttribute("nick", g.Nick), new XAttribute("weight", g.Weight), new XAttribute("why", g.Why)));
         root.Add(e);
     }
 
@@ -171,9 +215,10 @@ internal static class Nicknames
         counts.Clear();
         given.Clear();
         news.Clear();
+        looked = traitAt = 0;
         if (root?.Element("nicknames") is not { } e) return;
         foreach (var x in e.Elements("n")) counts[(string?)x.Attribute("id") ?? ""] = (int?)x.Attribute("count") ?? 0;
-        foreach (var x in e.Elements("g")) given[(string?)x.Attribute("key") ?? ""] = ((string?)x.Attribute("nick") ?? "", (int?)x.Attribute("weight") ?? 1);
+        foreach (var x in e.Elements("g")) given[(string?)x.Attribute("key") ?? ""] = ((string?)x.Attribute("nick") ?? "", (int?)x.Attribute("weight") ?? 1, (string?)x.Attribute("why") ?? "");
     }
 }
 

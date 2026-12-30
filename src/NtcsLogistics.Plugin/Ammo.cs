@@ -66,6 +66,14 @@ internal static class Ammo
         && !i.OrderedToBeIgnored && i.Submarine == sub && i != loader.Item && loader.CanBeContained(i) && (!Blasts.Nuclear(i.Prefab) || RailNuke.On && RailNuke.Shell(i.Prefab)) && !InLoader(i) && !Cargo.Is(i)
         && i.GetRootInventoryOwner() is not Character);
 
+    /// <summary>A gun fed from loaders, and all of them empty at this moment.</summary>
+    internal static bool Dry(Item gun, Turret turret)
+    {
+        if (turret.LaunchWithoutProjectile) return false;
+        var loaders = gun.linkedTo.OfType<Item>().Append(gun).Where(Loader).Select(i => i.GetComponent<ItemContainer>()).OfType<ItemContainer>().ToList();
+        return loaders.Count > 0 && loaders.All(Empty);
+    }
+
     /// <summary>A gun with every loader of it empty and nothing aboard the bots may put in.</summary>
     internal static bool NothingFor(Item gun, Submarine sub)
     {

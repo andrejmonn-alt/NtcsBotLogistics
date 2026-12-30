@@ -69,6 +69,19 @@ internal static class Census
             .FirstOrDefault();
     }
 
+    /// <summary>Any cupboard or crate aboard that takes it, the nearest: better than the floor (fuel rods and medicine lay about by the fabricators).</summary>
+    internal static ItemContainer? AnyBox(Item product, Character character)
+    {
+        if (Submarine.MainSub is not { } sub) return null;
+        return Item.ItemList
+            .Where(i => !i.Removed && i.Submarine == sub && i.ParentInventory is null && i.GetComponent<Pickable>() is null && i.GetComponent<Reactor>() is null && i.GetComponent<Fabricator>() is null
+                && i.GetComponent<Deconstructor>() is null && i.GetComponent<Turret>() is null && !Ammo.Loader(i) && !Cargo.Is(i) && i.HasAccess(character))
+            .Select(i => i.GetComponent<ItemContainer>())
+            .Where(c => c is not null && c.Inventory.CanBePut(product))
+            .OrderBy(c => Microsoft.Xna.Framework.Vector2.DistanceSquared(c!.Item.WorldPosition, character.WorldPosition))
+            .FirstOrDefault();
+    }
+
     /// <summary>
     /// Same answer as <see cref="SkipReason"/> being null, with the cheap checks first and no strings built (tester's fix: this runs
     /// for every item in the world).

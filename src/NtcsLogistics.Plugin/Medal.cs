@@ -124,7 +124,7 @@ internal sealed class MedalObjective : AIObjective
     protected override float GetPriority()
     {
         if (!IsAllowed) { HandleDisallowed(); return Priority; }
-        Priority = Abandon || IsCompleted ? 0 : 71;
+        Priority = Abandon || IsCompleted ? 0 : 74;
         return Priority;
     }
 
@@ -149,8 +149,8 @@ internal sealed class MedalObjective : AIObjective
     {
         elapsed += deltaTime;
         if (over) return;
-        // He is somewhere nobody can get to, or a minute and a half has passed: the experience is his all the same.
-        if (elapsed > 90) { Hand(); return; }
+        // He is somewhere nobody can get to, or three quarters of a minute have passed: the experience is his all the same.
+        if (elapsed > 45) { Hand(); return; }
         if (subObjectives.Any()) return;
         if (Vector2.Distance(character.WorldPosition, hero.WorldPosition) > 110 || character.CurrentHull != hero.CurrentHull)
         {

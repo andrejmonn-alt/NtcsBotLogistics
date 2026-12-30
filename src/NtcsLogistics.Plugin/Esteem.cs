@@ -297,6 +297,7 @@ internal static class Esteem
         // Deaths: monsters killed; our dead and who is to blame.
         foreach (var dead in Character.CharacterList.Where(d => d.IsDead && deathsSeen.Add(d.ID)).ToList())
         {
+            RailNuke.OnDeath(dead);
             if (!dead.IsHuman)
             {
                 if (dead.WasHostile()) Awards.OnKill(dead, ours: dead.CauseOfDeath?.Killer is { } by && by.IsOurCrew());

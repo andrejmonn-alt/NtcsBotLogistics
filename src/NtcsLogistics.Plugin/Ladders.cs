@@ -190,14 +190,14 @@ internal static class Ladders
             var stuck = now - w.Since;
             // A closed hatch by him: opened, and held for 3 s.
             if (stuck > 3) Unshut(c, now);
-            if (w.Stage == 0 && stuck > 6)
+            if (w.Stage == 0 && stuck > 4)
             {
                 ai.PathSteering?.ResetPath();
                 ai.SteeringManager.Reset();
                 watch[c.ID] = (w.Pos, w.Since, 1);
             }
             // Two hanging on one ladder do not let go in the same second, or they take hold of it again together.
-            else if (w.Stage == 1 && stuck > 10 + c.ID % 3 * 2)
+            else if (w.Stage == 1 && stuck > 6 + c.ID % 3 * 2)
             {
                 // Holding someone: let him go first, or both hang.
                 if (c.SelectedCharacter is not null) c.DeselectCharacter();

@@ -39,6 +39,7 @@ internal static class Guard
         foreach (var i in ignored) if (!i.Removed) i.OrderedToBeIgnored = false;
         ignored.Clear();
         nuked.Clear();
+        dryFor.Clear();
         cleaned = null;
         capTried.Clear();
         armed.Clear();
@@ -113,15 +114,25 @@ internal static class Guard
             }
             else depth.Add(item);
         }
-        RailNuke.Update(sub, turrets, Security.Bots(), print);
+        RailNuke.Update(sub, Security.Bots(), print);
         NukeTurrets(turrets, print);
+        // Every other gun with nothing to fire: a gunner stood at the empty railgun of the Legat for an hour on 30 Dec, «заряжаю» and «не удалось» twice a minute.
+        // Judged by the gun itself, after a minute of it: what lies in somebody's pocket or behind a locked door loads nothing.
+        foreach (var (item, turret) in turrets)
+        {
+            if (item.Removed || depth.Contains(item)) continue;
+            var dry = Ammo.Dry(item, turret);
+            if (!dry) dryFor.Remove(item);
+            else dryFor[item] = dryFor.GetValueOrDefault(item) + 3;
+            if (!tubes.Contains(item)) Close(item, dryFor.GetValueOrDefault(item) > 60);
+        }
         if (tubes.Count + depth.Count == 0) return;
         // Depth-charge tubes are never a gunner's: DepthCharges drops them. Torpedoes and the swarm launcher always have their man: with the
         // tubes closed whenever anything was within 50 m he was called off to other guns, and in ten minutes they were open for 37 s, not one
         // shot. Whether to fire is decided at every shot (FarFire).
         foreach (var tube in depth) Close(tube, true);
         // Nothing the bots may load it with: closed till there is. The gunner stood there the whole voyage, «заряжаю» and «не удалось» every 20 s.
-        foreach (var tube in tubes) Close(tube, Ammo.NothingFor(tube, sub));
+        foreach (var tube in tubes) Close(tube, dryFor.GetValueOrDefault(tube) > 60 || Ammo.NothingFor(tube, sub));
     }
 
     private static void Close(Item tube, bool close)
@@ -135,6 +146,8 @@ internal static class Guard
     }
 
     private static readonly HashSet<Item> nuked = new();
+    /// <summary>For how many seconds a gun has had nothing in its loaders.</summary>
+    private static readonly Dictionary<Item, float> dryFor = new();
     private static readonly Dictionary<(ushort, ushort), double> capTried = new();
 
     /// <summary>

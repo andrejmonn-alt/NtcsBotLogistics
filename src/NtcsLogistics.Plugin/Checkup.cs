@@ -282,7 +282,8 @@ internal static class Checkup
         if (type is not null) Blood.Known[man.Name] = type;
         findings = BloodTalk.Of(man);
         var lines = new List<string> { BloodTalk.Group(type) };
-        if (findings.Count == 0) lines.Add(BloodTalk.AllGood());
+        // Nothing wrong with him: said in one breath, there are nineteen in the queue.
+        if (findings.Count == 0) lines[0] += " " + BloodTalk.AllGood();
         // The worst first; more than five he would not remember.
         else lines.AddRange(findings.Take(5).Select(f => f.Text));
         if (findings.Count > 5) lines.Add("По мелочи есть ещё, но это не страшно.");

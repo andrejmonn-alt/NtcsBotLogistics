@@ -58,7 +58,7 @@ internal static class Awards
         new("s_red", "Орден Красной Глубины", Guard, By("monsters", 100), 2000, "100 убитых тварей", "орудие перезаряжается на 15% быстрее, разброс меньше", (StatTypes.TurretAttackSpeed, 0.15f), (StatTypes.RangedSpreadReduction, 0.15f)),
         new("s_watch", "Орден Ночного Дозора", Guard, By("pirates", 25), 1500, "25 вооружённых врагов", "стреляет на 15% чаще", (StatTypes.RangedAttackSpeed, 0.15f)),
         new("s_wall", "Орден Живой Стены", Guard, By("streak", 10), 2000, "10 переходов подряд без погибших", "здоровье +20%", (Health, 0.2f)),
-        new(MilitaryAtom, "Орден «Военный Атом»", Guard, By("nuke", 3), 2000, "3 ядерных снаряда по тварям бездны при плане «Бездна»", "оружие +10", (StatTypes.WeaponsSkillBonus, 10)),
+        new(MilitaryAtom, "Орден «Военный Атом»", Guard, By("nuke", 1), 2000, "от выпущенного ядерного снаряда кто-то погиб", "оружие +10", (StatTypes.WeaponsSkillBonus, 10)),
 
         new("k_hull", "Орден Целого Корпуса", Mech, By("leak", 30), 1000, "30 заваренных пробоин", "варит корпус на 25% быстрее", (StatTypes.RepairToolStructureRepairMultiplier, 0.25f)),
         new("k_hands", "Орден Золотых Рук", Mech, By("repair", 150), 2000, "150 починок", "чинит механику на 25% быстрее", (StatTypes.MechanicalRepairSpeed, 0.25f)),
