@@ -92,15 +92,6 @@ public sealed class SurgeryPack : IProtocolPack
         new("rib_fracture_surgical", Tier.O, [BodySite.Torso], [NtIds.FracturedRibs], (ctx, _) => ctx.Patient.Max(NtIds.FracturedRibs) >= Present ? RibFracture : 0),
         new("spinal_injury", Tier.D, [BodySite.Head], [NtIds.SpinalCordInjury], (ctx, _) => Spinal(ctx.Patient) ? SpinalInjury : 0),
         new("stroke_surgical", Tier.D, [BodySite.Head], [NtIds.Stroke], (ctx, _) => Stroke(ctx.Patient) ? UrgentRepair : 0),
-        // NTCS Bot Logistics — the addon «NT Chronic»: an aneurysm seen at 98%, minutes before it bursts; in the head also what it bursts into.
-        new("chronic_aorta", Tier.C, [BodySite.Torso], [ChronicPack.Aorta], (ctx, _) => ChronicAorta(ctx.Patient) ? SevereBleed : 0),
-        new("chronic_brain", Tier.C, [BodySite.Head], [ChronicPack.Brain, ChronicPack.BrainBleed, ChronicPack.MassiveStroke], (ctx, _) => ChronicBrain(ctx.Patient) ? SevereBleed : 0),
-        new("chronic_thrombosis", Tier.C, [BodySite.Torso], [ChronicPack.Ischemia], (ctx, s) => StentThrombosis(ctx.Patient, s) ? SevereBleed : 0),
-        new("chronic_ischemia", Tier.O, [BodySite.Torso], [ChronicPack.Ischemia], (ctx, s) => StentNarrowed(ctx.Patient, s) ? SkullFracture : 0),
-        new("chronic_lung_clot", Tier.C, [BodySite.Torso], [ChronicPack.LungsId], (ctx, s) => LungClot(ctx.Patient, s) ? SevereBleed : 0),
-        new("chronic_leg_clot", Tier.C, [BodySite.LeftLeg, BodySite.RightLeg], [ChronicPack.Clot], (ctx, s) => LegClot(ctx.Patient, s) ? UrgentRepair : 0),
-        new("chronic_varices", Tier.C, [BodySite.Torso], [ChronicPack.Varices], (ctx, _) => ctx.Patient.Max(ChronicPack.Varices) >= Present ? SevereBleed : 0),
-        new("chronic_block", Tier.C, [BodySite.Torso], [ChronicPack.Block, ChronicPack.Pacemaker], (ctx, _) => Blocked(ctx.Patient) ? SevereBleed : 0),
         // Necrotic limb: amputating avoids losing more vitality (phase B, irreversible; the design requires the indication).
         new("necrosis", Tier.O, Extremities, [NtIds.Gangrene], (ctx, site) => Necrotic(ctx.Patient, site) ? Necrosis : 0),
         // Cardiac tamponade threatens life (NT's default: only the drain during an open surgery cures it); pneumothorax under the needle can wait.
@@ -124,9 +115,9 @@ public sealed class SurgeryPack : IProtocolPack
         new("third_degree_burn", Tier.O, Limbs, [NtIds.Burn], (ctx, site) => ThirdDegree(ctx.Patient, site) ? Necrosis : 0),
         // NTCS Bot Logistics — a dead organ. From 99 Neurotrauma holds it at 100 for good: a dead heart stops within seconds of every shock,
         // dead lungs never breathe; a dead liver or kidneys poison the brain slowly. Only a donor's organ helps.
-        new("dead_heart", Tier.C, [BodySite.Torso], ["heartdamage"], (ctx, _) => ctx.Patient.Max("heartdamage") >= DeadOrgan || ChronicPack.NeedsOrgan(ctx.Patient, "heart") ? LethalBleed : 0),
-        new("dead_lungs", Tier.R, [BodySite.Torso], ["lungdamage"], (ctx, _) => ctx.Patient.Max("lungdamage") >= DeadOrgan || ChronicPack.NeedsOrgan(ctx.Patient, "lungs") ? LethalBleed : 0),
-        new("dead_liver", Tier.O, [BodySite.Torso], ["liverdamage"], (ctx, _) => ChronicPack.NeedsOrgan(ctx.Patient, "liver") ? UrgentRepair : ctx.Patient.Max("liverdamage") >= DeadOrgan ? Necrosis : 0),
+        new("dead_heart", Tier.C, [BodySite.Torso], ["heartdamage"], (ctx, _) => ctx.Patient.Max("heartdamage") >= DeadOrgan ? LethalBleed : 0),
+        new("dead_lungs", Tier.R, [BodySite.Torso], ["lungdamage"], (ctx, _) => ctx.Patient.Max("lungdamage") >= DeadOrgan ? LethalBleed : 0),
+        new("dead_liver", Tier.O, [BodySite.Torso], ["liverdamage"], (ctx, _) => ctx.Patient.Max("liverdamage") >= DeadOrgan ? Necrosis : 0),
         new("dead_kidneys", Tier.O, [BodySite.Torso], ["kidneydamage"], (ctx, _) => ctx.Patient.Max("kidneydamage") >= DeadOrgan ? Necrosis : 0),
         // Open with nothing left to operate on there: the surgeon went down after the repair, or a player abandoned the surgery. Only close.
         new("open_incision", Tier.M, Limbs, Stages, (ctx, site) =>
@@ -245,21 +236,6 @@ public sealed class SurgeryPack : IProtocolPack
         Steps = [.. Opening, SawStump, Attach(donor, prosthesis), Suture], RequiredAfflictionIds = [NtIds.SawedBones, .. Stages],
     };
 
-    // The stent, the balloon and the pacemaker go in through the cut alone, no skin retracted: half a minute instead of two, and no shock.
-    private static ProcedureStep ThroughCut(string id, string item, Func<PatientSnapshot, BodySite, bool> done) => new()
-    {
-        Id = id, Action = StepAction.Item, Tools = [item], RequiredSkill = 0, FailureHarm = 0,
-        Done = done, Ready = (p, s) => p.Get(NtIds.SurgeryIncision, s) >= Started, NeedsAnesthesia = false,
-    };
-
-    private static ProcedureDef Stent(string id, string treats, Func<PatientSnapshot, BodySite, bool> indicated, bool lifeSaving, params string[] afflictions) => new()
-    {
-        Id = id, Treats = [treats], Site = f => f.Site, LifeSaving = lifeSaving, Indicated = indicated, Open = Opened,
-        Steps = [Incise, ThroughCut("stent", MedStent, (p, s) => !indicated(p, s)), Suture], RequiredAfflictionIds = [.. afflictions, .. Stages],
-    };
-
-    private const string MedStent = "medstent", Balloon = "endovascballoon", Ballooned = "balloonedaorta";
-
     private static bool Severed(PatientSnapshot p, BodySite s) => p.Get(NtIds.Severed, s) >= 1;
 
     private static readonly ProcedureDef[] All =
@@ -271,37 +247,9 @@ public sealed class SurgeryPack : IProtocolPack
         },
         Repair("repair_artery", "vascular_repair", ArteryUnderTourniquet, [NtIds.ArterialCut, NtIds.Tourniqueted], lifeSaving: true),
         Repair("repair_carotid", "carotid_cut", At(BodySite.Head, Carotid), [NtIds.CarotidArterialCut], lifeSaving: true),
-        // First where there is a balloon and a stent: quicker than the open repair, and the only cure in Neurotrauma's hard mode of the rupture.
-        new()
-        {
-            Id = "stent_rupture", Treats = ["aortic_rupture"], Site = f => f.Site, LifeSaving = true, Indicated = At(BodySite.Torso, Aorta), Open = Opened,
-            Steps =
-            [
-                Incise,
-                ThroughCut("balloon", Balloon, (p, _) => p.Max(Ballooned) >= Present || !Aorta(p)),
-                ThroughCut("stent", MedStent, (p, _) => !Aorta(p)) with { Ready = (p, _) => p.Max(Ballooned) >= Present },
-                Suture,
-            ],
-            RequiredAfflictionIds = [NtIds.AorticRupture, Ballooned, .. Stages],
-        },
         Repair("repair_aorta", "aortic_rupture", At(BodySite.Torso, Aorta), [NtIds.AorticRupture], lifeSaving: true),
         Repair("repair_internal_bleeding", "internal_bleeding", At(BodySite.Torso, InternalBleeding), [NtIds.InternalBleeding], lifeSaving: true),
         Repair("repair_stroke", "stroke_surgical", At(BodySite.Head, Stroke), [NtIds.Stroke], lifeSaving: false),
-        // «NT Cardiology»: a stent first, the open operation where there is none.
-        Stent("stent_coronary", "chronic_thrombosis", StentThrombosis, lifeSaving: true, ChronicPack.Ischemia),
-        Stent("stent_ischemia", "chronic_ischemia", StentNarrowed, lifeSaving: false, ChronicPack.Ischemia),
-        Stent("stent_aneurysm", "chronic_aorta", At(BodySite.Torso, ChronicAorta), lifeSaving: true, ChronicPack.Aorta),
-        Repair("repair_lung_clot", "chronic_lung_clot", LungClot, [ChronicPack.LungsId], lifeSaving: true),
-        Repair("repair_leg_clot", "chronic_leg_clot", LegClot, [ChronicPack.Clot], lifeSaving: true),
-        Repair("repair_varices", "chronic_varices", At(BodySite.Torso, p => p.Max(ChronicPack.Varices) >= Present), [ChronicPack.Varices], lifeSaving: true),
-        new()
-        {
-            Id = "pacemaker", Treats = ["chronic_block"], Site = f => f.Site, LifeSaving = true, Indicated = At(BodySite.Torso, Blocked), Open = Opened,
-            Steps = [Incise, ThroughCut("pacemaker", ChronicPack.Pacemaker, (p, _) => !Blocked(p)), Suture],
-            RequiredAfflictionIds = [ChronicPack.Block, ChronicPack.Pacemaker, .. Stages],
-        },
-        Repair("repair_aneurysm_aorta", "chronic_aorta", At(BodySite.Torso, ChronicAorta), [ChronicPack.Aorta], lifeSaving: true),
-        Repair("repair_aneurysm_brain", "chronic_brain", At(BodySite.Head, ChronicBrain), [ChronicPack.Brain, ChronicPack.BrainBleed, ChronicPack.MassiveStroke], lifeSaving: true),
         new()
         {
             Id = "osteosynthesis", Treats = ["fractured_extremity", "skull_fracture", "neck_fracture_surgical", "rib_fracture_surgical"],
@@ -358,7 +306,7 @@ public sealed class SurgeryPack : IProtocolPack
     {
         var (id, cut) = organ switch { "lungs" => ("lung", "organscalpel_lungs"), "kidney" => ("kidney", "organscalpel_kidneys"), _ => (organ, "organscalpel_" + organ) };
         string damage = id + "damage", removed = id + "removed", swap = id + "swap";
-        bool Dead(PatientSnapshot p) => p.Max(damage) >= DeadOrgan || ChronicPack.NeedsOrgan(p, organ);
+        bool Dead(PatientSnapshot p) => p.Max(damage) >= DeadOrgan;
         bool Free(PatientSnapshot p) => p.Max(removed) >= 1 || p.Max(swap) >= 1;
         return new ProcedureDef
         {
@@ -410,22 +358,7 @@ public sealed class SurgeryPack : IProtocolPack
     private static bool Carotid(PatientSnapshot p) => p.Max(NtIds.CarotidArterialCut) >= Present;
     private static bool Aorta(PatientSnapshot p) => p.Max(NtIds.AorticRupture) >= Present;
     private static bool InternalBleeding(PatientSnapshot p) => p.Max(NtIds.InternalBleeding) >= InternalBleedingIndication;
-    private static bool Stroke(PatientSnapshot p) => p.Max(NtIds.Stroke) >= Present
-        // «NT Cardiology»: an irreversible stroke holds it there, whatever is sewn.
-        && !(p.Max(ChronicPack.MassiveStroke) > 0 && ChronicPack.Lost(p));
-    private static bool ChronicAorta(PatientSnapshot p) => p.Max(ChronicPack.Aorta) >= ChronicPack.SeenAt;
-    private static bool ChronicBrain(PatientSnapshot p) =>
-        p.Max(ChronicPack.Brain) >= ChronicPack.SeenAt || p.Max(ChronicPack.BrainBleed) >= Present
-        // Irreversible: the sutures do nothing any more.
-        || p.Max(ChronicPack.MassiveStroke) >= Present && !ChronicPack.Lost(p);
-
-    /// <summary>Not while streptokinase works on the clot by itself (and would bleed the cut); a site already open is gone through with.</summary>
-    private static bool Cuttable(PatientSnapshot p, BodySite s) => !ChronicPack.Dissolving(p) || Opened(p, s);
-    private static bool StentThrombosis(PatientSnapshot p, BodySite s) => s == BodySite.Torso && ChronicPack.Thrombosed(p) && Cuttable(p, s);
-    private static bool StentNarrowed(PatientSnapshot p, BodySite s) => s == BodySite.Torso && ChronicPack.Narrowed(p) && Cuttable(p, s);
-    private static bool LungClot(PatientSnapshot p, BodySite s) => s == BodySite.Torso && ChronicPack.LungClot(p) && Cuttable(p, s);
-    private static bool LegClot(PatientSnapshot p, BodySite s) => ChronicPack.LegClot(p, s) && Cuttable(p, s);
-    private static bool Blocked(PatientSnapshot p) => p.Max(ChronicPack.Block) >= ChronicPack.FaintsFrom && p.Max(ChronicPack.Pacemaker) <= 0;
+    private static bool Stroke(PatientSnapshot p) => p.Max(NtIds.Stroke) >= Present;
     private static bool Spinal(PatientSnapshot p) => p.Max(NtIds.SpinalCordInjury) >= Present;
     // Tamponade: nothing but the drain cures it, so it never waited for a needle (which treats only the pneumothorax). Pneumothorax: the needle first.
     private static bool NeedsDrain(PatientSnapshot p) =>
