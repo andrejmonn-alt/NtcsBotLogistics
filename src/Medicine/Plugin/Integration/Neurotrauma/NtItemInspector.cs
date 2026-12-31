@@ -38,7 +38,7 @@ internal sealed class NtItemInspector : IItemInspector
         _ => null,
     };
 
-    private static bool IsShockDevice(string id) => id is "aed" or "defibrillator";
+    private static bool IsShockDevice(string id) => id is "aed" or "defibrillator" or ChronicPack.Cardioverter;
 
     private static readonly Identifier MobileBattery = "mobilebattery".ToIdentifier();
 

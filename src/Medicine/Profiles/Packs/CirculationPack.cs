@@ -66,7 +66,7 @@ public sealed class CirculationPack : IProtocolPack
         },
         new()
         {
-            Id = "aed", Treats = [ArrestId, FibrillationId, "increased_heart_rate"], ItemIds = [NtIds.Aed], ReusableItem = true,
+            Id = "aed", Treats = [ArrestId, FibrillationId, "increased_heart_rate", ChronicPack.TachycardiaId], ItemIds = [NtIds.Aed], ReusableItem = true,
             Formula = SkillFormula.None, RequiredSkill = 0, Benefit = 1, FailureHarm = 0, ApplySeconds = 1,
             // Spent battery: swap for one from the submarine before the shock.
             RequiredContent = new Dictionary<string, string[]> { [NtIds.Aed] = NtIds.Batteries },
@@ -76,7 +76,7 @@ public sealed class CirculationPack : IProtocolPack
         },
         new()
         {
-            Id = "defibrillator", Treats = [ArrestId, FibrillationId], ItemIds = [NtIds.Defibrillator], ReusableItem = true,
+            Id = "defibrillator", Treats = [ArrestId, FibrillationId, ChronicPack.TachycardiaId], ItemIds = [NtIds.Defibrillator], ReusableItem = true,
             Formula = SkillFormula.None, RequiredSkill = 0, Benefit = 1, FailureHarm = 0, ApplySeconds = 1,
             RequiredContent = new Dictionary<string, string[]> { [NtIds.Defibrillator] = NtIds.Batteries },
             RequiredAfflictionIds = [], UsesProfileHandler = true,

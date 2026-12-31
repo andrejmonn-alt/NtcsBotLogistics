@@ -62,7 +62,10 @@ public sealed class ToxicologyPack : IProtocolPack
             Id = "streptokinase", Treats = ["heart_attack", "transfusion_shock"], ItemIds = [NtIds.Streptokinase],
             Formula = SkillFormula.VanillaXml, RequiredSkill = 30, Benefit = 0.9f, FailureHarm = 0.05f, ApplySeconds = 2, RedoseSeconds = 60,
             RequiredAfflictionIds = [NtIds.HeartAttack, NtIds.HemotransfusionShock, NtIds.AfStreptokinase, NtIds.Stroke, NtIds.InternalBleeding, NtIds.ArterialCut],
-            Blocker = ctx => ctx.Patient.Max(NtIds.Stroke) > 0 ? "stroke: streptokinase would worsen it"
+            // «NT Cardiology»: a bleeding head; and an infarct it calls irreversible, where the dose is only wasted.
+            Blocker = ctx => ChronicPack.HeadBleeds(ctx.Patient) ? "bleeding in the head: streptokinase would kill"
+                : ChronicPack.Lost(ctx.Patient) && ctx.Patient.Max(NtIds.HemotransfusionShock) < 5 ? "irreversible: only a new heart helps"
+                : ctx.Patient.Max(NtIds.Stroke) > 0 ? "stroke: streptokinase would worsen it"
                 : ctx.Patient.Max(NtIds.InternalBleeding) >= 10 || ctx.Patient.Max(NtIds.ArterialCut) > 0 ? "heavy bleeding: streptokinase stops clotting"
                 : ctx.Patient.Body(NtIds.AfStreptokinase) > 10 ? "streptokinase still acting" : null,
             Evidence = e => e.After.Body(NtIds.AfStreptokinase) > e.Before.Body(NtIds.AfStreptokinase) ? ExecutionSignal.Triggered : ExecutionSignal.None,

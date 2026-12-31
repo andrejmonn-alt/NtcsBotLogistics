@@ -32,6 +32,11 @@ public static class MedicalNorms
         ["protamine"] = 2,
         ["vitamink"] = 2,
         ["tranexamicacid"] = 2,
+        // the addon «NT Cardiology»; the stent and the pressure drug are Neurotrauma's own, off in its settings by default
+        ["chr_amiodarone"] = 4,
+        ["chr_pacemaker"] = 1,
+        ["medstent"] = 3,
+        ["pressuremeds"] = 4,
     });
 }
 
@@ -51,6 +56,7 @@ public static class LegatNorms
         ["bloodanalyzer"] = 1,
         ["autocpr"] = 3,              // autopulse: one in each room
         ["defibrillator"] = 3,
+        ["chr_cardioverter"] = 1,     // «NT Cardiology»: the shock timed to the beat
         ["bodybag"] = 6,
         ["stasisbag"] = 1,            // the hopeless, till the surgeon takes the organs
         ["organtoolbox"] = 1,         // refrigerated container for them
